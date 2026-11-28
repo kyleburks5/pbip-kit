@@ -4,7 +4,7 @@
 #   FAIL  the kit can't run that step: the line under it says what to ask IT (docs/IT-REQUEST.md is the full request)
 # Checks: Python, pip or an offline install, jsonschema (optional), pbik, the PowerShell execution policy, Node.js /
 # npx and npm registry access (the modeling MCP and daxlib-mcp start through npx), Power BI Desktop against
-# VERSIONS.md, compatibility level 1702 (DAX Lib), the Desktop Bridge, Deneb (custom visuals), the app-visual tools
+# VERSIONS.md, compatibility level 1702 (DAX Lib), the base theme against the target Desktop, the Desktop Bridge, Deneb (custom visuals), the app-visual tools
 # (pbik tools check), Git, proxy, the kit folder and the Copilot files.
 # Usage: powershell -NoProfile -ExecutionPolicy Bypass -File tools\doctor.ps1 [-Offline]
 #   -Offline  skip the network checks (pip index, npm registry)
@@ -185,6 +185,14 @@ if ($dver) {
     $lv = if ($levels) { "; models here: $($levels -join ', ')" } else { '' }
     if ($minor -ge 147) { Report 'PASS' 'Compatibility level 1702' "Desktop $dver supports it (DAX user-defined functions, from 2.147 / September 2025)$lv" }
     else { Report 'WARN' 'Compatibility level 1702' "Desktop $dver is older than 2.147 (September 2025): no DAX user-defined functions$lv" 'no DAX Lib: write SVG measures by hand (.claude/rules/svg.md); ask IT for a Desktop update' }
+}
+
+# Base theme (v1.12.2): every report's base theme against the target Desktop; a newer one draws cards blank there
+if ($py) {
+    $bt = (& python (Join-Path $root 'tools\pbik\pbik.py') desktop basetheme --root $root 2>&1)
+    if ($LASTEXITCODE -eq 0) { Report 'PASS' 'Base theme' ((($bt | Select-Object -Last 1) -as [string]).Trim()) }
+    elseif ($LASTEXITCODE -eq 1) { Report 'FAIL' 'Base theme' ((($bt | Select-Object -First 1) -as [string]).Trim()) 'nothing for IT: run pbik build (it gives the report the target Desktop''s base theme), then reopen in Desktop' }
+    else { Report 'WARN' 'Base theme' ((($bt | Select-Object -Last 1) -as [string]).Trim()) 'record the target Desktop: save an empty report from it as a PBIP and run pbik desktop observe' }
 }
 
 # Desktop Bridge: through pbik (exit 3 = bridge not available)

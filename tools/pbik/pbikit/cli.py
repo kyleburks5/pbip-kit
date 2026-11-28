@@ -182,6 +182,15 @@ def _main(argv=None):
     mc = mo.add_parser("check", help="TMDL checks: descriptions, format strings, references, relationships")
     mc.add_argument("model")
     mc.add_argument("--folder", help="only measures in this display folder (e.g. Model)")
+    mtb = mo.add_parser("table", help="calculated tables written into the TMDL (Desktop closed)").add_subparsers(
+        dest="op", required=True)
+    mta = mtb.add_parser("add", help="add a calculated table to the model files (the modeling MCP's didn't persist)")
+    mta.add_argument("model", help="the .SemanticModel folder")
+    mta.add_argument("--name", required=True)
+    mta.add_argument("--expression", required=True, help="the table's DAX (a DATATABLE gives its own columns)")
+    mta.add_argument("--column", action="append", default=[], help="Name:type (int64, double, decimal, string, "
+                                                                    "boolean, dateTime); repeat per column")
+    mta.add_argument("--replace", action="store_true", help="write over a table the model already has")
     mi = mo.add_parser("intake", help="the model drop folder: delete data files, detect the format, write the contract")
     mi.add_argument("--root", default=".")
     mi.add_argument("--folder", help="drop folder (default: the Model folder)")
@@ -529,6 +538,14 @@ def _main(argv=None):
     dop = ds.add_parser("open", help="open the project's report in Power BI Desktop")
     dop.add_argument("--root", default=".")
     dop.add_argument("--no-wait", action="store_true", help="return at once instead of waiting until Desktop answers")
+    dob = ds.add_parser("observe", help="record what a Desktop release writes (base theme, schema versions) from a "
+                                        "report that Desktop made and saved (tools/pbik/desktop-observed.json)")
+    dob.add_argument("report", help="the Desktop-made .Report folder (or its .pbip)")
+    dob.add_argument("--desktop", required=True, help="that Desktop's exact version (Help > About)")
+    dob.add_argument("--released", help="its release month, YYYY-MM (default: the month in the base theme's name)")
+    dbt = ds.add_parser("basetheme", help="every report's base theme against the target Desktop: exit 1 if one is "
+                                          "newer (cards draw blank)")
+    dbt.add_argument("--root", default=".")
     sh = ds.add_parser("screenshot")
     sh.add_argument("--page", required=True, help="page name (id), or display name with --report")
     sh.add_argument("--out", required=True)
@@ -690,6 +707,16 @@ def _main(argv=None):
         except (PK.PackError, S.ContractError, DC.Refused) as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
+    elif c == "model" and args.sub == "table":
+        from . import calctable as CT
+        try:
+            f = CT.add(args.model, args.name, args.expression, CT.parse_columns(args.column), args.replace)
+        except CT.CalcTableError as e:
+            print(f"pbik: {e}", file=sys.stderr)
+            return 2
+        print(f"wrote the calculated table {args.name} into the model files ({f.name}, listed in model.tmdl)")
+        print("next: open the report in Desktop, then a Calculate-only recalculation fills it (no data source read)")
+        return 0
     elif c == "model":
         from .modelcheck import check
         return 1 if check(args.model, args.folder) else 0
@@ -998,6 +1025,24 @@ def _main(argv=None):
                 write_json(pathlib.Path(args.root) / ".vscode" / "tasks.json", GT.tasks_json())
                 print("wrote .vscode/tasks.json")
         except (GT.GateError, S2.ContractError, DC2.Refused) as e:
+            print(f"pbik: {e}", file=sys.stderr)
+            return 2
+    elif c == "desktop" and args.sub in ("observe", "basetheme"):
+        from . import basetheme as BT, versions
+        try:
+            if args.sub == "observe":
+                e = BT.observe(args.report, args.desktop, args.released)
+                print(f"recorded Desktop {e['desktop']} ({e['released']}): base theme {e['baseTheme']}, schemas "
+                      + ", ".join(f"{k} {v}" for k, v in sorted(e["schemas"].items())))
+                return 0
+            t = versions.target_for(args.root)[0]
+            bad = BT.check_reports(args.root, t)
+            for folder, msg in bad:
+                print(f"{folder.name}: {msg}")
+            if not bad:
+                print(f"ok: every report's base theme fits target Desktop {t.desktop}")
+            return 1 if bad else 0
+        except (BT.BaseThemeError, ValueError) as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
     elif c == "desktop":

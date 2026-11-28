@@ -32,6 +32,55 @@ def date_range(g):
     return a, b
 
 
+MIN_PERIODS = 12          # v1.12.2: a trend or a small chart in a card needs at least 12 months to be judged
+
+
+def months_between(a, b):
+    return (b.year - a.year) * 12 + b.month - a.month + 1
+
+
+def ensure_periods(g):
+    """When layout.json draws a trend over a date (generate.json `trendDates`, from `pbik synth slice`), the date
+    range covers at least MIN_PERIODS months: an earlier start, never a later end. Returns a note or None."""
+    if not g.get("trendDates"):
+        return None
+    a, b = date_range(g)
+    if months_between(a, b) >= MIN_PERIODS:
+        return None
+    y, m = b.year, b.month - (MIN_PERIODS - 1)
+    while m < 1:
+        y, m = y - 1, m + 12
+    g["dateRange"] = [dt.date(y, m, 1).isoformat(), b.isoformat()]
+    return (f"the date range starts {g['dateRange'][0]}: a trend needs at least {MIN_PERIODS} months "
+            f"({', '.join(g['trendDates'])})")
+
+
+def spread_periods(dates, g):
+    """Dates over at least MIN_PERIODS distinct months of the range (the latest months first): the rows that would
+    repeat a month move to a missing one, keeping their day of the month where it exists."""
+    a, b = date_range(g)
+    months, y, m = [], b.year, b.month
+    while len(months) < MIN_PERIODS and (y, m) >= (a.year, a.month):
+        months.append((y, m))
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    seen = {(d.year, d.month) for d in dates if d}
+    missing = [ym for ym in months if ym not in seen]
+    if len(seen) >= MIN_PERIODS or not missing:
+        return dates
+    out, used = list(dates), set()
+    for i, d in enumerate(out):
+        if not missing:
+            break
+        key = (d.year, d.month) if d else None
+        if key in used or d is None:
+            y_, m_ = missing.pop()
+            day = min(d.day if d else 1, month_end(dt.date(y_, m_, 1)).day)
+            out[i] = dt.date(y_, m_, day)
+        else:
+            used.add(key)
+    return out
+
+
 def table_order(sl, rels):
     """Dimensions (relationship 'to' sides) before the tables that point at them."""
     deps = {t: set() for t in sl}
@@ -317,6 +366,11 @@ def shaped_rows(vals, types, hint, n, r):
 def generate_values(c, g):
     """{table: {column: [values]}} for the slice, deterministic for the seed."""
     sl, seed, hints = g["slice"], g.get("seed", 1), g.get("hints", {})
+    ensure_periods(g)
+    trend = {}
+    for f in g.get("trendDates", []):
+        tt, cc = split_field(f)
+        trend.setdefault(tt, set()).add(cc)
     keys_to, keys_from = relations(c, sl)
     facts = {ft for (ft, _) in keys_from}
     out = {}
@@ -347,6 +401,8 @@ def generate_values(c, g):
                 n = int(hint.get("rowsPerYear") or g.get("rowsPerYear") or FACT_ROWS_PER_YEAR) * years
             else:
                 n = 8
+            if trend.get(t, set()) & set(cols):
+                n = max(n, MIN_PERIODS)               # one row per period at least (a summary table with rows: 1)
         for x in cols:
             if x in vals:
                 continue
@@ -392,6 +448,9 @@ def generate_values(c, g):
             else:
                 pool = [f"{x} {k}" for k in range(1, min(n, 6) + 1)]
                 vals[x] = [pool[k] if k < len(pool) else r.choice(pool) for k in range(n)]
+        for x in trend.get(t, ()):
+            if x in vals and x != date_key and types.get(x) == "dateTime":
+                vals[x] = spread_periods(vals[x], g)
         consistent_rows(vals, types, keys_to.get(t, ()), {x for (ft, x) in keys_from if ft == t}, n, rng(seed, t, "rows"))
         shaped_rows(vals, types, hint, n, rng(seed, t, "shaped"))
         for x in cols:                                       # sort-by columns follow their column's order
@@ -569,6 +628,9 @@ def generate(root, name, out_folder=None, notes=None):
     from .synth import with_planned_columns
     with_planned_columns(c, g)                    # the plan's calculated columns (top N + Other, bands)
     said = calculated_tables(c, g) + month_sorts(c, g)
+    period_note = ensure_periods(g)
+    if period_note:
+        said.append(period_note)
     if notes is not None:
         notes.extend(said)
     d = folder / "definition"

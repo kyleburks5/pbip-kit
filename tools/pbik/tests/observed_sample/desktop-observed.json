@@ -1,0 +1,43 @@
+{
+  "_note": "TEST FIXTURE for tools/pbik/tests (PBIK_DESKTOP_OBSERVED): the kit's real record (tools/pbik/desktop-observed.json, 2.159.883.0 only) plus two made-up older releases, so tests can build for an older target. Never used outside the tests.",
+  "releases": [
+    {
+      "desktop": "2.143.878.0",
+      "released": "2025-05",
+      "baseTheme": "CY24SU10",
+      "reportVersionAtImport": {
+        "visual": "1.8.96",
+        "report": "2.0.96",
+        "page": "1.3.96"
+      },
+      "schemas": {},
+      "source": "TEST FIXTURE, made up: an older release for the pinned-target tests; the theme file is the one Desktop saved in tools/fixtures/rep8"
+    },
+    {
+      "desktop": "2.152.882.0",
+      "released": "2026-03",
+      "baseTheme": "CY24SU10",
+      "reportVersionAtImport": {
+        "visual": "1.8.96",
+        "report": "2.0.96",
+        "page": "1.3.96"
+      },
+      "schemas": {},
+      "source": "TEST FIXTURE, made up: an older release for the pinned-target tests; the theme file is the one Desktop saved in tools/fixtures/rep8"
+    },
+    {
+      "desktop": "2.159.883.0",
+      "released": "2026-10",
+      "baseTheme": "Fluent2-CY26SU09",
+      "reportVersionAtImport": {
+        "visual": "2.13.0",
+        "report": "3.4.0",
+        "page": "2.3.1"
+      },
+      "schemas": {
+        "report": "3.3.0"
+      },
+      "source": "tools/fixtures/rep4 (Toy Sales), saved in Desktop 2.159.883.0 in October 2026; the base theme pbik has written since v1.7"
+    }
+  ]
+}

@@ -23,6 +23,7 @@ from . import deprecations as DEP
 from . import schemaprops as SP
 from . import unverified as UV
 from . import versions
+from . import basetheme as BT
 from .objects import (b, chrome_off, colour_expr, drop_shadow, ex, i, load, n, native_ref, navigator_states, qref,
                       ref_labels, s, save, shape_objects, solid, solid_ex, theme_colour)
 from .report import ID_RE, SCHEMA, Report, fail, stable_name
@@ -1813,9 +1814,13 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
           quiet=False, no_custom_visuals=False, project=None, strict=False):
     layout_path = pathlib.Path(layout_path).resolve()
     from . import newreport as NR               # a new project: a clean, empty report folder (walkthrough fix 1)
-    report_path, _made = NR.ensure(report_path, quiet=quiet)
     if project is None and (layout_path.parent / "project.json").exists():
         project = layout_path.parent / "project.json"        # design/specs/project.json, next to layout.json
+    target_ = versions.target_for(pathlib.Path(report_path).resolve().parent, project)[0]
+    try:
+        report_path, _made = NR.ensure(report_path, quiet=quiet, target=target_)
+    except BT.BaseThemeError as e:
+        raise BuildError(str(e))
     if not no_custom_visuals and project and pathlib.Path(project).exists()             and load(pathlib.Path(project)).get("customVisuals") is False:
         no_custom_visuals = True                # custom visuals blocked on this laptop: build every fallback
         if not quiet:
@@ -1901,6 +1906,13 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         image_changed += [c for c in ch if c not in image_changed]
     rep = Report(report_path)
     rep.project = project
+    name_, _ = BT.report_theme(rep.defn)        # v1.12.2: a base theme newer than the target -> the target's own
+    if BT.issue(name_, rep.target):
+        try:
+            if BT.apply(rep.path, BT.target_release(rep.target), quiet=quiet):
+                rep.changed.append(str(rep.defn / "report.json"))
+        except BT.BaseThemeError as e:
+            raise BuildError(str(e))
     if any("udf" in v for v in layout.get("visuals", [])):
         from . import udf as U
         try:

@@ -1,4 +1,4 @@
-# pbik 0.24.0
+# pbik 0.24.1
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -465,6 +465,22 @@ define (`DaxLib.SVG.Viz.Nope`). `--folder` limits the measure checks to one disp
 ```bat
 pbik model check "Sales.SemanticModel" --folder Model
 ```
+
+### `model table add <SemanticModel> --name N --expression DAX [--column Name:type ...] [--replace]`
+v1.12.2. Writes a calculated table into the TMDL (`tables/<N>.tmdl` with a `calculated` partition and one column per
+result column with `sourceColumn`, and `ref table` in model.tmdl), as `pbik synth generate` writes made-up tables.
+Refuses while Desktop is open. Calculated tables added through the modeling MCP while Desktop had the model open
+didn't appear in Desktop and weren't saved (pbikit/calctable.py has the likely cause), so /model writes them this way;
+reopen the report and run a Calculate-only recalculation to fill them. A DATATABLE gives its own columns.
+
+### `desktop observe <Report> --desktop X [--released YYYY-MM]` and `desktop basetheme [--root .]`
+v1.12.2 (pbikit/basetheme.py). `observe` records what a Desktop release writes, from a report that Desktop made and
+saved: its base theme (copied into tools/pbik/skeleton/), `reportVersionAtImport` and the newest `$schema` version per
+kind, into tools/pbik/desktop-observed.json. A new report gets the base theme of the newest recorded release at or
+below the target Desktop; `pbik build` and `pbik schemas lower` replace a newer base theme with it, and stop when no
+release at or below the target is recorded (record one: save an empty report from that Desktop as a PBIP, then
+`observe` it). `basetheme` checks every report under the folder: exit 1 when a base theme is newer than the target
+(tools/doctor.ps1 runs it). `pbik validate` errors on it too.
 
 ### `desktop state | reload | screenshot | open | close`
 Runs `.claude/scripts/pbi-bridge.ps1` (found above the current folder, or `--bridge <path>`). If PowerShell, the

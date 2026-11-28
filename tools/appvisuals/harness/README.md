@@ -19,7 +19,7 @@ animation; `--record` also records a real-time video.
 ## Scenario
 
 ```json
-{"viewport": {"width": 900, "height": 560}, "theme": "optional theme.json (default: the project's)",
+{"viewport": {"width": 900, "height": 560}, "theme": "optional: project, neutral or a theme.json (default below)",
  "highContrast": false, "reducedMotion": false, "allowInteractions": true, "objects": {"motion": {"speed": 650}},
  "data": {"generate": {"n": 240, "seed": 7, "fields": {"Deal": {"id": "D-"}, "Region": {"pick": ["North", "South"],
           "weights": [3, 1]}, "Value": {"normal": [42, 14]}, "Days": {"uniform": [2, 120]}}},
@@ -27,6 +27,14 @@ animation; `--record` also records a real-time video.
           "formats": {"Value": "#,0.0"}, "window": 0},
  "steps": [...]}
 ```
+
+Theme (v1.12.2): a scenario with golden screenshots runs with the harness's neutral theme (no colours set:
+host.js's default palette, `neutral-theme.json`), whatever theme the project has, so a golden compares the visual's
+drawing and never the project's colours. Other scenarios run with the project's theme (`design/themes/`).
+`"theme": "project"` or `"neutral"` sets it, or a theme file relative to the scenario. Why not goldens per theme:
+they would have to be recorded again in every project and after every colour change, and a project's first run would
+quietly record new ones, so they would never catch a change; the project's colours are covered by the scenarios
+without goldens and by the Desktop check.
 
 `data.rows` (or `rowsFile`) gives rows directly. `repeat` ({n, key, jitter: {field: amount}}) makes n copies of the rows (a heavy page). `generate` fields: `id` (prefix), `pick` (with `weights`), `uniform`
 [min, max], `normal` [mean, sd], `from` (another field, `times`, `noise`). `window` sends the rows in segments so the
@@ -62,7 +70,9 @@ visual has to fetch more. Deneb scenarios have `kind: "deneb"`, `spec` and `dene
 | `{"probe": "js expression"}` | evaluate in the page and record the value in report.json `probes` (debugging) |
 | `{"expect": {...}}` | checks: `selectCalls`, `minSelectCalls`, `lastMulti`, `lastSelectCount`, `clears`, `contextMenus`, `tooltips`, `fetchMore`, `marks`, `text`, `noRenderFailures`, `renderEvents` |
 
-Checks also take `persisted` (saved state), `filterValues`, `lastFilterSize`, `filterRemoved`, `camera` (zoomed or
+Checks also take `persisted` (saved state), `filterValues` (the last filter's values), `lastFilterSize`, `minFilters` (at
+least N filters sent: `applyJsonFilter` calls that add or replace a filter, not removals; the check for a visual whose
+clicks are set to "Filter the page", which sends filters, not selections), `filterRemoved`, `camera` (zoomed or
 not), `ariaLabels`, `pill` (which pill is on), `selectorText` ({css: text}: exactly one element matches and shows the
 text, such as the panel row lit for the floor under the pointer), `tooltipFields` (the last tooltip's field names, in
 order), `state` (values from the visual's `kitState()` debug hook) and `noOverlap` (the headline, each item of the

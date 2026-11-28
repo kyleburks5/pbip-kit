@@ -20,6 +20,7 @@ Read by /plan (layout.json keys), /build and /fix. Format and placement: docs/le
 | B-14 | Image cards get no saved sort | `pbik build` drops `sort` from a `udfCard` (tools/pbik/tests/test_udf.py) |
 | B-15 | Build snaps to the grid and writes missing alt text; N/A never covers a "no" | `pbik build` (gridsnap.py, auto alt text); `pbik score` (mark_na); tests/test_v17.py PolishV110Tests |
 | B-16 | Kit visuals send their click filter after the move lands | the kit template (scene.ts `Later`, updates.ts `UpdateGate`); the harness simulates the round trip and the empty update (`roundTrip`, `emptyFirst`) and checks `smooth`; validate warns on a missing NoFilter |
+| B-17 | The base theme follows the target Desktop, from a Desktop-made report | `pbik build` gives a report the target's base theme; `pbik validate` errors and doctor fails on a newer one (pbikit/basetheme.py, tools/pbik/desktop-observed.json) |
 <!-- /lessons:index -->
 
 ## B-01 Build through the kit, never by hand
@@ -117,3 +118,13 @@ Read by /plan (layout.json keys), /build and /fix. Format and placement: docs/le
 - **Enforced by:** the kit template (scene.ts `Later`, updates.ts `UpdateGate`); the harness simulates the round
   trip and the empty update (`roundTrip`, `emptyFirst`) and checks `smooth`; validate warns on a missing NoFilter
 - **Source:** v1.11 Desktop reviews, 2026-11-17
+
+## B-17 The base theme follows the target Desktop, from a Desktop-made report
+- **Rule:** A report's base theme is the one the target Desktop itself writes, recorded from a report that Desktop
+  made and saved (`pbik desktop observe`), never a name from memory; a target with no recorded release stops the
+  build until one is recorded.
+- **Why:** a report carried a base theme from a newer Desktop than its target, and every card drew blank there,
+  while the `$schema` versions were already capped.
+- **Enforced by:** `pbik build` gives a report the target's base theme; `pbik validate` errors and doctor fails on
+  a newer one (pbikit/basetheme.py, tools/pbik/desktop-observed.json)
+- **Source:** work kit v1.18 Desktop checks, rebuilt in v1.12.2 (2026-11-28)

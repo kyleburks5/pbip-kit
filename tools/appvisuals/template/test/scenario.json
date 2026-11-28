@@ -1,5 +1,5 @@
 {
- "_note": "Made-up deals for the app-visual starter (pbik visual test). Every step is listed in tools/appvisuals/harness/README.md.",
+ "_note": "Made-up deals for the app-visual starter (pbik visual test), clicks at the template's default \"Filter the page\": a click sends a filter (one value, two after a ctrl-click), Clear removes it, brush and keyboard send filters. scenario-crossfilter.json covers \"Cross-highlight this page\". Every step is in tools/appvisuals/harness/README.md.",
  "viewport": {
   "width": 900,
   "height": 560
@@ -141,9 +141,9 @@
   },
   {
    "expect": {
-    "selectCalls": 1,
-    "lastMulti": false,
-    "text": "1 of 240 selected"
+    "minFilters": 1,
+    "lastFilterSize": 1,
+    "text": "1 of 240 items selected"
    }
   },
   {
@@ -159,9 +159,9 @@
   },
   {
    "expect": {
-    "selectCalls": 2,
-    "lastMulti": true,
-    "text": "2 of 240 selected"
+    "minFilters": 2,
+    "lastFilterSize": 2,
+    "text": "2 of 240 items selected"
    }
   },
   {
@@ -197,7 +197,7 @@
   },
   {
    "expect": {
-    "clears": 1,
+    "filterRemoved": true,
     "text": "240 items by Region"
    }
   },
@@ -285,8 +285,8 @@
   },
   {
    "expect": {
-    "minSelectCalls": 3,
-    "text": "selected"
+    "minFilters": 3,
+    "text": "items selected"
    }
   },
   {
@@ -317,7 +317,7 @@
   },
   {
    "expect": {
-    "minSelectCalls": 4
+    "minFilters": 4
    }
   },
   {
@@ -409,5 +409,10 @@
     "noRenderFailures": true
    }
   }
- ]
+ ],
+ "objects": {
+  "interaction": {
+   "clickMode": "filter"
+  }
+ }
 }

@@ -131,6 +131,10 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   ask first.
 - Schema checks use the cache in tools/pbik/schemas/ (`pbik schemas fetch <Report>`, git-ignored). Microsoft doesn't
   publish every version Desktop writes (visualContainer 2.14.0 is a 404); those files get a "not cached" warning.
+- The base theme follows the target Desktop too (B-17): taken from a report that Desktop made and saved
+  (`pbik desktop observe`, tools/pbik/desktop-observed.json), never from memory; a newer one drew every card blank.
+- Calculated tables go into the TMDL with `pbik model table add` (Desktop closed), not through the modeling MCP: added
+  there with Desktop open, they didn't appear in Desktop and weren't saved.
 - design/specs/project.json `targetDesktop` caps the `$schema` versions pbik writes to what that Desktop supports
   (Microsoft's published schema CHANGELOGs, tools/pbik/schema-support.json); validate errors on newer ones. Its
   `catalog` names the settings catalog validate warns from. Never change the target without asking

@@ -23,6 +23,7 @@ enforces everything below.
 | B-14 | Image cards get no saved sort | [build.md](build.md) | yes |
 | B-15 | Build snaps to the grid and writes missing alt text; N/A never covers a "no" | [build.md](build.md) | yes |
 | B-16 | Kit visuals send their click filter after the move lands | [build.md](build.md) | yes |
+| B-17 | The base theme follows the target Desktop, from a Desktop-made report | [build.md](build.md) | yes |
 | C-01 | Shapes need their fill set explicitly | [cards.md](cards.md) | – |
 | C-02 | A text card on a coloured background turns every layer off | [cards.md](cards.md) | – |
 | C-03 | Rounded new cards need tileShape rectangleRoundedByPixel | [cards.md](cards.md) | yes |

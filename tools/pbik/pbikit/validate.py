@@ -18,7 +18,8 @@ Kit rules (errors unless noted):
   rewrite it; another machine's catalog
   (`pbik catalog refresh --name work`);
 - target Desktop (project.json `targetDesktop`, pbikit/versions.py): a file whose $schema version is newer than the
-  target Desktop's release supports is an error (that Desktop may not open the report);
+  target Desktop's release supports is an error (that Desktop may not open the report), and so is a base theme from a
+  newer Desktop than the target (pbikit/basetheme.py: cards drew blank);
 - accessibility (warnings, pbikit/a11y.py, CLAUDE.md "Accessibility"): alt text on data visuals and images, WCAG AA
   text contrast against what is behind the text, a minimum font size (tokens a11y.minFontPt, default 10pt), and tab
   order in reading order;
@@ -764,6 +765,10 @@ def validate(report_path, layout=None, strict_schema=False, port=None, catalog=N
     else:
         fd.warn("schemas", f"schema checks skipped: {checker.reason}")
     check_target(fd, rep, files, rel)
+    from . import basetheme as BT                 # v1.12.2: the base theme follows the target Desktop too
+    bt_msg = BT.issue(BT.report_theme(rep.defn)[0], rep.target)
+    if bt_msg:
+        fd.err("report.json", bt_msg + ": `pbik build` gives the report the target's base theme")
     long_ = versions.long_paths([rep.path] + ([rep.model_folder()] if rep.model_folder() else []))
     if long_:
         fd.warn("paths", f"{len(long_)} file path(s) are {versions.PATH_LIMIT} characters or longer (longest "

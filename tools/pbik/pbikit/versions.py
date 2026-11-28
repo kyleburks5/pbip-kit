@@ -194,6 +194,10 @@ def lower(report_path, project=None):
         d = load(f)
         if isinstance(d, dict) and d.get("$schema") and capped_url(d["$schema"], rep.target) != d["$schema"]:
             rep.write(f, d)
+    from . import basetheme as BT                 # v1.12.2: the base theme goes down to the target's too
+    if BT.issue(BT.report_theme(rep.defn)[0], rep.target):
+        if BT.apply(rep.path, BT.target_release(rep.target)):
+            rep.changed.append(str(rep.defn / "report.json"))
     print(f"target Desktop {rep.target.desktop} ({rep.target.note}): {len(rep.changed)} file(s) lowered")
     for c in rep.changed:
         print(f"  {c}")

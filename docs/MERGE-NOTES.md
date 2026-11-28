@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.12.0
+# Merge notes: v1.5 to v1.12.2
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -181,6 +181,37 @@ d3-flextree) and `pbik visual handoff` writes the IT pack.
 sync, and check the work copy's own prompt edits.
 
 **Tests**: suites v111, wireframe, design, regression (`python tools/run_tests.py --changed` runs the suites the batch touched), then the whole suite with `--regression`.
+
+## v1.12.2 (pbik 0.24.1): fixes from the work kit's v1.18 Desktop checks
+
+**Added**
+- tools/pbik/pbikit/basetheme.py and tools/pbik/desktop-observed.json: the base theme follows the target Desktop,
+  from what a Desktop-made report recorded (`pbik desktop observe <Report> --desktop X`, `pbik desktop basetheme`).
+- tools/pbik/pbikit/calctable.py: `pbik model table add` writes a calculated table into the TMDL (Desktop closed).
+- tools/appvisuals/template/test/scenario-crossfilter.json (clicks on "Cross-highlight this page"),
+  tools/appvisuals/harness/neutral-theme.json, tools/pbik/tests/test_v112.py (suite `v112`) and its fixture
+  tools/pbik/tests/observed_sample/.
+
+**Changed**
+- The app-visual template's scenario.json checks filters (the default click mode since v1.11); the harness has a
+  `minFilters` check.
+- `pbik build` and `pbik schemas lower` give a report the target's base theme; `pbik validate` errors and
+  tools/doctor.ps1 fails on a newer one; lesson B-17.
+- Scenarios with golden screenshots run with the neutral theme (pbikit/appvisual.py `scenario_theme`).
+- /model writes calculated tables with `pbik model table add`, never through the modeling MCP.
+- `pbik synth slice` records `trendDates`; `pbik synth generate` gives those dates at least 12 months.
+
+**Settings**: generate.json `trendDates` (written by slice); scenario `theme` takes `project` or `neutral`.
+
+**At work, before the first build**: `pbik build` stops when no Desktop release at or below the target is recorded
+(2.155 isn't). In the work Desktop, save an empty report as a PBIP, then
+`pbik desktop observe <that report>.Report --desktop 2.155.756.0` once and commit tools/pbik/desktop-observed.json
+and the theme file it adds to tools/pbik/skeleton/. Goldens of a kit visual recorded with a project theme differ once:
+check them, then `pbik visual test <name> --all --update-golden`.
+
+**Copilot**: .claude/commands/model.md and .claude/rules/pbik.md changed: sync.
+
+**Tests**: suites v112, pbik, v111, synth, kit, then the whole suite with `--regression`.
 
 ## Known conflicts with a work kit
 
@@ -704,3 +735,29 @@ Status, path and one line on what the file is for (from its own description), fo
 | added | `tools/regression/cases/panel-style/` | regression case panel-style: inputs and golden build |
 | changed | `tools/regression/regress.py` | Regression suite: golden builds of the Rep 4 parity, Rep 5 parity (two pages), Rep 8 and panel style layouts |
 | changed | `tools/tests/sample/tokens.json` | Neutral starting tokens for pbip-kit v0.2 |
+
+### v1.12.2 (v1.12.1 → v1.12.2): 21 rows
+
+| Status | File | Purpose |
+| --- | --- | --- |
+| changed | `.claude/commands/model.md` | /model: calculated tables through `pbik model table add`, not the modeling MCP |
+| changed | `.claude/rules/pbik.md` | pbik rules: base theme from a Desktop-made report, calculated tables in the TMDL |
+| changed | `.github/copilot-instructions.md`, `.github/prompts/kit-model.prompt.md` | Copilot mirror (sync.py) |
+| changed | `MERGE-NOTES.md`, `docs/MERGE-NOTES.md` | this section |
+| changed | `VERSIONS.md` | v1.12.2 and pbik 0.24.1 |
+| changed | `docs/lessons/README.md`, `docs/lessons/build.md` | lesson B-17 (base theme) |
+| changed | `tools/appvisuals/harness/README.md`, `run.mjs` | `minFilters` check; the neutral theme for goldens |
+| added | `tools/appvisuals/harness/neutral-theme.json` | the harness's neutral theme (no colours set) |
+| changed | `tools/appvisuals/template/test/scenario.json` | "Filter the page" checks |
+| added | `tools/appvisuals/template/test/scenario-crossfilter.json` | "Cross-highlight this page" checks |
+| changed | `tools/doctor.ps1` | base theme check |
+| changed | `tools/pbik/README.md` | `model table add`, `desktop observe`, `desktop basetheme` |
+| added | `tools/pbik/desktop-observed.json` | what each Desktop release wrote, from Desktop-made reports |
+| added | `tools/pbik/pbikit/basetheme.py` | base theme follows the target Desktop |
+| added | `tools/pbik/pbikit/calctable.py` | calculated tables written into the TMDL |
+| changed | `tools/pbik/pbikit/__init__.py`, `tools/pbik/setup.cfg` | pbik 0.24.1 |
+| changed | `tools/pbik/pbikit/appvisual.py` | `scenario_theme`: goldens run neutral |
+| changed | `tools/pbik/pbikit/build.py`, `newreport.py`, `versions.py`, `validate.py`, `cli.py` | base theme wiring, commands |
+| changed | `tools/pbik/pbikit/synth.py`, `synthgen.py` | `trendDates`, at least 12 periods |
+| added | `tools/pbik/tests/test_v112.py`, `tools/pbik/tests/observed_sample/` | suite v112 and its made-up record of older releases |
+| changed | `tools/pbik/tests/test_pbik.py`, `tools/run_tests.py`, `tools/tests/test_kit.py` | fixture for pinned-target tests; suite v112 |

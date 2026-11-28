@@ -23,6 +23,7 @@ from . import apptools as AT
 
 KIT = pathlib.Path(__file__).resolve().parents[3]
 TEMPLATE = KIT / "tools" / "appvisuals" / "template"
+NEUTRAL_THEME = KIT / "tools" / "appvisuals" / "harness" / "neutral-theme.json"   # the harness defaults
 HARNESS = KIT / "tools" / "appvisuals" / "harness"
 DENEB_STARTER = KIT / "tools" / "appvisuals" / "deneb"
 STARTERS = KIT / "tools" / "appvisuals" / "starters"
@@ -308,6 +309,27 @@ def theme_file(project="."):
     return None
 
 
+def has_goldens(sc):
+    return any(isinstance(s, dict) and s.get("shot") and s.get("golden") for s in sc.get("steps", []))
+
+
+def scenario_theme(sc, sc_path, project="."):
+    """The theme a scenario runs with (v1.12.2). A scenario with golden screenshots runs with the harness's neutral
+    theme (its default palette), so a golden compares the visual's drawing, never the project's colours: goldens
+    recorded without a theme failed in every project that had one, while every behaviour check passed. The project's
+    colours are checked by the scenarios without goldens, and in Desktop. `"theme": "project"` opts a scenario into
+    the project's theme; a file name is relative to the scenario."""
+    t = sc.get("theme")
+    if t == "project" or (t is None and not has_goldens(sc)):
+        f = theme_file(project)
+        return str(f) if f else None
+    if t in (None, "neutral"):
+        return None if t is None else str(NEUTRAL_THEME)
+    if isinstance(t, str):
+        return str((sc_path.parent / t).resolve())
+    return t
+
+
 def test(name, scenario=None, out=None, record=False, project=".", update_golden=False):
     k = kind(name, project)
     if not k:
@@ -327,10 +349,9 @@ def test(name, scenario=None, out=None, record=False, project=".", update_golden
     else:
         sp = sc.get("spec", f"{name}.vl.json")
         sc["spec"] = str((sc_path.parent / sp).resolve()) if isinstance(sp, str) else sp
-    if "theme" not in sc and theme_file(project):
-        sc["theme"] = str(theme_file(project))
-    elif isinstance(sc.get("theme"), str):
-        sc["theme"] = str((sc_path.parent / sc["theme"]).resolve())
+    sc["theme"] = scenario_theme(sc, sc_path, project)
+    if sc["theme"] is None:
+        sc.pop("theme")
     if isinstance((sc.get("data") or {}).get("rowsFile"), str):
         sc["data"]["rowsFile"] = str((sc_path.parent / sc["data"]["rowsFile"]).resolve())
     if record:

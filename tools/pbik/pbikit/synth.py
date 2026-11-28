@@ -410,6 +410,50 @@ def layout_refs(layout):
     return list(dict.fromkeys(out))
 
 
+TREND_ROLES = {"Category", "X", "Axis", "TrendVisualCategory"}     # the axis of a trend or a small chart in a card
+
+
+def trend_refs(layout):
+    """[(table or None, name)] bound on a trend axis anywhere in layout.json: a chart's Category / X / Axis, a card's
+    trend axis (TrendVisualCategory, or the visual's `trend.axis`), a UDF card's `trend` field (v1.12.2)."""
+    out = []
+
+    def strings(x):
+        if isinstance(x, str):
+            yield x
+        elif isinstance(x, dict):
+            for k in ("field", "column"):
+                if isinstance(x.get(k), str):
+                    yield x[k]
+        elif isinstance(x, list):
+            for v in x:
+                yield from strings(v)
+
+    for v in layout.get("visuals", []):
+        b = v.get("bindings") or {}
+        found = [x for r, items in b.items() if r in TREND_ROLES for x in strings(items)]
+        found += list(strings((v.get("trend") or {}).get("axis")))
+        found += list(strings((v.get("udfCard") or {}).get("trend")))
+        for text in found:
+            for m in REF_RE.finditer(text):
+                t = m.group(1).strip()
+                t = t.split("(")[-1].strip() if t else t
+                out.append((tmdl.unquote(t) if t else None, m.group(2)))
+    return list(dict.fromkeys(out))
+
+
+def trend_dates(c, layout, planned=None):
+    """["Table[Column]"] of the date columns layout.json draws a trend over (see trend_refs)."""
+    ix, out = Index(c, planned), []
+    for table, name in trend_refs(layout):
+        hit = ix.resolve(table, name)
+        if hit and hit[0] == "column":
+            col = c["tables"][hit[1]]["columns"].get(hit[2]) or {}
+            if col.get("type") == "dateTime":
+                out.append(f"{hit[1]}[{hit[2]}]")
+    return sorted(set(out))
+
+
 class Index:
     """Case-insensitive lookups over a contract (and planned measures)."""
 
@@ -561,5 +605,10 @@ def slice_(root, layout_path):
         if f.get("resolution") == "drop" and f.get("table") in sl:
             sl.pop(f["table"])
     g["slice"], g["contractHash"] = sl, chash
+    td = trend_dates(c, read_json(layout_path), g.get("plannedMeasures"))   # v1.12.2: at least 12 periods for these
+    if td:
+        g["trendDates"] = td
+    else:
+        g.pop("trendDates", None)
     write_json(gf, g)
     return g, missing

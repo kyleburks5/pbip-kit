@@ -411,6 +411,7 @@ async function runOnce(record) {
           const was = marks[e.movesSince.mark] ?? 0, max = e.movesSince.max ?? 0;
           res.push([`at most ${max} moves since ${e.movesSince.mark}`, now - was <= max, { was, now }]);
         }
+        if (e.minFilters != null) { const sent = (log.filters || []).filter(f => f.action !== 1).length; res.push([`filters sent >= ${e.minFilters}`, sent >= e.minFilters, sent]); }
         if (e.filterRemoved) { const f = (log.filters || []).at(-1) || {}; res.push(["filter removed", f.action === 1, f]); }
         if (e.camera) { const cam = await page.evaluate(() => { const r = document.querySelector("#harness-visual .kit-marks"); return r ? r.getAttribute("transform") : ""; }); res.push([`camera ${e.camera}`, e.camera === "zoomed" ? !/scale\(1\)$/.test(cam || "") : /scale\(1\)$/.test(cam || ""), cam]); }
         if (e.ariaLabels) { const n = await page.evaluate(() => document.querySelectorAll("#harness-visual circle.kit-mark[aria-label]").length); res.push([`marks with screen-reader labels >= ${e.ariaLabels}`, n >= e.ariaLabels, n]); }
