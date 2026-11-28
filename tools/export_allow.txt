@@ -3,3 +3,4 @@
 smoke/sample/scratch folders | tools/pbik/tests/sample/* | pbik test layout on the kit's own toy fixture (made up)
 smoke/sample/scratch folders | tools/pbik/tests/synth_sample/* | invented "Example Live" model for the synth and bind tests
 smoke/sample/scratch folders | tools/tests/sample/* | copies of the kit's default tokens and theme for the tests
+data files | reference/desktop-*/data/*.csv | made-up CSVs of a Desktop reference (no real company, product or person; THIRD-PARTY.md)

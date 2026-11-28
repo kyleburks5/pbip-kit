@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.12.3
+# Merge notes: v1.5 to v1.12.4
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -10,6 +10,9 @@ batch below gives the changes with their purpose, settings, Copilot updates and 
 The quick flow is **/start** in Claude Code and **/kit-start** in GitHub Copilot (.github/prompts/kit-start.prompt.md):
 it detects what you give (requirements, a wireframe, a picture, a report), shows the plan as a picture, then builds
 guided (a stop after each stage) or quick (stops only at the plan picture and approvals).
+
+**Last work kit version: pbik 0.27.0** (recorded 2026-11-28). The personal core's pbik is always numbered above it
+(VERSIONS.md "Releases"; tools/tests/test_kit.py checks it): update this line whenever the work kit releases.
 
 ## Before you start
 
@@ -249,6 +252,17 @@ still has to be recorded once (v1.12.2 section).
 **Copilot**: .claude/commands/plan.md changed: sync.
 
 **Tests**: suites v112, pbik, kit, then the whole suite with `--regression`.
+
+## v1.12.4 (pbik 0.28.0): numbering above the work kit, the Desktop reference committed
+
+**Changed**: pbik jumps to 0.28.0 so the personal core is never numbered below the work kit (0.27.0); a kit test
+fails when it is. reference/desktop-nov-2026 now ships: NovReference (definition only, CSV paths as `<kit folder>`)
+and the made-up CSVs. `reference/**/card-references/` is git-ignored: third-party screenshots, local reference only
+(THIRD-PARTY.md).
+
+**At work**: keep the work kit's own pbik number; record each new one in the "Last work kit version" line above.
+
+**Tests**: kit, then the whole suite.
 
 ## Known conflicts with a work kit
 

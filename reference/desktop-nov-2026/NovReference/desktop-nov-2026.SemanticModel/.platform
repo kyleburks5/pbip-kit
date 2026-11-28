@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "desktop-nov-2026"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "0a3c1073-c399-4113-a77c-f4849f5f2e43"
+  }
+}

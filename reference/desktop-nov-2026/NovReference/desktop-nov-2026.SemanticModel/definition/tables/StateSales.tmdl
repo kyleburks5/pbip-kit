@@ -1,0 +1,33 @@
+table StateSales
+	lineageTag: cee735e3-35a6-4999-aeb5-06f202b7febd
+
+	column State
+		dataType: string
+		lineageTag: 844a0562-f37f-4c07-8091-451fb705ab0d
+		summarizeBy: none
+		sourceColumn: State
+
+		annotation SummarizationSetBy = Automatic
+
+	column Sales
+		dataType: double
+		lineageTag: 4078affd-f77b-49bf-ba68-ed42fba1c715
+		summarizeBy: sum
+		sourceColumn: Sales
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition StateSales = m
+		mode: import
+		source =
+				let
+				  Source = Csv.Document(File.Contents("<kit folder>\reference\desktop-nov-2026\data\StateSales.csv"), [Delimiter = ",", Columns = 2, QuoteStyle = QuoteStyle.None]),
+				  #"Promoted headers" = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				  #"Changed column type" = Table.TransformColumnTypes(#"Promoted headers", {{"State", type text}, {"Sales", type number}})
+				in
+				  #"Changed column type"
+
+	annotation PBI_ResultType = Table
+

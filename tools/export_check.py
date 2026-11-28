@@ -35,6 +35,9 @@ CHECKS = ["personal paths", "user names", "emails", "secrets", "data files", "sm
 TOOL_FILES = re.compile(r"(^|/)(node_modules|\.pbik-tools|ms-playwright|\.tmp|dist|webpack\.statistics[^/]*|"
                         r"\.npm|\.cache|downloads)(/|$)|\.(pbiviz|tgz|pfx|cer)$|(^|/)node-v[0-9.]+-win-x64", re.I)
 PROJECTS = re.compile(r"^(projects|Model|Reference)/", re.I)   # project files and drop folders: never in the kit
+# v1.12.4: the kit's own Desktop references (made-up data, Desktop-made definitions, THIRD-PARTY.md) at
+# reference/desktop-<month>/ are kit files, not a project's Reference drop folder
+KIT_REFERENCE = re.compile(r"^reference/desktop-[a-z]{3}-\d{4}/")
 
 
 def git(*args):
@@ -96,7 +99,7 @@ def scan_path(path, allow, found):
         found["smoke/sample/scratch folders"].append(p)
     if TOOL_FILES.search(p) and not allowed(allow, "tool files", p):
         found["tool files"].append(p)
-    if PROJECTS.search(p):                              # no allow-list entry can let a project file through
+    if PROJECTS.search(p) and not KIT_REFERENCE.match(p):   # no allow-list entry can let a project file through
         found["report projects"].append(p)
 
 
@@ -110,7 +113,8 @@ def folder_findings(root):
         out.append("projects/: a projects folder inside the master kit (move each project to a folder of its own)")
     for name in ("Model", "Reference"):
         d = root / name
-        extra = ([p.name for p in d.iterdir() if p.name.lower() not in ("readme.txt", ".gitignore")]
+        extra = ([p.name for p in d.iterdir() if p.name.lower() not in ("readme.txt", ".gitignore")
+                  and not KIT_REFERENCE.match(f"reference/{p.name}/")]
                  if d.is_dir() else [])
         if extra:
             out.append(f"{name}/: holds {len(extra)} item(s) in the master kit (drop folders belong to projects)")

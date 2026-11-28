@@ -1,0 +1,80 @@
+table Tasks
+	lineageTag: 3f579298-0cb3-4bfd-9388-788c1fa8b990
+
+	column Task
+		dataType: string
+		lineageTag: 07ba431c-2b29-4071-b44a-31682eaaa817
+		summarizeBy: none
+		sourceColumn: Task
+
+		annotation SummarizationSetBy = Automatic
+
+	column Phase
+		dataType: string
+		lineageTag: 92d59f25-57de-44cd-b3b3-01778f3080a1
+		summarizeBy: none
+		sourceColumn: Phase
+
+		annotation SummarizationSetBy = Automatic
+
+	column Owner
+		dataType: string
+		lineageTag: 39bc51fb-8203-4a75-859f-5c0d45058ad9
+		summarizeBy: none
+		sourceColumn: Owner
+
+		annotation SummarizationSetBy = Automatic
+
+	column Start
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 940d7fd7-e283-4391-865e-47e960763817
+		summarizeBy: none
+		sourceColumn: Start
+
+		variation Variation
+			isDefault
+			relationship: 6415f6e1-828a-4302-96a5-f340c9682c24
+			defaultHierarchy: LocalDateTable_c00f3ab0-d295-415f-882a-81233c48b43f.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column End
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 266ac7b9-37dd-4540-a825-5f4aa1295ac1
+		summarizeBy: none
+		sourceColumn: End
+
+		variation Variation
+			isDefault
+			relationship: 7d028ffc-9922-4498-ad3e-730a18e7b1aa
+			defaultHierarchy: LocalDateTable_256db8b3-779d-49aa-95a0-feca5727e9a0.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column PercentComplete
+		dataType: int64
+		formatString: 0
+		lineageTag: 7de135c2-7c06-4b6e-b273-c03cddeb572b
+		summarizeBy: sum
+		sourceColumn: PercentComplete
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Tasks = m
+		mode: import
+		source =
+				let
+				  Source = Csv.Document(File.Contents("<kit folder>\reference\desktop-nov-2026\data\Tasks.csv"), [Delimiter = ",", Columns = 6, QuoteStyle = QuoteStyle.None]),
+				  #"Promoted headers" = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				  #"Changed column type" = Table.TransformColumnTypes(#"Promoted headers", {{"Task", type text}, {"Phase", type text}, {"Owner", type text}, {"Start", type date}, {"End", type date}, {"PercentComplete", Int64.Type}})
+				in
+				  #"Changed column type"
+
+	annotation PBI_ResultType = Table
+

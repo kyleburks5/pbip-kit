@@ -461,6 +461,17 @@ class VersionsTests(unittest.TestCase):
         self.assertTrue((KIT / "tools" / "pbik" / "README.md").read_text(encoding="utf-8").startswith(f"# pbik {__version__}\n"))
         self.assertIn(f"version = {__version__}\n", (KIT / "tools" / "pbik" / "setup.cfg").read_text(encoding="utf-8"))
 
+    def test_core_numbered_above_the_work_kit(self):
+        """The personal core's pbik is always above the last work kit pbik recorded in MERGE-NOTES.md (v1.12.4)."""
+        import re as re_
+        from pbikit import __version__
+        for f in (KIT / "MERGE-NOTES.md", KIT / "docs" / "MERGE-NOTES.md"):
+            m = re_.search(r"Last work kit version: pbik (\d+\.\d+\.\d+)", f.read_text(encoding="utf-8"))
+            self.assertIsNotNone(m, f"{f.name}: no 'Last work kit version' line")
+            work = tuple(int(x) for x in m.group(1).split("."))
+            self.assertGreater(tuple(int(x) for x in __version__.split(".")), work,
+                               f"pbik {__version__} must be above the work kit's {m.group(1)}")
+
     def test_update_docs_name_real_pbik_commands(self):
         from pbikit.cli import main
         docs = ["docs/UPDATE-ROUTINE.md", ".claude/commands/update.md", ".claude/commands/model.md",

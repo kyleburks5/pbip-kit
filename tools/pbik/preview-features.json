@@ -4,12 +4,12 @@
     "cardTrend": {
       "name": "card trend charts (line, column, bar, map)",
       "since": "2.160.1151.0",
-      "source": "design/reference/desktop-nov-2026 (NovReference), Desktop 2.160.1151.0, 2026-11-28: cardVisual objects trendVisualLibrary (chartType line / column / bar / map, includePrimaryMeasure, chartMeasure) and shapeMapTrendVisual (mapAutoZoom, mapManualZoom, mapSelectionZoom), role TrendVisualCategory"
+      "source": "reference/desktop-nov-2026/NovReference (NovReference), Desktop 2.160.1151.0, 2026-11-28: cardVisual objects trendVisualLibrary (chartType line / column / bar / map, includePrimaryMeasure, chartMeasure) and shapeMapTrendVisual (mapAutoZoom, mapManualZoom, mapSelectionZoom), role TrendVisualCategory"
     },
     "ganttChart": {
       "name": "native Gantt chart",
       "since": "2.160.1151.0",
-      "source": "design/reference/desktop-nov-2026 (NovReference), Desktop 2.160.1151.0, 2026-11-28: visualType ganttChart, roles Task, Category, StartDate, EndDate, Progress"
+      "source": "reference/desktop-nov-2026/NovReference (NovReference), Desktop 2.160.1151.0, 2026-11-28: visualType ganttChart, roles Task, Category, StartDate, EndDate, Progress"
     }
   }
 }

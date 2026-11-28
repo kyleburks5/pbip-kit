@@ -1,0 +1,67 @@
+table Sales
+	lineageTag: e6ed117e-1ac3-4950-be0d-cd2038fec279
+
+	column Month
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 3f0fc031-8178-492a-ad89-f99dae208f64
+		summarizeBy: none
+		sourceColumn: Month
+
+		variation Variation
+			isDefault
+			relationship: c53fb01b-864b-4336-b73d-7cc967f9fd46
+			defaultHierarchy: LocalDateTable_d31a530c-dbb8-4215-926c-4cd64ab8993f.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Category
+		dataType: string
+		lineageTag: c40fc811-3c69-4b0d-8e83-2fe55f494617
+		summarizeBy: none
+		sourceColumn: Category
+
+		annotation SummarizationSetBy = Automatic
+
+	column Sales
+		dataType: double
+		lineageTag: d4b7a701-6842-4b6c-bb94-2c25d971f982
+		summarizeBy: sum
+		sourceColumn: Sales
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Orders
+		dataType: int64
+		formatString: 0
+		lineageTag: 648059c7-a009-4daf-8310-005e1c274d6d
+		summarizeBy: sum
+		sourceColumn: Orders
+
+		annotation SummarizationSetBy = Automatic
+
+	column Quantity
+		dataType: int64
+		formatString: 0
+		lineageTag: 3b3634df-9d26-41fc-8fd1-68b85cc00a0e
+		summarizeBy: sum
+		sourceColumn: Quantity
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Sales = m
+		mode: import
+		source =
+				let
+				  Source = Csv.Document(File.Contents("<kit folder>\reference\desktop-nov-2026\data\Sales.csv"), [Delimiter = ",", Columns = 5, QuoteStyle = QuoteStyle.None]),
+				  #"Promoted headers" = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				  #"Changed column type" = Table.TransformColumnTypes(#"Promoted headers", {{"Month", type date}, {"Category", type text}, {"Sales", type number}, {"Orders", Int64.Type}, {"Quantity", Int64.Type}})
+				in
+				  #"Changed column type"
+
+	annotation PBI_ResultType = Table
+

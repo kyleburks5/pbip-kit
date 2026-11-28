@@ -1,0 +1,25 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 1
+
+annotation PBI_QueryOrder = ["Sales","Tasks","StateSales"]
+
+annotation PBI_ProTooling = ["DevMode"]
+
+ref table Sales
+ref table DateTableTemplate_f6f523c5-b069-4689-9f62-2197ef6ea0e8
+ref table LocalDateTable_d31a530c-dbb8-4215-926c-4cd64ab8993f
+ref table Tasks
+ref table LocalDateTable_c00f3ab0-d295-415f-882a-81233c48b43f
+ref table LocalDateTable_256db8b3-779d-49aa-95a0-feca5727e9a0
+ref table StateSales
+
+ref cultureInfo en-US
+

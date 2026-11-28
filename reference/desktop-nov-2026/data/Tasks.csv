@@ -1,0 +1,11 @@
+Task,Phase,Owner,Start,End,PercentComplete
+Define scope,Plan,Alex,2026-01-05,2026-01-23,1
+Gather requirements,Plan,Priya,2026-01-12,2026-02-06,1
+Design mockups,Plan,Sam,2026-02-02,2026-02-27,1
+Set up environment,Build,Jordan,2026-02-16,2026-03-06,1
+Build data model,Build,Priya,2026-03-02,2026-04-10,0.85
+Build report pages,Build,Sam,2026-03-23,2026-05-01,0.6
+User testing,Build,Maya,2026-04-20,2026-05-15,0.25
+Write training guide,Launch,Alex,2026-05-04,2026-05-29,0.1
+Go-live,Launch,Jordan,2026-06-01,2026-06-05,0
+Post-launch review,Launch,Maya,2026-06-08,2026-06-26,0
