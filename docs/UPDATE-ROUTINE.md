@@ -7,6 +7,9 @@ Freeze versions during a rep (VERSIONS.md "Update policy"): run this between rep
 
 ## Target Desktop (design/specs/project.json)
 
+Since v1.12.3 the target is a per-machine setting first: `pbik machine set targetDesktop <version>` (home and work
+differ); project.json's `targetDesktop` wins only when it names a version (a report that must open on an older Desktop).
+
 ```json
 {
   "targetDesktop": "latest",
@@ -90,3 +93,10 @@ validated against it warns on settings it has never saved.
    `{"targetDesktop": "<work version>", "catalog": "work"}`.
 
 GitHub Copilot on the work laptop runs the same steps through `.github/prompts/kit-update.prompt.md` (`/kit-update`, docs/COPILOT.md).
+
+## Updating the modeling MCP (deliberate)
+
+The powerbi-authoring plugin starts `@microsoft/powerbi-modeling-mcp` from its `.mcp.json`; the kit pins the version that
+passed /smoke there (`@1.0.1`, VERSIONS.md) instead of `@latest`, so it never changes on its own. To update: change the
+version in the plugin's `.mcp.json` (doctor.ps1 "Modeling MCP pin" shows which file), restart Claude Code, run /smoke,
+and record the new version in VERSIONS.md. Reinstalling or updating the plugin puts `@latest` back; doctor warns.

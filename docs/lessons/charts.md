@@ -15,6 +15,7 @@ Read by /plan, /build and /fix. Format and placement: docs/lessons/README.md.
 | CH-07 | Heatmaps keep one dark text colour | `pbik validate` contrast warnings (pbikit/a11y.py) on the colours it can read |
 | CH-08 | No word wrap in table cells | design/scripts/gen_theme.py writes `wordWrap: false` in the theme |
 | CH-09 | Size table columns to fit | pbik build (`columnWidths: "fit"`, since 0.6) |
+| CH-10 | Watch the "Filter (N)" button on tables in Desktop 2.160 | – |
 <!-- /lessons:index -->
 
 ## CH-01 Category labels above bars use a zero spacer series
@@ -80,3 +81,12 @@ CH-01 in PBIR: a `labels` entry for the zero series (selector `metadata`) with `
 `labelOverflow` and the `enable*DataLabel` flags (Title off, Value off, Detail on), plus a per-data-point entry
 (selector `data` dataViewWildcard matchingOption 1, the same `metadata`, `highlightMatching` 1) holding
 `dynamicLabelDetail` = the category column (Aggregation, Function 3). The real measure keeps its value at the bar end.
+
+## CH-10 Watch the "Filter (N)" button on tables in Desktop 2.160
+- **Rule:** On Desktop 2.160 (November 2026) a table shows a "Filter (0)" button in its top corner even with the
+  theme's visual headers off; look for it at /review on every table and note it by visual ID until a Desktop-made
+  file shows the setting that hides it (never an invented property).
+- **Why:** it appeared on the /smoke table on 2026-11-28; it takes the table's top corner, can sit over a title,
+  and isn't in the plan picture.
+- **Enforced by:** not enforced (a Desktop behaviour to watch; /review)
+- **Source:** /smoke on Desktop 2.160.1151.0, 2026-11-28

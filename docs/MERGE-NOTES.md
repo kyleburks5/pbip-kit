@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.12.4
+# Merge notes: v1.5 to v1.12.5
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -263,6 +263,16 @@ and the made-up CSVs. `reference/**/card-references/` is git-ignored: third-part
 **At work**: keep the work kit's own pbik number; record each new one in the "Last work kit version" line above.
 
 **Tests**: kit, then the whole suite.
+
+## v1.12.5 (pbik 0.28.0): /smoke on Desktop 2.160, the modeling MCP pinned
+
+**Changed**: tools/doctor.ps1 shows the modeling MCP pin ("Modeling MCP pin"); docs/UPDATE-ROUTINE.md has the
+deliberate update step and the per-machine target; lesson CH-10 (Desktop 2.160 shows a "Filter (N)" button on tables:
+watch it at /review); VERSIONS.md records /smoke on 2.160.1151.0 and the pin.
+
+**At work**: in Claude Code, pin the modeling MCP the same way (the powerbi-authoring plugin's `.mcp.json`,
+`@microsoft/powerbi-modeling-mcp@<the version /smoke passed on>`); in VS Code, the Microsoft extension carries its own
+version. Doctor shows the pin.
 
 ## Known conflicts with a work kit
 

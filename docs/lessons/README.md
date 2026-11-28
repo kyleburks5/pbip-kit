@@ -52,6 +52,7 @@ enforces everything below.
 | CH-07 | Heatmaps keep one dark text colour | [charts.md](charts.md) | yes |
 | CH-08 | No word wrap in table cells | [charts.md](charts.md) | yes |
 | CH-09 | Size table columns to fit | [charts.md](charts.md) | yes |
+| CH-10 | Watch the "Filter (N)" button on tables in Desktop 2.160 | [charts.md](charts.md) | – |
 | D-01 | Test new DAX query-scoped first | [dax.md](dax.md) | – |
 | D-02 | Redefine every measure in the chain | [dax.md](dax.md) | – |
 | D-03 | Guard comparisons with ISBLANK | [dax.md](dax.md) | – |

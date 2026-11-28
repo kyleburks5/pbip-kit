@@ -137,7 +137,7 @@ if ($npx -and -not $Offline) {
     if ($npmOk) { Report 'PASS' 'npm registry access' "reached $reg" }
     else { Report 'WARN' 'npm registry access' "npm can't reach $reg$(if (-not $nv2) { ' (timed out)' })" 'DAX Lib from the vendored copy (design/udf/vendored.py); ask IT for registry.npmjs.org or a company npm mirror (npm config set registry <url>)' }
 }
-# Modeling MCP: the only route for model changes (CLAUDE.md). npx fetches @latest on start, or runs the cached copy.
+# Modeling MCP: the only route for model changes (CLAUDE.md). npx runs the pinned version (see the pin below), or the cached copy.
 if ($mcpCached.Count -gt 0) {
     $mv = (Get-Content (Join-Path $mcpCached[0].FullName 'node_modules\@microsoft\powerbi-modeling-mcp\package.json') -Raw | ConvertFrom-Json).version
     Report 'PASS' 'Modeling MCP' "@microsoft/powerbi-modeling-mcp $mv in the npx cache"
@@ -185,6 +185,23 @@ if ($dver) {
     $lv = if ($levels) { "; models here: $($levels -join ', ')" } else { '' }
     if ($minor -ge 147) { Report 'PASS' 'Compatibility level 1702' "Desktop $dver supports it (DAX user-defined functions, from 2.147 / September 2025)$lv" }
     else { Report 'WARN' 'Compatibility level 1702' "Desktop $dver is older than 2.147 (September 2025): no DAX user-defined functions$lv" 'no DAX Lib: write SVG measures by hand (.claude/rules/svg.md); ask IT for a Desktop update' }
+}
+
+# Modeling MCP pin (v1.12.4): the powerbi-authoring plugin starts it from its .mcp.json; the kit pins the version that
+# passed /smoke there instead of @latest. Updating is deliberate: change the version there, restart, run /smoke, record it.
+$mcpJson = @(Get-ChildItem (Join-Path $HOME '.claude\plugins\cache\fabric-collection\powerbi-authoring') -Directory -ErrorAction SilentlyContinue |
+    ForEach-Object { Join-Path $_.FullName '.mcp.json' } | Where-Object { Test-Path $_ })
+$wantMcp = $null
+if (Test-Path $vfile) {
+    $mm = Select-String -Path $vfile -Pattern '\| Power BI Modeling MCP \(`@microsoft[^|]*\| ([\d.]+) ' | Select-Object -First 1
+    if ($mm) { $wantMcp = $mm.Matches[0].Groups[1].Value }
+}
+if (-not $mcpJson) { Report 'WARN' 'Modeling MCP pin' 'powerbi-authoring plugin .mcp.json not found' 'Claude Code only: install the powerbi-authoring plugin (VERSIONS.md); in VS Code the extension carries its own version' }
+else {
+    $pin = [regex]::Match((Get-Content $mcpJson[0] -Raw), 'powerbi-modeling-mcp@([^"]+)').Groups[1].Value
+    if ($pin -eq 'latest' -or -not $pin) { Report 'WARN' 'Modeling MCP pin' "@latest in $($mcpJson[0]): npx can fetch a new version at any start" "pin it: change @latest to @$wantMcp there (the version VERSIONS.md records), restart, run /smoke" }
+    elseif ($wantMcp -and $pin -ne $wantMcp) { Report 'WARN' 'Modeling MCP pin' "pinned @$pin, VERSIONS.md records $wantMcp" 'run /smoke on the pinned version and record it, or set the pin back' }
+    else { Report 'PASS' 'Modeling MCP pin' "@microsoft/powerbi-modeling-mcp@$pin (plugin .mcp.json; update deliberately: change it there, restart, /smoke, record)" }
 }
 
 # Base theme (v1.12.2): every report's base theme against the target Desktop; a newer one draws cards blank there
