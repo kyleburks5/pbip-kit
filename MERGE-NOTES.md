@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.12.2
+# Merge notes: v1.5 to v1.12.3
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -30,7 +30,8 @@ guided (a stop after each stage) or quick (stops only at the plan picture and ap
 | Fonts: Segoe UI family | design/tokens.json `font.weights` (presets already use Segoe UI Regular / Semibold / Light) | keep Segoe UI; no web fonts |
 | Left-aligned KPI cards | tokens.json `card.align` | `left` (every preset ships `left`; `pbik layout polish` applies it) |
 | Panel style layout palette | design/themes/presets/panel-style.json `memberPalette` | blue, green, teal, red, then purple, amber (a member's own `color` in the spec wins) |
-| Desktop target | project.json `targetDesktop` | the work Desktop's version (see [Desktop versions](#desktop-versions)) |
+| Desktop target | this machine: `pbik machine set targetDesktop 2.155.756.0` (v1.12.3; project.json `targetDesktop` only for a report that must open on an older Desktop) | 2.155.756.0 until the work Desktop is updated |
+| Preview visuals (card charts, Gantt) | this machine: `allowPreviewVisuals` | off (the default) |
 
 ## v1.5–v1.6 (pbik 0.15.0–0.16.0): synthetic to live, model packs, roadmap batches 3 and 4
 
@@ -190,7 +191,7 @@ sync, and check the work copy's own prompt edits.
 - tools/pbik/pbikit/calctable.py: `pbik model table add` writes a calculated table into the TMDL (Desktop closed).
 - tools/appvisuals/template/test/scenario-crossfilter.json (clicks on "Cross-highlight this page"),
   tools/appvisuals/harness/neutral-theme.json, tools/pbik/tests/test_v112.py (suite `v112`) and its fixture
-  tools/pbik/tests/observed_sample/.
+  tools/pbik/tests/observed_fixture/.
 
 **Changed**
 - The app-visual template's scenario.json checks filters (the default click mode since v1.11); the harness has a
@@ -212,6 +213,42 @@ check them, then `pbik visual test <name> --all --update-golden`.
 **Copilot**: .claude/commands/model.md and .claude/rules/pbik.md changed: sync.
 
 **Tests**: suites v112, pbik, v111, synth, kit, then the whole suite with `--regression`.
+
+## v1.12.3 (pbik 0.25.0): Power BI Desktop November 2026, the card style library
+
+**Desktop target is a per-machine setting; work stays on 2.155 until updated; allowPreviewVisuals stays off at work by default.**
+
+**Added**
+- `pbik machine show | set targetDesktop | set allowPreviewVisuals` (versions.py): this machine's target Desktop and
+  preview switch in `~/.pbik/settings.json`, outside the repo. A project.json `targetDesktop` that names a version still
+  wins; "latest" or none follows the machine.
+- tools/pbik/preview-features.json, pbikit/preview.py: card trend charts and the native Gantt are built only with
+  `allowPreviewVisuals` on and a target of 2.160.1151.0 or later; otherwise each visual's `fallback` is built.
+- pbikit/cardstyles.py, docs/patterns/card-styles.md: the card style library (`cardStyle`, `pbik cards list`) and the
+  card method rule.
+- Templates `cardVisual.trend-line / -column / -bar / -map`, `ganttChart.gantt` (and the `ganttChart` default):
+  clean harvests from NovReference (Desktop 2.160.1151.0); tools/pbik/skeleton/Fluent2-CY26SU11.json.
+
+**Changed**
+- tools/pbik/desktop-observed.json records Desktop 2.160.1151.0; a target newer than Microsoft's list is pinned to
+  what that Desktop wrote. New reports declare the target's report schema.
+- /plan and docs/design/app-visuals.md: the card method rule for charts inside cards.
+- `pbik validate` warns on a Gantt whose progress looks 0-100 (the Gantt reads 0-1); `pbik model check` errors on a
+  measure named like a column of its own table, or two measures with one name (Desktop refuses to open the model).
+- The home settings catalog has the card trend settings; doctor shows the target Desktop, the preview switch and the
+  preview features in use; every test suite runs with its own pbik home (never this machine's settings).
+- Lesson C-14 (card method rule).
+
+**Settings**: `~/.pbik/settings.json` `targetDesktop`, `allowPreviewVisuals`; project.json `allowPreviewVisuals: false`
+(opt out per project); layout `trend`, `cardStyle`, `type: "ganttChart"` with a `fallback`.
+
+**At work**: run `pbik machine set targetDesktop 2.155.756.0` once on the work laptop. Leave `allowPreviewVisuals`
+off: 2.155 has no card charts or Gantt, and each one builds its SVG card or table fallback. The base theme for 2.155
+still has to be recorded once (v1.12.2 section).
+
+**Copilot**: .claude/commands/plan.md changed: sync.
+
+**Tests**: suites v112, pbik, kit, then the whole suite with `--regression`.
 
 ## Known conflicts with a work kit
 
@@ -759,5 +796,28 @@ Status, path and one line on what the file is for (from its own description), fo
 | changed | `tools/pbik/pbikit/appvisual.py` | `scenario_theme`: goldens run neutral |
 | changed | `tools/pbik/pbikit/build.py`, `newreport.py`, `versions.py`, `validate.py`, `cli.py` | base theme wiring, commands |
 | changed | `tools/pbik/pbikit/synth.py`, `synthgen.py` | `trendDates`, at least 12 periods |
-| added | `tools/pbik/tests/test_v112.py`, `tools/pbik/tests/observed_sample/` | suite v112 and its made-up record of older releases |
+| added | `tools/pbik/tests/test_v112.py`, `tools/pbik/tests/observed_fixture/` | suite v112 and its made-up record of older releases |
 | changed | `tools/pbik/tests/test_pbik.py`, `tools/run_tests.py`, `tools/tests/test_kit.py` | fixture for pinned-target tests; suite v112 |
+
+### v1.12.3 (v1.12.2 → v1.12.3): 18 rows
+
+| Status | File | Purpose |
+| --- | --- | --- |
+| changed | `.claude/commands/plan.md`, `.github/prompts/kit-plan.prompt.md` | /plan: the card method rule and named card styles |
+| changed | `MERGE-NOTES.md`, `docs/MERGE-NOTES.md`, `VERSIONS.md` | this section, Desktop 2.160.1151.0, pbik 0.25.0 |
+| changed | `design/reference/layout-schema.md` | `cardStyle`, `trend`, `ganttChart`, preview gating |
+| added | `design/templates/cardVisual.trend-{line,column,bar,map}.json`, `ganttChart.gantt.json`, `ganttChart.json` | card charts and the Gantt, clean harvests from NovReference |
+| changed | `design/templates/index.json` | the new templates (marked `preview`) |
+| added | `docs/patterns/card-styles.md` | the card style library and the card method rule |
+| changed | `docs/design/app-visuals.md` | charts inside a card in the routes |
+| changed | `docs/lessons/cards.md`, `docs/lessons/README.md` | lesson C-14 |
+| changed | `tools/doctor.ps1` | target Desktop, preview switch, preview features in use |
+| changed | `tools/pbik/README.md` | `machine`, `cards list` |
+| changed | `tools/pbik/catalogs/home.json` | card trend settings from NovReference |
+| changed | `tools/pbik/desktop-observed.json` | Desktop 2.160.1151.0 |
+| added | `tools/pbik/skeleton/Fluent2-CY26SU11.json` | Desktop 2.160's base theme |
+| added | `tools/pbik/preview-features.json`, `tools/pbik/pbikit/preview.py` | preview visuals and their gating |
+| added | `tools/pbik/pbikit/cardstyles.py` | card styles: native trend cards and SVG cards |
+| changed | `tools/pbik/pbikit/versions.py`, `build.py`, `cli.py`, `newreport.py`, `udf.py`, `validate.py`, `modelcheck.py`, `__init__.py`, `tools/pbik/setup.cfg` | machine target, wiring, Gantt warning, name clash check, pbik 0.25.0 |
+| renamed | `tools/pbik/tests/observed_sample/` → `observed_fixture/` | the export check reads "sample" folders as scratch |
+| changed | `tools/pbik/tests/test_v112.py`, `test_pbik.py`, `tools/regression/regress.py`, `tools/run_tests.py` | v1.12.3 tests; suites isolated from this machine's settings |

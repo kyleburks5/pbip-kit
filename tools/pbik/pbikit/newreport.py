@@ -52,7 +52,7 @@ def create(folder, model=None, target=None):
         defn / "version.json": {
             "$schema": SCHEMAS + "item/report/definition/versionMetadata/1.0.0/schema.json", "version": "2.0.0"},
         defn / "report.json": {
-            "$schema": SCHEMAS + "item/report/definition/report/3.3.0/schema.json",
+            "$schema": SCHEMAS + f"item/report/definition/report/{(entry.get('schemas') or {}).get('report', '3.3.0')}/schema.json",
             "themeCollection": {"baseTheme": {"name": base, "reportVersionAtImport": at_import,
                                               "type": "SharedResources"}},
             "objects": {"section": [{"properties": {"verticalAlignment": {"expr": {"Literal": {"Value": "'Top'"}}}}}],

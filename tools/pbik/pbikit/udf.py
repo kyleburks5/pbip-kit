@@ -1098,7 +1098,12 @@ def write_measures(rep, measures, table=None):
         for e in d["entities"]:
             if e is not ent:
                 e["measures"] = [m for m in e.get("measures", []) if m["name"] != name]
-        m = {"name": name, "expression": expr, "dataType": "Text", "dataCategory": "ImageUrl"}
+        if isinstance(expr, dict):          # v1.12.3 card styles: a text measure (a change line, a hex colour)
+            m = {"name": name, "expression": expr["expression"], "dataType": expr.get("dataType", "Text")}
+            if expr.get("dataCategory"):
+                m["dataCategory"] = expr["dataCategory"]
+        else:
+            m = {"name": name, "expression": expr, "dataType": "Text", "dataCategory": "ImageUrl"}
         pos = next((k for k, x in enumerate(lst) if x["name"] == name), None)
         if pos is None:
             lst.append(m)

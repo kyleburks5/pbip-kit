@@ -123,6 +123,29 @@ build.py (pbik 0.6): what layout.json can't express is a pbik gap (design/known-
   stops on a box more than 15% off. Alt text is required (A-01). pbik build writes `build` step 2 and `udf`
   (function, mode, fingerprint) itself.
 
+### Card styles and card charts (`cardStyle`, `trend`; v1.12.3)
+
+`cardStyle` builds a named card from the card style library (docs/patterns/card-styles.md, `pbik cards list`):
+`{"style", "measure", "compare", "period" or "category", "average", "title", "subtitle", "lowerIsBetter", "top",
+"name"}`. A native style (`column-trend`, `line-trend`, `ranked-bars`, `shape-map`) becomes a new card with `trend`
+and its SVG twin as `fallback`; the other styles are SVG image cards. Alt text is required.
+
+`trend` (a new card's own chart, a Desktop preview feature): `{"chart": "line" | "column" | "bar" | "map", "axis":
+"Table[Column]"}`, written as Desktop 2.160.1151.0 saved it: the axis on `TrendVisualCategory`,
+`trendVisualLibrary.includePrimaryMeasure` and `chartType` on the card's measure; a map card has `chartType` only
+and `shapeMapTrendVisual` zoom switches off. A card chart can't have a container title or subtitle (Desktop then
+collapses the chart; build stops): name the card through the field's `displayName`. Nothing else: no other trend setting has been seen in a Desktop-made
+file yet.
+
+`type: "ganttChart"` (the native Gantt, preview): bindings `Task`, `Category` (grouping), `StartDate`
+(`Min(T[Start])`), `EndDate` (`Max(T[End])`), `Progress` (`Avg(T[PercentComplete])`, a 0-1 fraction: Desktop 2.160 draws 0.85 as 85%
+and 1 or more as a full bar, so a 0-100 column draws every started task as done; validate warns); template `ganttChart.gantt`.
+
+Preview visuals (card charts, the Gantt) are built only when this machine's `allowPreviewVisuals` is on (`pbik
+machine set allowPreviewVisuals on`) and the target Desktop supports them (tools/pbik/preview-features.json);
+otherwise the visual's `fallback` (a native or SVG visual) is built in the same folder, and a preview visual
+without one stops the build. project.json `allowPreviewVisuals: false` turns them off for one project.
+
 ### `pattern`
 
 The pattern a visual draws, from docs/patterns/ (`range-band`, `dumbbell`, `small-multiples-expected`,

@@ -12,7 +12,10 @@ Suites: pbik, synth, bind and live (synthetic to live and back), layout (KPI car
 Exit 1 if any suite fails. Run it after every pbik change; run --regression also after every Desktop update
 (README "Regression suite").
 """
-import argparse, fnmatch, pathlib, subprocess, sys, time
+import argparse, fnmatch, os, pathlib, subprocess, sys, tempfile, time
+
+# v1.12.3: every suite runs with its own pbik home, never this machine's settings (target Desktop, preview visuals)
+os.environ.setdefault("PBIK_HOME", tempfile.mkdtemp(prefix="pbik_home_"))
 
 KIT = pathlib.Path(__file__).resolve().parents[1]
 SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests/test_synth.py"),

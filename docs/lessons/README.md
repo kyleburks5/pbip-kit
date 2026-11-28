@@ -37,6 +37,7 @@ enforces everything below.
 | C-11 | Background shapes keep their layer order | [cards.md](cards.md) | yes |
 | C-12 | An SVG image card can take a Text visual calculation | [cards.md](cards.md) | yes |
 | C-13 | Size an SVG card image to its tile | [cards.md](cards.md) | yes |
+| C-14 | A chart inside a card follows the card method rule, from settings Desktop has s… | [cards.md](cards.md) | yes |
 | S-01 | Short button slicers need Custom padding | [slicers.md](slicers.md) | yes |
 | S-02 | Button slicers need a grid sized for their items | [slicers.md](slicers.md) | yes |
 | S-03 | Dropdown slicers with a header need 76px | [slicers.md](slicers.md) | yes |

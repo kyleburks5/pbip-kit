@@ -1859,6 +1859,17 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
             udf_errors = [str(e)]
         if udf_errors:
             fail("UDF cards: " + "; ".join(udf_errors))
+    if any("cardStyle" in v for v in layout.get("visuals", [])):      # v1.12.3: the card style library
+        from . import cardstyles as CS, udf as U
+        cs_notes = []
+        layout["visuals"], cs_measures, cs_errors = CS.expand_layout(layout, U.load_tokens(design.parent),
+                                                                     U.CARD_IMAGE_PROPS, cs_notes)
+        if not quiet:
+            for n_ in cs_notes:
+                print(f"card styles: {n_}")
+        if cs_errors:
+            fail("card styles: " + "; ".join(cs_errors))
+        udf_measures.update(cs_measures)
     tokens_path = pathlib.Path(tokens_path) if tokens_path else design / "tokens.json"
     tokens = load(tokens_path) if tokens_path.exists() else {}
     templates = pathlib.Path(templates) if templates else design / "templates"
@@ -1913,10 +1924,11 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
                 rep.changed.append(str(rep.defn / "report.json"))
         except BT.BaseThemeError as e:
             raise BuildError(str(e))
-    if any("udf" in v for v in layout.get("visuals", [])):
+    if udf_measures or any("udf" in v for v in layout.get("visuals", [])):
         from . import udf as U
         try:
-            U.check_installed(rep, layout)
+            if any("udf" in v for v in layout.get("visuals", [])):
+                U.check_installed(rep, layout)
             image_changed += U.write_measures(rep, udf_measures, layout.get("measureTable"))
         except U.UdfError as e:
             fail(f"UDF cards: {e}")
@@ -1934,6 +1946,12 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
     pages_spec = layout.get("pages", {})
     visuals = [v for v in layout.get("visuals", []) if (v.get("build") or {}).get("method") != "page-background"]
     visuals, dn_errors = DN.resolve(visuals, no_deneb, design.parent)
+    from . import preview as PV                    # v1.12.3: preview visuals only when allowed and supported
+    visuals, pv_errors, pv_notes = PV.resolve(visuals, rep.target, project)
+    dn_errors = dn_errors + pv_errors
+    if not quiet:
+        for n_ in pv_notes:
+            print(f"preview: {n_}")
     from . import appvisual as AV                  # v1.11 kit custom visuals: layout `type: "custom"`
     exported = {k for k, sp in (pages_spec or {}).items() if isinstance(sp, dict) and sp.get("exported")}
     visuals, cv_errors, cv_names = AV.resolve(visuals, no_kit, design.parent, exported, log)

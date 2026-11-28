@@ -1,4 +1,4 @@
-# pbik 0.24.1
+# pbik 0.25.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -472,6 +472,16 @@ result column with `sourceColumn`, and `ref table` in model.tmdl), as `pbik synt
 Refuses while Desktop is open. Calculated tables added through the modeling MCP while Desktop had the model open
 didn't appear in Desktop and weren't saved (pbikit/calctable.py has the likely cause), so /model writes them this way;
 reopen the report and run a Calculate-only recalculation to fill them. A DATATABLE gives its own columns.
+
+### `machine show | set targetDesktop <version|latest> | set allowPreviewVisuals <on|off>` and `cards list`
+v1.12.3. `machine` keeps this machine's settings in `~/.pbik/settings.json` (PBIK_HOME in tests), so home and work
+can differ: the target Desktop (a project.json `targetDesktop` that names a version still wins; "latest" or none
+follows the machine) and `allowPreviewVisuals` (default off). A target newer than Microsoft's published list is
+pinned to what that Desktop wrote in a Desktop-made report (tools/pbik/desktop-observed.json: report, page and
+visualContainer versions all recorded), so pbik never writes a newer version than the target. `show` also lists
+the preview features the project's layout uses and whether each is built natively or as its fallback
+(pbikit/preview.py, tools/pbik/preview-features.json). `cards list` prints the card style library
+(pbikit/cardstyles.py, docs/patterns/card-styles.md).
 
 ### `desktop observe <Report> --desktop X [--released YYYY-MM]` and `desktop basetheme [--root .]`
 v1.12.2 (pbikit/basetheme.py). `observe` records what a Desktop release writes, from a report that Desktop made and

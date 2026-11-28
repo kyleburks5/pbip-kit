@@ -20,6 +20,9 @@ pbik wrote (definition/**/*.json and visual-map.json) with cases/<case>/golden.j
 and JSON path; nothing in the case folders changes unless --update or --capture is passed.
 """
 import argparse, json, pathlib, re, shutil, subprocess, sys, tempfile
+import os
+os.environ.setdefault("PBIK_HOME", tempfile.mkdtemp(prefix="pbik_home_"))   # v1.12.3: golden builds never read this
+                                                                              # machine's target or preview settings
 
 HERE = pathlib.Path(__file__).resolve().parent
 KIT = HERE.parents[1]

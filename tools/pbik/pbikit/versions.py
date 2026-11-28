@@ -119,12 +119,63 @@ def load_support(path=None):
 
 
 # ---------------------------------------------------------------- targets
+def observed_release(desktop, newer_than=None):
+    """The newest release in desktop-observed.json at or below `desktop` (by minor version), optionally only those
+    newer than minor `newer_than`; None when there is none."""
+    from . import basetheme as BT
+    m = vtuple(desktop)[1]
+    rel = [r for r in BT.releases() if vtuple(r["desktop"])[1] <= m
+           and (newer_than is None or vtuple(r["desktop"])[1] > newer_than)]
+    return rel[-1] if rel else None
+
+
+# v1.12.3: the target Desktop is a per-machine setting, so home and work can differ (~/.pbik/settings.json, PBIK_HOME
+# in tests). A project's own explicit version still wins (a report that must open on an older Desktop); "latest" or
+# no target in project.json follows the machine.
+MACHINE_KEYS = {"targetDesktop": "latest", "allowPreviewVisuals": False}
+
+
+def machine_file():
+    from .packs import user_settings_file
+    return user_settings_file()
+
+
+def machine_settings():
+    f = machine_file()
+    try:
+        d = load(f) if f.exists() else {}
+    except (json.JSONDecodeError, OSError):
+        d = {}
+    return {k: d.get(k, v) for k, v in MACHINE_KEYS.items()}
+
+
+def set_machine(key, value):
+    if key not in MACHINE_KEYS:
+        raise ValueError(f"{key}: use one of {', '.join(MACHINE_KEYS)}")
+    if key == "allowPreviewVisuals":
+        v = str(value).lower()
+        if v not in ("on", "off", "true", "false"):
+            raise ValueError("allowPreviewVisuals: on or off")
+        value = v in ("on", "true")
+    else:
+        value = desktop_version(value) or str(value)
+        if value != "latest":
+            Target(value)               # raises on a malformed version
+    f = machine_file()
+    d = load(f) if f.exists() else {}
+    d[key] = value
+    save(f, d)
+    return value
+
+
 class Target:
     """What a target Desktop supports. cap(kind) is the newest schema version it can open, or None (not pinned)."""
 
-    def __init__(self, desktop="latest", support=None):
+    def __init__(self, desktop="latest", support=None, source="default"):
         self.desktop = str(desktop or "latest")
         self.support = support if support is not None else load_support()
+        self.source = source              # where the target came from: project.json, this machine, or the default
+        self.observed = {}                # $schema versions a Desktop-made report showed for a release Learn lacks
         self.month, self.note = self._resolve()
 
     def _resolve(self):
@@ -138,6 +189,12 @@ class Target:
         minor = vtuple(self.desktop)[1]
         newest = max(vtuple(r["version"])[1] for r in rel)
         if minor > newest:
+            seen = observed_release(self.desktop, newer_than=newest)
+            if seen and {"report", "page", "visualContainer"} <= set(seen.get("schemas") or {}):                      # v1.12.3: what that Desktop wrote, from a report it made (desktop-observed.json)
+                self.observed = dict(seen.get("schemas") or {})
+                return seen["released"], (f"Desktop {seen['desktop']} ({seen['released']}), from a report it made and "
+                                          "saved (desktop-observed.json); Microsoft's list stops at 2."
+                                          f"{newest}")
             return None, (f"newer than every release Microsoft lists (newest 2.{newest}): not pinned, Desktop may "
                           "write schema versions Microsoft hasn't published yet")
         at = [r for r in rel if vtuple(r["version"])[1] <= minor]
@@ -155,14 +212,17 @@ class Target:
     def cap(self, kind):
         if not self.pinned:
             return None
-        rows = [r for r in self.support.get("kinds", {}).get(kind, []) if r["released"] <= self.month]
-        return max((r["version"] for r in rows), key=vtuple, default=None)
+        rows = [r["version"] for r in self.support.get("kinds", {}).get(kind, []) if r["released"] <= self.month]
+        if self.observed.get(kind):
+            rows.append(self.observed[kind])
+        return max(rows, key=vtuple, default=None)
 
     def too_new(self, kind, version):
         """The supported version when `version` is newer than the target opens, else None."""
         c = self.cap(kind)
         if c is None:
-            return None if not self.pinned or kind not in self.support.get("kinds", {}) else "none"
+            return None if not self.pinned or (kind not in self.support.get("kinds", {})
+                                               and kind not in self.observed) else "none"
         return c if vtuple(version) > vtuple(c) else None
 
 
@@ -215,10 +275,17 @@ def load_project(path):
 
 
 def target_for(root=None, project=None, support=None):
-    """Target from project.json (explicit path, or <root>/design/specs/project.json); "latest" when there is none."""
+    """Target: project.json's own version (explicit path, or <root>/design/specs/project.json), else this machine's
+    targetDesktop (~/.pbik/settings.json), else "latest"."""
     p = pathlib.Path(project) if project else (project_path(root) if root else None)
     d = load_project(p) if p else None
-    return Target((d or {}).get("targetDesktop", "latest"), support), d, p
+    own = str((d or {}).get("targetDesktop") or "latest")
+    if own.lower() not in ("latest", "machine"):
+        return Target(own, support, source="project.json"), d, p
+    m = str(machine_settings().get("targetDesktop") or "latest")
+    if m.lower() != "latest":
+        return Target(m, support, source="this machine"), d, p
+    return Target("latest", support), d, p
 
 
 # Microsoft Learn, "Edit Power BI Desktop project files outside Power BI Desktop" (updated 2026-09-29), Prerequisites:
@@ -317,8 +384,7 @@ def check(path, version=None, versions_md=None):
     "latest"; 5 when Desktop is newer (run /update first); 3 when the version can't be found; 6 when Desktop differs
     from the version the kit was last tested on (VERSIONS.md): the after-update routine runs first, automatically, at
     the start of a build (walkthrough fix 9)."""
-    d = load_project(path) or {}
-    target = str(d.get("targetDesktop", "latest"))
+    target = target_for(project=path)[0].desktop       # project.json's own version, else this machine's (v1.12.3)
     v = desktop_version(version) if version else detect_desktop()
     if v and reload_issue(v):
         print(f"warning: {reload_issue(v)}")
@@ -351,7 +417,10 @@ def show(path, support=None):
     t, d, p = target_for(project=path, support=support)
     if d is None:
         print(f"no {p}: target latest (not pinned), catalog home")
-    print(f"targetDesktop  {t.desktop}  ({t.note})")
+    print(f"targetDesktop  {t.desktop}  ({t.note}; set by {t.source})")
+    ms = machine_settings()
+    print(f"this machine   targetDesktop {ms['targetDesktop']}, allowPreviewVisuals {'on' if ms['allowPreviewVisuals'] else 'off'}"
+          f"  ({machine_file()})")
     print(f"catalog        {(d or {}).get('catalog', 'home')}")
     if (d or {}).get("customVisuals") is False:
         print("customVisuals  false (pbik build builds each Deneb visual's fallback)")

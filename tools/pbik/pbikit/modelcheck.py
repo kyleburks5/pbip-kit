@@ -5,6 +5,7 @@
   (dataType: string, dataCategory: ImageUrl) or inferred from the DAX (pbikit/daxtype.py: a string, a & concatenation,
   FORMAT and other text functions, IF / SWITCH / COALESCE with a text branch, a text VAR or measure), so text
   measures need no `formatString: @`;
+- a measure named like a column of its own table, or two measures with one name (Desktop won't open it);
 - a DAX reference (measures, calculated columns, calculated tables) to a table, column or measure that doesn't exist;
 - a relationship or sort-by column that points to a missing table or column;
 - a call to a user-defined function whose first name part (DaxLib in DaxLib.SVG.Viz.Line) is an installed
@@ -48,6 +49,17 @@ def check(model_path, only_folder=None):
     def where(obj):
         return f"{obj.file}:{obj.line}"
 
+    seen = {}
+    for mm in m.all_measures():              # v1.12.3: Desktop refuses to open these (DataModelLoadFailed)
+        own = m.tables.get(mm.table)
+        if own and any(c.lower() == mm.name.lower() for c in own.columns):
+            errors.append(f"{where(mm)}  {mm.table}[{mm.name}]: a column of the same table has the same name; Desktop "
+                          "won't open the model (rename the measure or the column)")
+        k = mm.name.lower()
+        if k in seen:
+            errors.append(f"{where(mm)}  {mm.table}[{mm.name}]: a second measure with this name (first in "
+                          f"{seen[k]}); measure names are unique across the model")
+        seen.setdefault(k, mm.table)
     for mm in m.all_measures():
         if only_folder and (mm.display_folder or "") != only_folder:
             continue

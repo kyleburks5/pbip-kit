@@ -14,6 +14,24 @@
         "report": "3.3.0"
       },
       "source": "tools/fixtures/rep4 (Toy Sales), saved in Desktop 2.159.883.0 in October 2026; the base theme pbik has written since v1.7"
+    },
+    {
+      "desktop": "2.160.1151.0",
+      "released": "2026-11",
+      "baseTheme": "Fluent2-CY26SU11",
+      "reportVersionAtImport": {
+        "visual": "2.15.0",
+        "report": "3.4.0",
+        "page": "2.3.1"
+      },
+      "schemas": {
+        "page": "2.1.0",
+        "visualContainer": "2.15.0",
+        "pagesMetadata": "1.1.0",
+        "report": "3.4.0",
+        "versionMetadata": "1.0.0"
+      },
+      "source": "design/reference/desktop-nov-2026 (NovReference): made and saved by hand in Desktop 2.160.1151.0 (Microsoft Store, November 2026) on made-up data, 2026-11-28"
     }
   ]
 }

@@ -55,6 +55,10 @@ visual-method ladder: the ladder steps stay, the new routes slot in):
 | 5 | Deneb (Vega-Lite) | 3 | a custom chart with click-to-filter and tooltips; no build per chart | certified AppSource: most likely allowed at work |
 | 6 | kit custom visual (.pbiviz) | 4 | animation between views, or app-like interaction Deneb can't do | private visual: IT approval |
 
+- **Charts inside a card** (v1.12.3, docs/patterns/card-styles.md): the card method rule picks native card charts
+  (a simple trend, bars or a comparison, when the target Desktop supports them and this machine allows preview
+  visuals), then an SVG card (what native can't draw, or an older target), then Deneb (a complex chart), then a kit
+  visual (animation or app-style interaction, only when asked). Named styles: `pbik cards list`.
 - **Route switches** (planned, step 5): design/specs/project.json `routes: {html: true, deneb: true, customVisual: true}`.
   A tenant that blocks one route turns it off; pbik then plans the next route down and builds each visual's recorded
   fallback (as `customVisuals: false` already does for Deneb today, which stays as the switch for both).

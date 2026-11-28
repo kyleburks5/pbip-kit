@@ -20,6 +20,7 @@ Read by /plan, /build and /fix. Format and placement: docs/lessons/README.md. Sh
 | C-11 | Background shapes keep their layer order | `pbik validate` warns (pbikit/kpicards.py `layer_order`) |
 | C-12 | An SVG image card can take a Text visual calculation | `pbik build` writes it for a `udfCard` in mode `calc` (tools/pbik/tests/test_udf.py) |
 | C-13 | Size an SVG card image to its tile | `pbik validate` warns (pbikit/validate.py `check_card_images`) and says the size to draw |
+| C-14 | A chart inside a card follows the card method rule, from settings Desktop has s… | `cardStyle` / `trend` in pbik build (pbikit/cardstyles.py, preview.py: the SVG twin as fallback); tests/test_v112.py CardStyleTests, PreviewTests |
 <!-- /lessons:index -->
 
 ## C-01 Shapes need their fill set explicitly
@@ -116,3 +117,13 @@ Read by /plan, /build and /fix. Format and placement: docs/lessons/README.md. Sh
   were drawn 571x156 and cut top and bottom.
 - **Enforced by:** `pbik validate` warns (pbikit/validate.py `check_card_images`) and says the size to draw
 - **Source:** v1.11 Desktop review, 2026-11-17
+
+## C-14 A chart inside a card follows the card method rule, from settings Desktop has shown
+- **Rule:** Native card chart for a simple trend, bars or a comparison when the target Desktop supports it and
+  preview visuals are allowed; an SVG card for what no Desktop-made file has shown yet (per-column colours or labels,
+  markers, a second series, axes) or an older target; Deneb for a complex chart; a kit visual only when asked.
+- **Why:** the November 2026 card charts are a preview with only chart type and map zoom seen in Desktop's files;
+  an invented property would be dropped or break the card, and a work Desktop (2.155) has no card charts at all.
+- **Enforced by:** `cardStyle` / `trend` in pbik build (pbikit/cardstyles.py, preview.py: the SVG twin as fallback);
+  tests/test_v112.py CardStyleTests, PreviewTests
+- **Source:** v1.12.3 card style library, NovReference (Desktop 2.160.1151.0, 2026-11-28)

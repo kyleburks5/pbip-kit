@@ -1,0 +1,15 @@
+{
+  "_note": "Preview features pbik can build natively, and the first Desktop each was read from (a report that Desktop made and saved). Used only when this machine's allowPreviewVisuals is on and the target Desktop is that release or later (pbikit/preview.py).",
+  "features": {
+    "cardTrend": {
+      "name": "card trend charts (line, column, bar, map)",
+      "since": "2.160.1151.0",
+      "source": "design/reference/desktop-nov-2026 (NovReference), Desktop 2.160.1151.0, 2026-11-28: cardVisual objects trendVisualLibrary (chartType line / column / bar / map, includePrimaryMeasure, chartMeasure) and shapeMapTrendVisual (mapAutoZoom, mapManualZoom, mapSelectionZoom), role TrendVisualCategory"
+    },
+    "ganttChart": {
+      "name": "native Gantt chart",
+      "since": "2.160.1151.0",
+      "source": "design/reference/desktop-nov-2026 (NovReference), Desktop 2.160.1151.0, 2026-11-28: visualType ganttChart, roles Task, Category, StartDate, EndDate, Progress"
+    }
+  }
+}

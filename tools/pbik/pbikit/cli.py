@@ -261,6 +261,15 @@ def _main(argv=None):
     pcl.add_argument("--root", default=".", help="project folder (default: the current folder)")
     pcl.add_argument("--guard", choices=["dax", "screenshot"], help="exit 2 with the reason when this may not run")
 
+    crd = sub.add_parser("cards", help="the card style library: named card patterns /plan offers").add_subparsers(
+        dest="sub", required=True)
+    crd.add_parser("list", help="every card style, the method it takes (card method rule) and when to use it")
+    mch = sub.add_parser("machine", help="this machine's settings (~/.pbik/settings.json): target Desktop and preview "
+                                         "visuals, so home and work can differ").add_subparsers(dest="sub", required=True)
+    mch.add_parser("show", help="the settings and the preview features in use here")
+    mcs = mch.add_parser("set", help="targetDesktop <version|latest> or allowPreviewVisuals <on|off>")
+    mcs.add_argument("key", choices=["targetDesktop", "allowPreviewVisuals"])
+    mcs.add_argument("value")
     sy = sub.add_parser("synth", help="synthetic model: contract, approval, slice, generate, verify")
     sys_ = sy.add_subparsers(dest="sub", required=True)
     syc = sys_.add_parser("contract", help="contract.json from a TMDL folder or a createOrReplace script")
@@ -1027,6 +1036,29 @@ def _main(argv=None):
         except (GT.GateError, S2.ContractError, DC2.Refused) as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
+    elif c == "cards":
+        from . import cardstyles as CS
+        for ln in CS.lines_list():
+            print(ln)
+        return 0
+    elif c == "machine":
+        from . import versions as V_, preview as PV
+        try:
+            if args.sub == "set":
+                v = V_.set_machine(args.key, args.value)
+                print(f"this machine: {args.key} {('on' if v else 'off') if isinstance(v, bool) else v}")
+                return 0
+        except ValueError as e:
+            print(f"pbik: {e}", file=sys.stderr)
+            return 2
+        ms = V_.machine_settings()
+        t = V_.target_for(".")[0]
+        print(f"targetDesktop        {ms['targetDesktop']}  (this project's target: {t.desktop}, set by {t.source})")
+        print(f"allowPreviewVisuals  {'on' if ms['allowPreviewVisuals'] else 'off'}")
+        for ln in PV.lines(".", t):
+            print(ln)
+        print(f"file                 {V_.machine_file()}")
+        return 0
     elif c == "desktop" and args.sub in ("observe", "basetheme"):
         from . import basetheme as BT, versions
         try:

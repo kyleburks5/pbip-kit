@@ -1129,6 +1129,64 @@
           ]
         }
       },
+      "shapeMapTrendVisual": {
+        "mapAutoZoom": {
+          "types": [
+            "bool"
+          ],
+          "selectors": [
+            "metadata"
+          ]
+        },
+        "mapManualZoom": {
+          "types": [
+            "bool"
+          ],
+          "selectors": [
+            "metadata"
+          ]
+        },
+        "mapSelectionZoom": {
+          "types": [
+            "bool"
+          ],
+          "selectors": [
+            "metadata"
+          ]
+        }
+      },
+      "trendVisualLibrary": {
+        "_entry": {
+          "types": [],
+          "selectors": [
+            "data:dataViewWildcard+id:field-*+metadata+order"
+          ]
+        },
+        "chartMeasure": {
+          "types": [
+            "aggregation"
+          ],
+          "selectors": [
+            "data:dataViewWildcard+id:field-*+metadata+order"
+          ]
+        },
+        "chartType": {
+          "types": [
+            "text"
+          ],
+          "selectors": [
+            "metadata"
+          ]
+        },
+        "includePrimaryMeasure": {
+          "types": [
+            "bool"
+          ],
+          "selectors": [
+            "metadata"
+          ]
+        }
+      },
       "value": {
         "fontColor": {
           "types": [
@@ -2260,6 +2318,7 @@
         }
       }
     },
+    "ganttChart": {},
     "gauge": {
       "axis": {
         "min": {
@@ -4408,6 +4467,10 @@
       "files": 46
     },
     {
+      "folder": "design/reference/desktop-nov-2026.Report",
+      "files": 6
+    },
+    {
       "folder": "pbik-parity-rep5/HR OVERVIEW.Report",
       "files": 62
     },
@@ -4431,5 +4494,9 @@
       "folder": "pbip-rep8/HR Overview.Report",
       "files": 71
     }
-  ]
+  ],
+  "desktop": {
+    "version": "2.160.1151.0",
+    "refreshed": "2026-11-28"
+  }
 }

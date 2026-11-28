@@ -49,6 +49,12 @@
       "source": "rail-panel",
       "clean": true
     },
+    "advancedSlicerVisual.svg-kpi-card-buttons": {
+      "visualType": "advancedSlicerVisual",
+      "source": "udf-kpi-study",
+      "clean": true,
+      "pattern": "svg-kpi-card"
+    },
     "barChart": {
       "visualType": "barChart",
       "source": "P4-V19_stacked-bar",
@@ -101,6 +107,36 @@
       "source": "rail-panel",
       "clean": true
     },
+    "cardVisual.svg-kpi-card": {
+      "visualType": "cardVisual",
+      "source": "udf-kpi-study",
+      "clean": true,
+      "pattern": "svg-kpi-card"
+    },
+    "cardVisual.trend-bar": {
+      "visualType": "cardVisual",
+      "source": "NovReference (Desktop 2.160.1151.0, 2026-11-28)",
+      "clean": true,
+      "preview": "cardTrend"
+    },
+    "cardVisual.trend-column": {
+      "visualType": "cardVisual",
+      "source": "NovReference (Desktop 2.160.1151.0, 2026-11-28)",
+      "clean": true,
+      "preview": "cardTrend"
+    },
+    "cardVisual.trend-line": {
+      "visualType": "cardVisual",
+      "source": "NovReference (Desktop 2.160.1151.0, 2026-11-28)",
+      "clean": true,
+      "preview": "cardTrend"
+    },
+    "cardVisual.trend-map": {
+      "visualType": "cardVisual",
+      "source": "NovReference (Desktop 2.160.1151.0, 2026-11-28)",
+      "clean": true,
+      "preview": "cardTrend"
+    },
     "cardVisual.two-kpi-card": {
       "visualType": "cardVisual",
       "source": "rail-panel",
@@ -147,6 +183,19 @@
     "donutChart.donut": {
       "visualType": "donutChart",
       "source": "P4-V10_donut"
+    },
+    "ganttChart": {
+      "visualType": "ganttChart",
+      "source": "NovReference (Desktop 2.160.1151.0, 2026-11-28)",
+      "default": true,
+      "sameAs": "ganttChart.gantt",
+      "preview": "ganttChart"
+    },
+    "ganttChart.gantt": {
+      "visualType": "ganttChart",
+      "source": "NovReference (Desktop 2.160.1151.0, 2026-11-28)",
+      "clean": true,
+      "preview": "ganttChart"
     },
     "gauge": {
       "visualType": "gauge",
@@ -313,18 +362,6 @@
     "textbox.textbox-title": {
       "visualType": "textbox",
       "source": "P4-V02_textbox-title"
-    },
-    "cardVisual.svg-kpi-card": {
-      "visualType": "cardVisual",
-      "source": "udf-kpi-study",
-      "clean": true,
-      "pattern": "svg-kpi-card"
-    },
-    "advancedSlicerVisual.svg-kpi-card-buttons": {
-      "visualType": "advancedSlicerVisual",
-      "source": "udf-kpi-study",
-      "clean": true,
-      "pattern": "svg-kpi-card"
     }
   }
 }

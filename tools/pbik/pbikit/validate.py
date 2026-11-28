@@ -705,6 +705,30 @@ def check_card_images(fd, rep, pages):
                             f"so it is cut top and bottom; draw it about {round(size[1] * tile)}x{size[1]:g}")
 
 
+def check_gantt_progress(fd, rep):
+    """v1.12.3: the native Gantt reads Progress as a 0-1 fraction (Desktop 2.160 showcase: 0-100 drew every bar full).
+    A whole-number column, or one named like a percent, on Progress is a warning."""
+    model = rep.model()
+    for f in sorted(rep.defn.glob("pages/*/visuals/*/visual.json")):
+        try:
+            v = load(f).get("visual", {})
+        except (json.JSONDecodeError, OSError):
+            continue
+        if v.get("visualType") != "ganttChart":
+            continue
+        for p in (v.get("query", {}).get("queryState", {}).get("Progress", {}).get("projections") or []):
+            fld = p.get("field", {})
+            col = (fld.get("Aggregation", {}).get("Expression") or fld).get("Column")
+            if not col:
+                continue
+            ent, prop = col["Expression"]["SourceRef"].get("Entity"), col["Property"]
+            typ = model.column_type(ent, prop) if model else None
+            if typ == "int64" or re.search(r"percent|pct", prop, re.I):
+                fd.warn(f.parent.name, f"Gantt progress {ent}[{prop}] looks like 0-100; the native Gantt reads 0-1 "
+                                       "(0.85 = 85%), so every started task would draw as done: bind a 0-1 column or "
+                                       "measure")
+
+
 def check_target(fd, rep, files, rel):
     t = rep.target
     if not t.pinned:
@@ -765,6 +789,7 @@ def validate(report_path, layout=None, strict_schema=False, port=None, catalog=N
     else:
         fd.warn("schemas", f"schema checks skipped: {checker.reason}")
     check_target(fd, rep, files, rel)
+    check_gantt_progress(fd, rep)
     from . import basetheme as BT                 # v1.12.2: the base theme follows the target Desktop too
     bt_msg = BT.issue(BT.report_theme(rep.defn)[0], rep.target)
     if bt_msg:

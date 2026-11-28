@@ -2,6 +2,9 @@
 
     python tools\\pbik\\tests\\test_v112.py
 
+v1.12.3: the target Desktop per machine, Desktop 2.160 recorded from NovReference, preview visuals behind
+allowPreviewVisuals, card charts and the Gantt from Desktop's own JSON, and the card style library.
+
 v1.12.2: the app-visual template's scenarios follow its click modes, the base theme follows the target Desktop,
 golden screenshots run with the neutral theme, calculated tables written into the model files, and made-up data for
 trends always has at least 12 periods.
@@ -299,6 +302,231 @@ class TrendPeriodTests(unittest.TestCase):
         g["trendDates"] = ["T[D]"]
         self.assertIsNotNone(self.G.ensure_periods(g))
         self.assertEqual(g["dateRange"], ["2025-01-01", "2025-12-31"])
+
+
+
+# ---------------------------------------------------------------- v1.12.3: Desktop November 2026, card styles
+def _home():
+    d = pathlib.Path(tempfile.mkdtemp(prefix="pbik_home_"))
+    os.environ["PBIK_HOME"] = str(d)
+    return d
+
+
+class MachineTargetTests(unittest.TestCase):
+    """The target Desktop is a per-machine setting (home 2.160, work 2.155)."""
+
+    def setUp(self):
+        from pbikit import versions as V
+        self.V, self.old = V, os.environ.get("PBIK_HOME")
+        self.home = _home()
+        self.proj = self.home / "project.json"
+
+    def tearDown(self):
+        os.environ["PBIK_HOME"] = self.old or ""
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def test_defaults_and_set(self):
+        self.assertEqual(self.V.machine_settings(), {"targetDesktop": "latest", "allowPreviewVisuals": False})
+        self.V.set_machine("targetDesktop", "2.155.756.0 (26.06)+abc")
+        self.V.set_machine("allowPreviewVisuals", "on")
+        self.assertEqual(self.V.machine_settings(), {"targetDesktop": "2.155.756.0", "allowPreviewVisuals": True})
+        with self.assertRaises(ValueError):
+            self.V.set_machine("allowPreviewVisuals", "maybe")
+
+    def test_project_version_wins_latest_follows_the_machine(self):
+        self.V.set_machine("targetDesktop", "2.155.756.0")
+        self.proj.write_text('{"targetDesktop": "latest"}', encoding="utf-8")
+        t = self.V.target_for(project=self.proj)[0]
+        self.assertEqual((t.desktop, t.source), ("2.155.756.0", "this machine"))
+        self.proj.write_text('{"targetDesktop": "2.152.882.0"}', encoding="utf-8")
+        t = self.V.target_for(project=self.proj)[0]
+        self.assertEqual((t.desktop, t.source), ("2.152.882.0", "project.json"))
+
+
+class ObservedReleaseTests(unittest.TestCase):
+    """Desktop 2.160.1151.0, read from NovReference: newer than Microsoft's list, pinned to what it wrote."""
+
+    def setUp(self):
+        from pbikit import versions as V, basetheme as BT
+        self.V, self.BT = V, BT
+        self.env = os.environ.pop("PBIK_DESKTOP_OBSERVED", None)
+
+    def tearDown(self):
+        if self.env:
+            os.environ["PBIK_DESKTOP_OBSERVED"] = self.env
+
+    def test_november_release_recorded_from_novreference(self):
+        r = next(r for r in self.BT.releases() if r["desktop"] == "2.160.1151.0")
+        self.assertEqual(r["baseTheme"], "Fluent2-CY26SU11")
+        self.assertEqual(r["schemas"]["visualContainer"], "2.15.0")
+        self.assertIn("NovReference", r["source"])
+        self.assertTrue(self.BT.theme_file("Fluent2-CY26SU11").exists())
+
+    def test_pinned_to_what_that_desktop_wrote(self):
+        t = self.V.Target("2.160.1151.0")
+        self.assertTrue(t.pinned)
+        self.assertEqual((t.cap("visualContainer"), t.cap("report"), t.cap("page")), ("2.15.0", "3.4.0", "2.1.0"))
+        self.assertIsNotNone(t.too_new("visualContainer", "2.16.0"))
+        self.assertFalse(self.V.Target("2.159.1231.0").pinned, "a partial record (2.159) doesn't pin")
+
+    def test_new_report_follows_the_november_target(self):
+        from pbikit import newreport as NR
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="pbik_nov_"))
+        try:
+            NR.create(tmp / "N.Report", target="2.160.1151.0")
+            rj = json.loads((tmp / "N.Report" / "definition" / "report.json").read_text(encoding="utf-8"))
+            self.assertEqual(rj["themeCollection"]["baseTheme"]["name"], "Fluent2-CY26SU11")
+            self.assertIn("/report/3.4.0/", rj["$schema"])
+            self.assertEqual(rj["themeCollection"]["baseTheme"]["reportVersionAtImport"]["visual"], "2.15.0")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class PreviewTests(unittest.TestCase):
+    """Card charts and the Gantt are preview features: only with allowPreviewVisuals on and a target that has them."""
+
+    def setUp(self):
+        from pbikit import preview as PV, versions as V
+        self.PV, self.V, self.old = PV, V, os.environ.get("PBIK_HOME")
+        self.home = _home()
+        self.card = {"id": "P1-V02", "page": "P1", "type": "cardVisual", "x": 0, "y": 0, "w": 400, "h": 200,
+                     "bindings": {"Data": ["[Sales]"]}, "trend": {"chart": "column", "axis": "Sales[Month]"},
+                     "fallback": {"type": "cardVisual", "bindings": {"Data": ["[img]"]}}}
+        self.gantt = {"id": "P2-V02", "page": "P2", "type": "ganttChart", "bindings": {"Task": ["T[Task]"]}}
+
+    def tearDown(self):
+        os.environ["PBIK_HOME"] = self.old or ""
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def test_off_by_default_builds_the_fallback(self):
+        out, errors, notes = self.PV.resolve([self.card], self.V.Target("2.160.1151.0"))
+        self.assertEqual(out[0]["bindings"], {"Data": ["[img]"]})
+        self.assertNotIn("trend", out[0])
+        self.assertIn("allowPreviewVisuals is off", notes[0])
+        out, errors, _ = self.PV.resolve([self.gantt], self.V.Target("2.160.1151.0"))
+        self.assertIn("fallback", errors[0])
+
+    def test_on_and_supported_writes_desktops_shape(self):
+        self.V.set_machine("allowPreviewVisuals", "on")
+        out, errors, _ = self.PV.resolve([self.card, self.gantt], self.V.Target("2.160.1151.0"))
+        self.assertEqual(errors, [])
+        c = out[0]
+        self.assertEqual(c["bindings"]["TrendVisualCategory"], ["Sales[Month]"])
+        self.assertEqual(c["props"]["trendVisualLibrary.chartType@[Sales]"], "column")
+        self.assertIs(c["props"]["trendVisualLibrary.includePrimaryMeasure@[Sales]"], True)
+        self.assertEqual(c["template"], "cardVisual.trend-column")
+        self.assertNotIn("fallback", c)
+
+    def test_container_title_stops_a_card_chart(self):
+        self.V.set_machine("allowPreviewVisuals", "on")
+        c = dict(self.card, container={"title": "Revenue"})
+        errors = self.PV.resolve([c], self.V.Target("2.160.1151.0"))[1]
+        self.assertIn("no room", errors[0])
+
+    def test_older_target_falls_back(self):
+        self.V.set_machine("allowPreviewVisuals", "on")
+        out, _, notes = self.PV.resolve([self.card], self.V.Target("2.155.756.0"))
+        self.assertNotIn("trend", out[0])
+        self.assertIn("need Desktop 2.160.1151.0", notes[0])
+
+    def test_map_card_as_desktop_saved_it(self):
+        self.V.set_machine("allowPreviewVisuals", "on")
+        m = dict(self.card, trend={"chart": "map", "axis": "S[State]"})
+        p = self.PV.resolve([m], self.V.Target("2.160.1151.0"))[0][0]["props"]
+        self.assertEqual(sorted(k.split("@")[0] for k in p),
+                         ["shapeMapTrendVisual.mapAutoZoom", "shapeMapTrendVisual.mapManualZoom",
+                          "shapeMapTrendVisual.mapSelectionZoom", "trendVisualLibrary.chartType"])
+
+    def test_templates_are_desktop_harvests(self):
+        idx = json.loads((KIT / "design" / "templates" / "index.json").read_text(encoding="utf-8"))["templates"]
+        for k in ("cardVisual.trend-line", "cardVisual.trend-column", "cardVisual.trend-bar", "cardVisual.trend-map",
+                  "ganttChart.gantt"):
+            self.assertIn("NovReference", idx[k]["source"], k)
+            t = json.loads((KIT / "design" / "templates" / f"{k}.json").read_text(encoding="utf-8"))
+            self.assertIn("/visualContainer/2.15.0/", t["$schema"])
+
+
+class CardStyleTests(unittest.TestCase):
+    """The card style library: every named style builds, by the card method rule."""
+
+    def setUp(self):
+        from pbikit import cardstyles as CS, udf as U
+        self.CS, self.U = CS, U
+        self.tokens = json.loads((KIT / "design" / "tokens.json").read_text(encoding="utf-8"))
+        self.spec = {"measure": "[Sales]", "compare": "[Sales PY]", "period": "'Calendar'[Month Start]",
+                     "category": "Sales[Category]", "average": "[Sales 3M Avg]", "title": "Revenue",
+                     "subtitle": "USD | Jan-Dec"}
+
+    def test_every_style_draws_well_formed_dax(self):
+        for st in self.CS.STYLES:
+            d = self.CS.measure(st, self.spec, self.tokens, 446, 224)
+            self.assertEqual(d.count("(") - d.count(")"), 0, st)
+            self.assertEqual(d.count('"') % 2, 0, st)
+            rest = re.sub(r"%2[35]", "", d)
+            self.assertNotIn("%", rest, f"{st}: a raw % stops Power BI decoding the SVG (svg.md)")
+            self.assertNotRegex(d, r"#[0-9A-Fa-f]{6}", f"{st}: colours as %23 from tokens")
+
+    def test_method_rule(self):
+        lay = {"visuals": [dict(id=f"P1-V0{k}", page="P1", type="cardVisual", x=0, y=0, w=446, h=224,
+                                container={"altText": "x"}, cardStyle=dict(self.spec, style=st))
+                           for k, st in enumerate(("column-trend", "highest-lowest-columns"), 1)]}
+        out, measures, errors = self.CS.expand_layout(lay, self.tokens, self.U.CARD_IMAGE_PROPS)
+        self.assertEqual(errors, [])
+        nat, svg = out
+        self.assertEqual(nat["trend"], {"chart": "column", "axis": "'Calendar'[Month Start]"})
+        self.assertEqual(nat["build"]["method"], "native")
+        self.assertNotIn("title", nat["container"], "a container title left the card chart no room")
+        self.assertEqual(nat["bindings"]["Data"][0]["displayName"], "Revenue")
+        self.assertEqual(nat["fallback"]["template"], "cardVisual.svg-kpi-card", "the SVG twin")
+        self.assertEqual(svg["build"]["method"], "svg")
+        self.assertIn("never invented", svg["build"]["reason"])
+        self.assertIn("img P1-V02", measures)
+        self.assertNotIn("P1-V01 change", measures, "224 px: no room for the PY line under a card chart")
+        lay["visuals"][0]["h"] = 464
+        notes = []
+        out, measures, _ = self.CS.expand_layout(lay, self.tokens, self.U.CARD_IMAGE_PROPS, notes)
+        self.assertIn("P1-V01 change", measures)
+        self.assertIn("referenceLabels", out[0])
+
+    def test_alt_text_and_inputs_required(self):
+        lay = {"visuals": [{"id": "P1-V01", "type": "cardVisual", "w": 446, "h": 224,
+                            "cardStyle": dict(self.spec, style="labelled-columns")}]}
+        self.assertIn("alt text", self.CS.expand_layout(lay, self.tokens, {})[2][0])
+        with self.assertRaises(self.CS.CardStyleError):
+            self.CS.measure("variance-columns", {"measure": "[S]", "period": "C[M]"}, self.tokens, 400, 200)
+
+    def test_listed_for_plan(self):
+        text = "\n".join(self.CS.lines_list())
+        self.assertIn("py-header", text)
+        page = (KIT / "docs" / "patterns" / "card-styles.md").read_text(encoding="utf-8")
+        for st in self.CS.STYLES:
+            self.assertIn(st, text)
+            self.assertIn(f"`{st}`", page)
+        self.assertIn("card method rule", (KIT / ".claude" / "commands" / "plan.md").read_text(encoding="utf-8"))
+
+class ModelNameClashTests(unittest.TestCase):
+    """A measure named like a column of its own table: Desktop 2.160 refused to open the model (DataModelLoadFailed,
+    showcase 2026-11-28); pbik model check now finds it first."""
+
+    def test_clash_is_an_error(self):
+        import contextlib, io
+        from pbikit.modelcheck import check
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="pbik_clash_"))
+        try:
+            model = tmp / "M.SemanticModel"
+            shutil.copytree(HERE / "synth_sample" / "Example Live.SemanticModel", model)
+            f = model / "definition" / "tables" / "Orders.tmdl"
+            f.write_text(f.read_text(encoding="utf-8").rstrip("\n") + "\n\n\t/// clash\n\tmeasure OrderDate = 1\n"
+                         "\t\tformatString: 0\n", encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                try:
+                    check(str(model))
+                except SystemExit:
+                    pass
+            self.assertIn("Orders[OrderDate]: a column of the same table has the same name", out.getvalue())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

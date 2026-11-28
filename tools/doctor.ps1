@@ -195,6 +195,18 @@ if ($py) {
     else { Report 'WARN' 'Base theme' ((($bt | Select-Object -Last 1) -as [string]).Trim()) 'record the target Desktop: save an empty report from it as a PBIP and run pbik desktop observe' }
 }
 
+# This machine's target Desktop and preview visuals (v1.12.3: per-machine settings, ~/.pbik/settings.json)
+if ($py) {
+    $mc = (& python (Join-Path $root 'tools\pbik\pbik.py') machine show 2>&1)
+    if ($LASTEXITCODE -eq 0) {
+        $tgt = (($mc | Select-Object -First 1) -as [string]).Trim()
+        $pv = (($mc | Select-Object -Skip 1 -First 1) -as [string]).Trim()
+        Report 'PASS' 'Target Desktop' $tgt
+        Report 'PASS' 'Preview visuals' $pv
+        foreach ($ln in ($mc | Where-Object { $_ -match '^preview feature' })) { Report 'PASS' 'Preview in use' ((($ln -as [string]) -replace '^preview feature\s+', '').Trim()) }
+    } else { Report 'WARN' 'Target Desktop' 'pbik machine show failed' 'set it: pbik machine set targetDesktop <your Desktop version>' }
+}
+
 # Desktop Bridge: through pbik (exit 3 = bridge not available)
 $manualReload = 'manual reload in the /build click list: File > Close without saving, reopen the .pbip; screenshots by hand (.claude/rules/pbik.md "When the Desktop Bridge is missing")'
 $pipe = [IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'pbi-desktop-bridge-\d+$' }

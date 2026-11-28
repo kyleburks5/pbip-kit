@@ -7,8 +7,9 @@ The default is the Rep 4 fixture in the kit (tools/fixtures/README.md), so the t
 source fails the run, never skips it.
 """
 import contextlib, hashlib, io, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+os.environ.setdefault("PBIK_HOME", tempfile.mkdtemp(prefix="pbik_home_"))   # v1.12.3: never this machine's settings
 # v1.12.2: the pinned-target tests build for older Desktops (2.143, 2.152): a made-up record of those releases
-os.environ.setdefault("PBIK_DESKTOP_OBSERVED", str(pathlib.Path(__file__).resolve().parent / "observed_sample" / "desktop-observed.json"))
+os.environ.setdefault("PBIK_DESKTOP_OBSERVED", str(pathlib.Path(__file__).resolve().parent / "observed_fixture" / "desktop-observed.json"))
 
 HERE = pathlib.Path(__file__).resolve().parent
 PBIK = HERE.parent / "pbik.py"
