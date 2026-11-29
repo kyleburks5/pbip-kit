@@ -46,6 +46,7 @@ Use public data only, unless your data owner has cleared it ([docs/it-security.m
 | [docs/COPILOT.md](docs/COPILOT.md) | Your first run in Copilot Chat, step by step. |
 | [docs/IT-REQUEST.md](docs/IT-REQUEST.md) | You need IT to allow a tool or a network host. |
 | [docs/UPDATE-ROUTINE.md](docs/UPDATE-ROUTINE.md) | Power BI Desktop has updated. |
+| [docs/architecture/core-and-layers.md](docs/architecture/core-and-layers.md) | You keep a company's own kit: the core, a company layer on top, and how a core update is imported. |
 | [tools/pbik/README.md](tools/pbik/README.md) | You need the full list of pbik commands and layout keys. |
 | [VERSIONS.md](VERSIONS.md) | You want the tested versions, releases and changelog. |
 | [THIRD-PARTY.md](THIRD-PARTY.md) | You need to know what came from someone else: the test datasets, the Bravo date template, DAX Lib. |
@@ -67,6 +68,8 @@ Use public data only, unless your data owner has cleared it ([docs/it-security.m
 | `docs/` | These guides, plus lessons, patterns, layout styles, custom visuals and IT notes |
 | `tools/` | pbik, the setup check (`doctor.ps1`), the Copilot sync, the Patterns builder, tests, their fixtures (`tools/fixtures/`) and the regression suite |
 | `examples/` | Reference material and history; the kit doesn't use it |
+| `layers/` | Company layers on top of the core (`layers/example/` is a made-up one); `kit.local.json` holds this machine's choices (never committed) |
+| `core-manifest.json` | The record of the core release this kit is (`pbik core verify`) |
 
 ## Tests
 

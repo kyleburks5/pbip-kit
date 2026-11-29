@@ -19,7 +19,15 @@ def known_patterns(root=ROOT):
 
 
 def known_presets(root=ROOT):
-    return {f.stem for f in (root / "design" / "themes" / "presets").glob("*.json")}
+    names = {f.stem for f in (root / "design" / "themes" / "presets").glob("*.json")}
+    try:                                 # v1.12.6: the active layer's presets too (layers/<name>/themes/presets/)
+        import sys
+        sys.path.insert(0, str(root / "tools" / "pbik"))
+        from pbikit import layers
+        names |= {f.stem for f in layers.presets()}
+    except Exception:                    # noqa: BLE001  the core alone when the layer can't be read
+        pass
+    return names
 
 
 def created(spec, root=ROOT):

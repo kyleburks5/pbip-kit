@@ -129,42 +129,42 @@ def observed_release(desktop, newer_than=None):
     return rel[-1] if rel else None
 
 
-# v1.12.3: the target Desktop is a per-machine setting, so home and work can differ (~/.pbik/settings.json, PBIK_HOME
-# in tests). A project's own explicit version still wins (a report that must open on an older Desktop); "latest" or
-# no target in project.json follows the machine.
+# v1.12.3: the target Desktop is a per-machine setting, so home and work can differ. A project's own explicit version
+# still wins (a report that must open on an older Desktop); "latest" or no target in project.json follows the machine.
+# v1.12.6: the machine settings live in kit.local.json (the kit folder, git-ignored; PBIK_HOME in tests); a key it
+# doesn't hold still comes from ~/.pbik/settings.json, where v1.12.3 kept them (pbik machine move copies them over).
 MACHINE_KEYS = {"targetDesktop": "latest", "allowPreviewVisuals": False}
 
 
 def machine_file():
-    from .packs import user_settings_file
-    return user_settings_file()
+    from .layers import local_file
+    return local_file()
 
 
 def machine_settings():
-    f = machine_file()
-    try:
-        d = load(f) if f.exists() else {}
-    except (json.JSONDecodeError, OSError):
-        d = {}
-    return {k: d.get(k, v) for k, v in MACHINE_KEYS.items()}
+    from .layers import local_settings
+    s = local_settings()
+    return {k: s.get(k, v) for k, v in MACHINE_KEYS.items()}
 
 
 def set_machine(key, value):
-    if key not in MACHINE_KEYS:
-        raise ValueError(f"{key}: use one of {', '.join(MACHINE_KEYS)}")
+    from .layers import set_local, HARNESS_BROWSERS
+    if key not in (*MACHINE_KEYS, "harnessBrowser"):
+        raise ValueError(f"{key}: use one of {', '.join((*MACHINE_KEYS, 'harnessBrowser'))}")
     if key == "allowPreviewVisuals":
         v = str(value).lower()
         if v not in ("on", "off", "true", "false"):
             raise ValueError("allowPreviewVisuals: on or off")
         value = v in ("on", "true")
+    elif key == "harnessBrowser":
+        value = str(value).lower()
+        if value not in HARNESS_BROWSERS:
+            raise ValueError(f"harnessBrowser: one of {', '.join(HARNESS_BROWSERS)}")
     else:
         value = desktop_version(value) or str(value)
         if value != "latest":
             Target(value)               # raises on a malformed version
-    f = machine_file()
-    d = load(f) if f.exists() else {}
-    d[key] = value
-    save(f, d)
+    set_local(key, value)
     return value
 
 
@@ -276,9 +276,12 @@ def load_project(path):
 
 def target_for(root=None, project=None, support=None):
     """Target: project.json's own version (explicit path, or <root>/design/specs/project.json), else this machine's
-    targetDesktop (~/.pbik/settings.json), else "latest"."""
+    targetDesktop (kit.local.json, then ~/.pbik/settings.json), else "latest"."""
     p = pathlib.Path(project) if project else (project_path(root) if root else None)
     d = load_project(p) if p else None
+    if d is not None:                   # v1.12.6: the active layer's project defaults under project.json
+        from .layers import with_defaults
+        d = with_defaults(d)
     own = str((d or {}).get("targetDesktop") or "latest")
     if own.lower() not in ("latest", "machine"):
         return Target(own, support, source="project.json"), d, p

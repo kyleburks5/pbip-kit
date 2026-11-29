@@ -203,11 +203,23 @@ def catalog_path(name=None, path=None):
     name = name or DEFAULT_NAME
     if not NAME_RE.match(name):
         raise SystemExit(f"pbik: catalog name {name!r}: letters, digits, - or _ (e.g. home, work)")
+    lc = layer_catalogs()
+    if lc and ((lc / f"{name}.json").exists() or not (CATALOGS / f"{name}.json").exists()):
+        return lc / f"{name}.json"      # v1.12.6: a company's catalog lives in its layer (layers/<name>/catalogs/)
     return CATALOGS / f"{name}.json"
 
 
+def layer_catalogs():
+    """The active layer's catalogs/ folder (made when a refresh writes into it), or None without a layer."""
+    from . import layers
+    d = layers.layer_dir()
+    return d / "catalogs" if d and d.is_dir() else None
+
+
 def list_catalogs():
-    rows = [(f.stem, f) for f in sorted(CATALOGS.glob("*.json"))]
+    lc = layer_catalogs()
+    rows = [(f.stem, f) for f in sorted(CATALOGS.glob("*.json"))] + \
+        ([(f.stem, f) for f in sorted(lc.glob("*.json"))] if lc and lc.is_dir() else [])
     for name, f in rows:
         if not f.exists():
             continue

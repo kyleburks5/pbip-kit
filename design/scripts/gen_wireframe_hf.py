@@ -1841,6 +1841,23 @@ window.pageReady = Promise.allSettled(READY);
 """
 
 
+def layer_extras(html):
+    """v1.12.6: the active layer's wireframe extras (layers/<name>/wireframe/extra.css before </head>, extra.html
+    before </body>); the page as drawn without a layer."""
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools" / "pbik"))
+        from pbikit import layers
+        ex = layers.wireframe_extras()
+    except Exception:                    # noqa: BLE001  the core alone when the layer can't be read
+        return html
+    if ex.get("css") and "</head>" in html:
+        html = html.replace("</head>", f"<style>/* layer wireframe extra */ {ex['css']}</style></head>", 1)
+    if ex.get("html") and "</body>" in html:
+        i = html.rfind("</body>")
+        html = html[:i] + f"<!-- layer wireframe extra -->{ex['html']}" + html[i:]
+    return html
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--layout", default=str(ROOT / "design" / "specs" / "layout.json"))
@@ -1880,7 +1897,7 @@ def main(argv=None):
     title = next(iter(layout.get("pages", {}).values()), {}).get("displayName", "Wireframe") + " wireframe"
     out = pathlib.Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(build_html(layout, tokens, theme, data, title, a.vega), encoding="utf-8")
+    out.write_text(layer_extras(build_html(layout, tokens, theme, data, title, a.vega)), encoding="utf-8")
     if MISSING_IMAGES:
         print(f"image file(s) not found, drawn as placeholders: {', '.join(sorted(set(MISSING_IMAGES)))}")
     missing = missing_alt_text(layout)

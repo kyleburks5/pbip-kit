@@ -25,7 +25,8 @@ def read_project(root):
 
 
 def data_class(root):
-    return read_project(root).get("dataClass", DEFAULT)
+    from .layers import default_class          # v1.12.6: the active layer's default class (project.json wins)
+    return read_project(root).get("dataClass") or default_class() or DEFAULT
 
 
 def set_class(root, cls, ask=None):
@@ -61,7 +62,20 @@ def synthetic_models(root):
 
 def guard(root, action):
     """None when `action` (dax, screenshot) may run, else the reason it may not."""
-    if data_class(root) != "restricted":
+    from . import layers as LY                  # v1.12.6: a layer may guard more classes, and names restricted data
+    cls = data_class(root)
+    hits = LY.restricted_matches(root) if cls != "restricted" else []
+    if cls not in LY.guarded_classes() and not hits:
+        return None
+    if cls != "restricted":
+        why = (f"restricted data ({', '.join(hits[:3])}, on the layer's restricted-data list)" if hits else
+               f"{cls} project (the layer keeps {cls} reports on the made-up model for screenshots and DAX)")
+        st = bind_state(root)
+        if st and st.get("mode") == "live":
+            return (f"{why}: the report is bound to the live model ({st.get('model')}); no {action} while live. Run "
+                    "`pbik bind local` first")
+        if not synthetic_models(root):
+            return f"{why}: no synthetic model (`pbik synth generate`), so no {action}"
         return None
     st = bind_state(root)
     if st and st.get("mode") == "live":

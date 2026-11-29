@@ -5,7 +5,7 @@ SVG measures and other reusable DAX come from DAX Lib packages (daxlib.org), not
 listed packages with their licences (`vendor/NOTICE.md`), only for a laptop where npm is blocked.
 
 The one exception to "no function files of its own": **kit UDF libraries** in `library/<name>/`, used with their
-author's recorded permission (UDF KPI card study, 2026-11-15). Each has `index.json` (description, parameters,
+author's recorded permission (UDF KPI card study, 2026-11-15). The folder is private (`library/PRIVATE.md`, v1.12.6): never in anything public; the export check's public mode blocks it. Each has `index.json` (description, parameters,
 output, example, Use when / Avoid when, model tables needed, a fingerprint per function, enabled or disabled),
 `CHANGES.md` (the kit's changes; the author's originals stay in the study project, never in the master kit), and a
 provenance note. Today: `library/park-kpi` (33 KPI card functions; design/udf/udf-kpi-library-provenance.md;

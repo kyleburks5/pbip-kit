@@ -373,6 +373,9 @@ def needs_code():
     env = os.environ.get("PBIK_GATE_CODE")
     if env in ("0", "1"):
         return env == "1"
+    from .layers import gate_code_policy        # v1.12.6: a layer may ask for the code always
+    if gate_code_policy() == "always":
+        return True
     return screen_control_active()
 
 

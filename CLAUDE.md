@@ -23,6 +23,10 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
 - Build, validate and check through pbik (tools/pbik/README.md): `python tools/pbik/pbik.py <command>` (or `pbik` after
   `pip install --user -e tools\pbik`). pbik rules and Desktop quirks are in .claude/rules/pbik.md.
 - pbik is the only report CLI. Some installed Data Goblins skills show commands for another CLI: use their knowledge, but do the step with pbik or pbi-bridge.ps1. If pbik can't do it, stop and tell me.
+- Core and layers (docs/architecture/core-and-layers.md): this kit is the core; a company layer in layers/<name>/
+  adds to it and never edits a core file. If `pbik layer show` names an active layer, follow its rules
+  (.claude/rules/layer/) after the core's and read its lessons after the core lessons. Would a change help at any
+  company? Core (in a company kit: the layer's bring-home list); otherwise the layer. Machine choices: kit.local.json.
 - GitHub Copilot mirrors these files (.github/copilot-instructions.md, .github/prompts/): after editing CLAUDE.md,
   .claude/rules or .claude/commands, run `python tools/copilot/sync.py` (tests and doctor.ps1 check it).
 - Plugin versions are pinned (auto-update off). At the start of each session, compare the installed plugin versions (~/.claude/plugins/installed_plugins.json) with VERSIONS.md. If they differ, add a row to the changelog in VERSIONS.md with the date, the plugin, the old and new version, and a note to run /smoke (one card, one button slicer, one table) before building anything large.

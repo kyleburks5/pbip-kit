@@ -30,3 +30,11 @@ node_modules/
 *.pbiviz
 .tmp/
 webpack.statistics*.html
+# v1.12.6 core and layers: this machine's choices (active layer, target Desktop, preview visuals, harness browser),
+# core release output, and the files `pbik layer sync` writes from the active layer (never edited by hand)
+kit.local.json
+/releases/
+.claude/rules/layer/
+.claude/commands/layer/
+.github/prompts/layer-*.prompt.md
+.github/instructions/layer*.instructions.md

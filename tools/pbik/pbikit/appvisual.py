@@ -635,6 +635,8 @@ def resolve(visuals, no_custom, project=".", exported=(), log=None):
         register_names.append(name)
         from . import honest as HD                 # small-sample threshold and privacy mode from project.json
         extra = HD.props_for(v, src_dir(name, project), project)
+        from . import layers as LY             # v1.12.6: the layer's org-chart layout (props in layout.json win)
+        extra = {**(extra or {}), **LY.kit_visual_props(v, src_dir(name, project))}
         props = {**(v.get("props") or {}), **extra} if extra else v.get("props")
         w = {**v, "type": st["guid"], "_custom": name, "_swapFrom": fb["type"]}
         if props:

@@ -16,6 +16,17 @@ import argparse, fnmatch, os, pathlib, subprocess, sys, tempfile, time
 
 # v1.12.3: every suite runs with its own pbik home, never this machine's settings (target Desktop, preview visuals)
 os.environ.setdefault("PBIK_HOME", tempfile.mkdtemp(prefix="pbik_home_"))
+# v1.12.6: nor this machine's kit.local.json. The core suites run on the core alone (no layer); the active layer's
+# own suites run with it (PBIK_LAYER set by the caller wins, e.g. the layers suite's tests).
+_KIT = pathlib.Path(__file__).resolve().parents[1]
+ACTIVE_LAYER = os.environ.get("PBIK_LAYER")
+if ACTIVE_LAYER is None:
+    try:
+        import json as _json
+        ACTIVE_LAYER = str(_json.loads((_KIT / "kit.local.json").read_text(encoding="utf-8")).get("layer") or "none")
+    except (OSError, ValueError):
+        ACTIVE_LAYER = "none"
+os.environ["PBIK_LAYER"] = ACTIVE_LAYER                       # read by layer_suites() below
 
 KIT = pathlib.Path(__file__).resolve().parents[1]
 SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests/test_synth.py"),
@@ -27,7 +38,21 @@ SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests
           ("walkthrough", "tools/pbik/tests/test_walkthrough.py"), ("udf", "tools/pbik/tests/test_udf.py"),
           ("patterns", "tools/patterns/test_patterns.py"),
           ("wireframe", "design/scripts/test_wireframe.py"), ("design", "design/scripts/test_design.py"),
-          ("kit", "tools/tests/test_kit.py")]
+          ("layers", "tools/pbik/tests/test_layers.py"), ("kit", "tools/tests/test_kit.py")]
+
+
+def layer_suites(root=KIT):
+    """v1.12.6: the active layer's own tests (layers/<name>/tests/test_*.py), run only while that layer is active."""
+    sys.path.insert(0, str(root / "tools" / "pbik"))
+    try:
+        from pbikit import layers
+        return [(f"layer:{f.stem[5:]}", f.relative_to(root).as_posix()) for f in layers.test_files(root=root)]
+    except Exception:                  # noqa: BLE001  a broken layer: the layers suite and doctor say why
+        return []
+
+
+SUITES += layer_suites()
+os.environ["PBIK_LAYER"] = "none"                             # every core suite: the core alone
 ALL = [n for n, _ in SUITES]
 PBIK_CORE = ["pbik", "synth", "bind", "live", "layout", "phase1", "v17", "v111", "v112", "walkthrough", "udf"]
 # a changed path (glob; the first match wins) -> the suites that test it
@@ -55,7 +80,11 @@ RELATED = [("tools/run_tests.py", ALL),
            ("tools/pbik/pbikit/synth*.py", ["synth", "bind"]), ("tools/pbik/pbikit/packs.py", ["synth"]),
            ("tools/pbik/pbikit/bind*.py", ["bind", "live"]), ("tools/pbik/pbikit/filtertypes.py", ["bind", "pbik"]),
            ("tools/pbik/pbikit/dataclass_.py", ["synth", "bind", "layout"]),
-           ("tools/pbik/pbikit/kpicards.py", ["layout", "pbik"]), ("tools/pbik/pbikit/harvestclean.py", ["harvest", "pbik"]),
+           ("tools/pbik/pbikit/kpicards.py", ["layout", "pbik"]),
+           ("tools/pbik/pbikit/layers.py", ["layers", "kit"]), ("tools/pbik/pbikit/core.py", ["layers", "kit"]),
+           ("tools/pbik/tests/test_layers.py", ["layers"]),
+           ("layers/*", ["layers", "kit"] + [n for n, _ in SUITES if n.startswith("layer:")]),
+           ("core-manifest.json", ["kit"]), ("tools/pbik/pbikit/harvestclean.py", ["harvest", "pbik"]),
            ("tools/pbik/tests/test_harvestclean.py", ["harvest"]), ("tools/pbik/pbikit/namenew.py", ["pbik"]),
            ("tools/pbik/*", PBIK_CORE + ["patterns", "wireframe", "design"]),
            ("tools/patterns/*", ["patterns"]), ("tools/fixtures/*", ["pbik", "patterns"]),
@@ -124,7 +153,8 @@ def main(argv=None):
     failed = []
     for name, cmd in runs:
         t = time.time()
-        r = subprocess.run(cmd, cwd=KIT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        env = {**os.environ, "PBIK_LAYER": ACTIVE_LAYER} if name.startswith("layer:") else None
+        r = subprocess.run(cmd, cwd=KIT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
         out = (r.stdout + r.stderr).strip().splitlines()
         tail = [x for x in out if x.startswith(("Ran ", "OK", "FAILED", "ok ", "FAIL ")) or "case(s) unchanged" in x]
         print(f"{'ok  ' if r.returncode == 0 else 'FAIL'} {name:11} {time.time() - t:5.0f}s  {' | '.join(tail[-3:])}")

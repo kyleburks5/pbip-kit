@@ -21,6 +21,8 @@ def settings(project="."):
         doc = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
     except (OSError, ValueError):
         doc = {}
+    from .layers import with_defaults          # v1.12.6: the active layer's project defaults (project.json wins)
+    doc = with_defaults(doc)
     hd = doc.get("honestData") if isinstance(doc.get("honestData"), dict) else {}
     work = str(doc.get("catalog", "")).lower() == "work"
     n = hd.get("minSample", DEFAULT_MIN)

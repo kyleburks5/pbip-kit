@@ -1,4 +1,4 @@
-# pbik 0.28.0
+# pbik 0.29.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -473,7 +473,7 @@ Refuses while Desktop is open. Calculated tables added through the modeling MCP 
 didn't appear in Desktop and weren't saved (pbikit/calctable.py has the likely cause), so /model writes them this way;
 reopen the report and run a Calculate-only recalculation to fill them. A DATATABLE gives its own columns.
 
-### `machine show | set targetDesktop <version|latest> | set allowPreviewVisuals <on|off>` and `cards list`
+### `machine show | set targetDesktop <version|latest> | set allowPreviewVisuals <on|off> | move` and `cards list`
 v1.12.3. `machine` keeps this machine's settings in `~/.pbik/settings.json` (PBIK_HOME in tests), so home and work
 can differ: the target Desktop (a project.json `targetDesktop` that names a version still wins; "latest" or none
 follows the machine) and `allowPreviewVisuals` (default off). A target newer than Microsoft's published list is
@@ -482,6 +482,29 @@ visualContainer versions all recorded), so pbik never writes a newer version tha
 the preview features the project's layout uses and whether each is built natively or as its fallback
 (pbikit/preview.py, tools/pbik/preview-features.json). `cards list` prints the card style library
 (pbikit/cardstyles.py, docs/patterns/card-styles.md).
+
+v1.12.6: the machine settings live in `kit.local.json` in the kit folder (git-ignored; `PBIK_LOCAL`, or
+`PBIK_HOME/kit.local.json` in tests); a key it doesn't hold still comes from `~/.pbik/settings.json`, then the
+default. `machine move` copies the keys still in the per-person file over. `machine set harnessBrowser
+<chromium|msedge|chrome>` picks the browser the app-visual harness launches (Playwright's own Chromium by default).
+
+### `layer list | show | use <name|none> | sync | check [<name>] | new <name>` (v1.12.6)
+Company layers on top of the core (pbikit/layers.py, docs/architecture/core-and-layers.md). `use` makes a layer in
+`layers/<name>/` active on this machine (kit.local.json `layer`) and runs `sync`, which writes the layer's rules and
+commands for Claude Code (`.claude/rules/layer/`, `.claude/commands/layer/`) and Copilot (`.github/instructions/`,
+`.github/prompts/layer-*.prompt.md`), all git-ignored; with no layer it removes them. `show` lists what the layer
+adds, the policies in effect and the open bring-home items; `check` refuses a policy key that isn't a plug-in point,
+a command named like a core one, and a guard that would lift restricted; `new` makes an empty layer with every
+plug-in folder. Without a layer every hook gives the core's own behaviour.
+
+### `core verify | release [--out DIR] | import <zip> [--dry-run] [--first] [--allow-older] [--no-tests] | source --here`
+The core fingerprint (pbikit/core.py). `verify` compares every core file with core-manifest.json (SHA-256, text with
+LF line ends) and lists what changed, was removed or was added; exit 1 on any difference, except where the core is
+made (`source --here`), where they are unreleased edits. `release` (only there) checks pbik is above the last work kit
+version in MERGE-NOTES.md, writes core-manifest.json and `releases/pbip-kit-core-<version>.zip` with its manifest and
+changelog. `import` refuses while the core has local edits (and lists them), checks the zip against its own manifest,
+backs up the old core in `.pbik/core-backups/`, removes every old core file, writes the new ones, keeps `layers/`,
+`projects/` and kit.local.json, syncs the layer and runs every suite. `--first` is for a kit with no core record yet.
 
 ### `desktop observe <Report> --desktop X [--released YYYY-MM]` and `desktop basetheme [--root .]`
 v1.12.2 (pbikit/basetheme.py). `observe` records what a Desktop release writes, from a report that Desktop made and

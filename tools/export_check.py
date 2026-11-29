@@ -2,7 +2,8 @@
 
     python tools/export_check.py              tracked files, unpushed commits and their messages, unpushed tags
     python tools/export_check.py --names "A B" extra names to look for (git user.name and the login are always used)
-    python tools/export_check.py --root <repo>  the same rules on another repository (the examples)
+    python tools/export_check.py --root <repo>  the same rules on another repository (the examples), as a public one
+    python tools/export_check.py --public      this repository as if it were going public (v1.12.6)
 
 Looks for personal paths (C:\\Users\\<name>, /Users/<name>, /home/<name>), user names, email addresses, secrets
 (keys, tokens, passwords, connection secrets), report project files (projects/, each its own repository), real
@@ -10,11 +11,35 @@ data files (csv, xlsx, xls, pbix, abf, parquet, cache), tool files (node_modules
 certificates, caches: v1.11) and smoke,
 scratch or sample folders. A path or folder that belongs in the kit (a made-up test sample, an address meant to be
 public) is listed in tools/export_allow.txt with its reason. Prints a pass/fail table; exit 1 on any finding.
+
+Public checks (--public, and --root, v1.12.6): the private UDF library (design/udf/library/, used with the author's
+permission, PRIVATE.md there) never goes public: any file under that folder, any file with the same content as one of
+its files, and any of its function names (Park.SVG.*, Park.Icons.*) is a finding no allow-list entry can pass; so is
+a company layer (layers/<name>/ other than the example).
 """
 import argparse, fnmatch, getpass, os, pathlib, re, subprocess, sys
 
 KIT = pathlib.Path(__file__).resolve().parents[1]
 ALLOW = KIT / "tools" / "export_allow.txt"
+# v1.12.6: the private UDF library, read from this kit before --root points KIT elsewhere
+PRIVATE_DIR = "design/udf/library/"
+PRIVATE_NAMES = re.compile(r"\bPark\.(?:SVG|Icons)\.[A-Za-z]")
+PUBLIC_CHECKS = ["private library", "company layers"]
+
+
+def _digest(data):
+    if b"\0" not in data[:8192]:
+        data = data.replace(b"\r\n", b"\n")
+    import hashlib
+    return hashlib.sha256(data).hexdigest()
+
+
+def private_fingerprints(kit=KIT):
+    d = pathlib.Path(kit) / PRIVATE_DIR
+    return {_digest(f.read_bytes()) for f in d.rglob("*") if f.is_file() and f.name != "PRIVATE.md"} if d.is_dir() else set()
+
+
+PRIVATE_HASHES = private_fingerprints()
 DATA_EXT = {".csv", ".xlsx", ".xls", ".pbix", ".abf", ".parquet", ".cache"}
 FOLDERS = re.compile(r"(^|/)(pbik-smoke[^/]*|_snapshots|_pbik-built[^/]*|scratch[^/]*|\.pbik|[^/]*sample[^/]*|"
                      r"[^/]*smoke[^/]*)(/|$)", re.I)
@@ -126,10 +151,33 @@ def upstream():
     return u or ("origin/main" if git("rev-parse", "--verify", "-q", "origin/main").strip() else None)
 
 
-def run(extra_names=(), allow_path=ALLOW, out=print):
+def public_findings(files, root):
+    """The private library and company layers in a repository that is (or will be) public."""
+    out = {c: [] for c in PUBLIC_CHECKS}
+    for f in files:
+        p = f.replace("\\", "/")
+        if p.startswith(PRIVATE_DIR):
+            out["private library"].append(f"{p}: in the private UDF library folder")
+            continue
+        if p.startswith("layers/") and not p.startswith("layers/example/"):
+            out["company layers"].append(f"{p}: a company layer")
+        try:
+            data = (pathlib.Path(root) / f).read_bytes()
+        except OSError:
+            continue
+        if _digest(data) in PRIVATE_HASHES:
+            out["private library"].append(f"{p}: a copy of a private UDF library file")
+        elif b"\0" not in data[:4096]:
+            m = PRIVATE_NAMES.search(data.decode("utf-8", errors="replace"))
+            if m:
+                out["private library"].append(f"{p}: names a private UDF library function ({m.group(0)}...)")
+    return out
+
+
+def run(extra_names=(), allow_path=ALLOW, out=print, public=False):
     allow = allow_list(allow_path)
     words = name_words(extra_names)
-    found = {c: [] for c in CHECKS}
+    found = {c: [] for c in CHECKS + (PUBLIC_CHECKS if public else [])}
     files = [f for f in git("ls-files", "-z").split("\0") if f]
     for f in files:
         scan_path(f, allow, found)
@@ -155,11 +203,15 @@ def run(extra_names=(), allow_path=ALLOW, out=print):
             scan_text(f"tag {t} message", git("tag", "-l", "--format=%(contents)", t), words, allow, found)
     for x in folder_findings(KIT):
         found["report projects"].append(x)
+    if public:                                           # no allow-list entry passes these
+        for c, v in public_findings(files, KIT).items():
+            found[c] += v
     found = {c: list(dict.fromkeys(v)) for c, v in found.items()}
+    checks = CHECKS + (PUBLIC_CHECKS if public else [])
     out(f"{'check':30} result  findings")
-    for c in CHECKS:
+    for c in checks:
         out(f"{c:30} {'PASS' if not found[c] else 'FAIL':6}  {len(found[c])}")
-    for c in CHECKS:
+    for c in checks:
         for x in found[c][:50]:
             out(f"  {c}: {x}")
     total = sum(len(v) for v in found.values())
@@ -171,7 +223,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--names", default="", help="extra names (space- or comma-separated) to look for")
     ap.add_argument("--root", help="another repository to check with the same rules (its export_allow.txt at its root "
-                                   "or in tools/; v1.12: the examples repository)")
+                                   "or in tools/; v1.12: the examples repository); checked as public")
+    ap.add_argument("--public", action="store_true", help="also the public checks: the private UDF library and "
+                                                          "company layers never go public")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")
     allow = ALLOW
@@ -180,7 +234,7 @@ def main(argv=None):
         KIT = pathlib.Path(a.root).resolve()
         allow = next((f for f in (KIT / "export_allow.txt", KIT / "tools" / "export_allow.txt") if f.exists()),
                      KIT / "export_allow.txt")
-    found = run([x for x in re.split(r"[,\s]+", a.names) if x], allow_path=allow)
+    found = run([x for x in re.split(r"[,\s]+", a.names) if x], allow_path=allow, public=a.public or bool(a.root))
     return 1 if any(found.values()) else 0
 
 

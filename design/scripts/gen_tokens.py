@@ -41,6 +41,27 @@ import colour as K  # noqa: E402
 
 PRESETS = ROOT / "design" / "themes" / "presets"
 DEFAULT_PRESET = "clean"
+
+
+def layer_preset(name):
+    """The active layer's preset file of that name (layers/<name>/themes/presets/), or None."""
+    sys.path.insert(0, str(ROOT / "tools" / "pbik"))
+    try:
+        from pbikit import layers
+        return layers.preset_file(name)
+    except Exception:                    # noqa: BLE001  the core alone when the layer can't be read
+        return None
+
+
+def preset_names():
+    names = {p.stem for p in PRESETS.glob("*.json")}
+    try:
+        sys.path.insert(0, str(ROOT / "tools" / "pbik"))
+        from pbikit import layers
+        names |= {p.stem for p in layers.presets()}
+    except Exception:                    # noqa: BLE001
+        pass
+    return names
 ROLES = ("primary", "brand", "bad", "good", "second")
 
 # (foreground, background, ratio, which side moves, what the pair is). Text pairs are 4.5:1; "state" and "mark" pairs
@@ -396,9 +417,9 @@ def run(brand=None, ref=None, preset=None, mode="auto", base=None, layout=None):
         notes += [""] + [f"- {n}" for n in refd.get("notes", [])]
     else:
         name = preset or DEFAULT_PRESET
-        f = PRESETS / f"{name}.json"
+        f = layer_preset(name) or PRESETS / f"{name}.json"     # v1.12.6: a preset the active layer ships wins
         if not f.exists():
-            raise SystemExit(f"no preset {name!r} ({', '.join(p.stem for p in sorted(PRESETS.glob('*.json')))})")
+            raise SystemExit(f"no preset {name!r} ({', '.join(sorted(preset_names()))})")
         pre = load(f)
         mode = pre.get("mode", "light") if mode == "auto" else mode
         free, named = parse_brand(",".join(pre.get("brand", [])))

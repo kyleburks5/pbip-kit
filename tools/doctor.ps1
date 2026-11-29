@@ -212,7 +212,7 @@ if ($py) {
     else { Report 'WARN' 'Base theme' ((($bt | Select-Object -Last 1) -as [string]).Trim()) 'record the target Desktop: save an empty report from it as a PBIP and run pbik desktop observe' }
 }
 
-# This machine's target Desktop and preview visuals (v1.12.3: per-machine settings, ~/.pbik/settings.json)
+# This machine's target Desktop and preview visuals (v1.12.3: per-machine settings; v1.12.6: kit.local.json)
 if ($py) {
     $mc = (& python (Join-Path $root 'tools\pbik\pbik.py') machine show 2>&1)
     if ($LASTEXITCODE -eq 0) {
@@ -222,6 +222,24 @@ if ($py) {
         Report 'PASS' 'Preview visuals' $pv
         foreach ($ln in ($mc | Where-Object { $_ -match '^preview feature' })) { Report 'PASS' 'Preview in use' ((($ln -as [string]) -replace '^preview feature\s+', '').Trim()) }
     } else { Report 'WARN' 'Target Desktop' 'pbik machine show failed' 'set it: pbik machine set targetDesktop <your Desktop version>' }
+}
+
+# Core and layer (v1.12.6, docs/architecture/core-and-layers.md): the active layer, the core against its release
+# record, and the layer's open bring-home items
+if ($py) {
+    $ly = (& python (Join-Path $root 'tools\pbik\pbik.py') layer show 2>&1)
+    $lyHead = (($ly | Select-Object -First 1) -as [string]).Trim()
+    $lyProb = @($ly | Where-Object { $_ -match '^problem: ' })
+    if ($lyProb.Count) { Report 'WARN' 'Layer' "$lyHead; $(($lyProb[0] -as [string]) -replace '^problem: ', '')" 'fix the layer (pbik layer check), or turn it off: pbik layer use none' }
+    else { Report 'PASS' 'Layer' $lyHead }
+    $bh = ($ly | Where-Object { $_ -match '^bring-home items open: (\d+)' } | Select-Object -First 1)
+    if ($bh) { Report 'PASS' 'Bring-home items' ((($bh -as [string]) -replace '^bring-home items open: ', '') + ' open (take them to the core at the next merge)') }
+    $sy = ($ly | Where-Object { $_ -match 'out of step' } | Select-Object -First 1)
+    if ($sy) { Report 'WARN' 'Layer files' 'the Claude Code / Copilot files from the layer are out of step' 'the agent runs: pbik layer sync' }
+    $cv = (& python (Join-Path $root 'tools\pbik\pbik.py') core verify 2>&1)
+    $cvHead = (($cv | Select-Object -First 1) -as [string]).Trim()
+    if ($LASTEXITCODE -eq 0) { Report 'PASS' 'Core' $cvHead }
+    else { Report 'WARN' 'Core' $cvHead 'a core edit is lost at the next core import: move it into the layer, or write it on the bring-home list (pbik core verify lists the files)' }
 }
 
 # Desktop Bridge: through pbik (exit 3 = bridge not available)

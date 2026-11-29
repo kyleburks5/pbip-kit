@@ -1,0 +1,16 @@
+{
+  "name": "example",
+  "description": "A made-up company layer (Example Co.) that shows every plug-in point. Nothing here is real; copy its shape with pbik layer new <name>, never its content.",
+  "lessonPrefix": "EX",
+  "projectDefaults": {
+    "honestData": {"minSample": 11, "mode": "suppress"},
+    "routes": {"html": true, "deneb": true, "customVisual": true}
+  },
+  "policy": {
+    "approvalWindow": {"code": "always"},
+    "dataClassification": {"defaultClass": "internal", "screenshotGuard": ["restricted", "internal"]},
+    "restrictedData": ["*SSN*", "*Salary*", "Patient*"],
+    "harnessBrowser": "chromium",
+    "orgChartLayout": "d3tree"
+  }
+}

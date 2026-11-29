@@ -222,6 +222,43 @@ class ExportCheckTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_public_repo_blocks_the_private_udf_library(self):
+        """v1.12.6: the UDF library (used with the author's permission) never goes public: its folder, a copy of one
+        of its files, its function names, and company layers fail the public checks, whatever the allow-list says."""
+        sys.path.insert(0, str(KIT / "tools"))
+        import export_check as EC
+        lib = KIT / "design" / "udf" / "library"
+        self.assertIn("never public", (lib / "PRIVATE.md").read_text(encoding="utf-8"))
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        try:
+            def g(*a):
+                subprocess.run(["git", *a], cwd=tmp, capture_output=True, check=True)
+            g("init", "-q")
+            one = next(lib.glob("*/*.tmdl"))
+            (tmp / "copied.tmdl").write_bytes(one.read_bytes())
+            (tmp / "post.md").write_text("calls Park.SVG." + "Card1 (\n", encoding="utf-8")
+            (tmp / "design" / "udf" / "library").mkdir(parents=True)
+            (tmp / "design" / "udf" / "library" / "x.md").write_text("x\n", encoding="utf-8")
+            (tmp / "layers" / "acme").mkdir(parents=True)
+            (tmp / "layers" / "acme" / "layer.json").write_text("{}\n", encoding="utf-8")
+            (tmp / "layers" / "example").mkdir(parents=True)
+            (tmp / "layers" / "example" / "layer.json").write_text("{}\n", encoding="utf-8")
+            (tmp / "allow.txt").write_text("* | * | everything allowed, to show the public checks ignore it\n",
+                                           encoding="utf-8")
+            g("add", "-A")
+            quiet = lambda *a: None                                                     # noqa: E731
+            with mock.patch.object(EC, "KIT", tmp), mock.patch.object(EC, "name_words", return_value=[]):
+                found = EC.run(allow_path=tmp / "allow.txt", out=quiet, public=True)
+                private = " ".join(found["private library"])
+                self.assertIn("copied.tmdl", private)
+                self.assertIn("post.md", private)
+                self.assertIn("design/udf/library/x.md", private)
+                self.assertEqual(found["company layers"], ["layers/acme/layer.json: a company layer"])
+                self.assertNotIn("private library", EC.run(allow_path=tmp / "allow.txt", out=quiet),
+                                 "the kit's own (private) repository keeps the library")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_documented(self):
         text = (KIT / "README.md").read_text(encoding="utf-8")
         self.assertIn("export_check.py", text)
@@ -312,7 +349,8 @@ class CopilotTests(unittest.TestCase):
 
     def test_a_prompt_per_command(self):
         cmds = sorted(p.stem for p in (KIT / ".claude" / "commands").glob("*.md"))
-        prompts = sorted(p.name[:-len(".prompt.md")] for p in (KIT / ".github" / "prompts").glob("*.prompt.md"))
+        prompts = sorted(p.name[:-len(".prompt.md")] for p in (KIT / ".github" / "prompts").glob("*.prompt.md")
+                         if not p.name.startswith("layer-"))      # an active layer's prompts (pbik layer sync)
         self.assertEqual(["kit-" + c for c in cmds], prompts, "kit- keeps clear of Copilot's /plan, /fix, /review")
         for c in cmds:
             t = (KIT / ".github" / "prompts" / f"kit-{c}.prompt.md").read_text(encoding="utf-8")
@@ -540,7 +578,7 @@ class DoctorTests(unittest.TestCase):
         out = r.stdout
         for item in ("Python", "pip", "jsonschema", "pbik", "Execution policy", "Node.js", "Modeling MCP",
                      "DAX Lib", "Power BI Desktop", "Compatibility level 1702", "Desktop Bridge", "Deneb", "Git",
-                     "Proxy", "Kit folder", "Copilot files"):
+                     "Proxy", "Kit folder", "Copilot files", "Layer", "Core"):
             self.assertRegex(out, rf"(?m)^(PASS|WARN|FAIL)\s+{re.escape(item)}(\s|$)", item)
         self.assertNotIn("index access", out, "-Offline skips the network checks")
         self.assertNotIn("npm registry access", out)

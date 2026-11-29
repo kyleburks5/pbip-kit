@@ -1821,13 +1821,15 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         report_path, _made = NR.ensure(report_path, quiet=quiet, target=target_)
     except BT.BaseThemeError as e:
         raise BuildError(str(e))
-    if not no_custom_visuals and project and pathlib.Path(project).exists()             and load(pathlib.Path(project)).get("customVisuals") is False:
+    from . import layers as LY                  # v1.12.6: the active layer's project defaults (project.json wins)
+    proj_doc = LY.with_defaults(load(pathlib.Path(project)) if project and pathlib.Path(project).exists() else {})
+    if not no_custom_visuals and proj_doc.get("customVisuals") is False:
         no_custom_visuals = True                # custom visuals blocked on this laptop: build every fallback
         if not quiet:
             print("project.json customVisuals false: building each Deneb visual's fallback (as --no-custom-visuals)")
     # v1.11 route switches (docs/design/app-visuals.md section 2): a tenant that blocks a route turns it off and pbik
     # builds each visual's recorded fallback instead; customVisuals false still turns off Deneb and kit visuals both
-    routes = (load(pathlib.Path(project)).get("routes") or {}) if project and pathlib.Path(project).exists() else {}
+    routes = proj_doc.get("routes") or {}
     no_deneb = no_custom_visuals or routes.get("deneb") is False
     no_kit = no_custom_visuals or routes.get("customVisual") is False
     if not quiet and not no_custom_visuals and (no_deneb or no_kit):
@@ -1872,6 +1874,7 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         udf_measures.update(cs_measures)
     tokens_path = pathlib.Path(tokens_path) if tokens_path else design / "tokens.json"
     tokens = load(tokens_path) if tokens_path.exists() else {}
+    layer_templates = not templates             # an explicit --templates folder is used as given
     templates = pathlib.Path(templates) if templates else design / "templates"
     map_path = pathlib.Path(map_path) if map_path else layout_path.parent / "visual-map.json"
     old_map = load(map_path) if map_path.exists() else {}
@@ -2171,6 +2174,8 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         if not src.exists() or reset_v or swap:
             tname = v.get("template") or v["type"]
             tf = templates / f"{tname}.json"
+            if layer_templates:                 # v1.12.6: a template the active layer ships wins by name
+                tf = LY.template_file(tname) or tf
             tpl = load(tf) if tf.exists() else None
             if v.get("template") and tpl is None:
                 errors.append(f"{vid}: template {tf} not found")

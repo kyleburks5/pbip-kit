@@ -99,7 +99,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     want = wanted()
     stale = [p for p, t in want.items() if not p.exists() or p.read_text(encoding="utf-8").replace("\r\n", "\n") != t]
-    extra = [p for p in (ROOT / ".github" / "prompts").glob("*.prompt.md") if p not in want] \
+    extra = [p for p in (ROOT / ".github" / "prompts").glob("*.prompt.md") if p not in want    # layer-*: pbik
+             and not p.name.startswith("layer-")] \
         if (ROOT / ".github" / "prompts").is_dir() else []
     if a.check:
         for p in stale:

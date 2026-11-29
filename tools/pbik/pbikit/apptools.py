@@ -45,6 +45,12 @@ def env():
     e["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers_dir())
     e["NPM_CONFIG_UPDATE_NOTIFIER"] = "false"
     e["NPM_CONFIG_FUND"] = "false"
+    from .layers import harness_browser         # v1.12.6: kit.local.json or the layer; chromium is Playwright's own
+    hb = harness_browser()
+    if hb != "chromium":
+        e["PBIK_HARNESS_CHANNEL"] = hb
+    else:
+        e.pop("PBIK_HARNESS_CHANNEL", None)
     return e
 
 

@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.12.5
+# Merge notes: v1.5 to v1.12.6
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -274,6 +274,74 @@ watch it at /review); VERSIONS.md records /smoke on 2.160.1151.0 and the pin.
 `@microsoft/powerbi-modeling-mcp@<the version /smoke passed on>`); in VS Code, the Microsoft extension carries its own
 version. Doctor shows the pin.
 
+## v1.12.6 (pbik 0.29.0): core and layers (no change in behaviour)
+
+**Added**
+- tools/pbik/pbikit/layers.py: company layers (`pbik layer list / show / use / sync / check / new`), kit.local.json
+  (this machine's choices), every plug-in point (docs/architecture/core-and-layers.md).
+- tools/pbik/pbikit/core.py: `pbik core verify / release / import / source`; core-manifest.json at the kit root.
+- layers/example/: a made-up layer that shows every plug-in point (never active unless chosen).
+- design/udf/library/PRIVATE.md: the UDF library is private (used with the author's permission, never public).
+- docs/architecture/core-and-layers.md; tools/pbik/tests/test_layers.py (suite `layers`).
+
+**Changed** (each hook is off without a layer): machine settings read from kit.local.json first (then
+~/.pbik/settings.json); honest.py, build.py, versions.py, dataclass_.py, gates.py, apptools.py and the harness
+(run.mjs), appvisual.py, packs.py, catalog.py, gen_tokens.py, gen_wireframe_hf.py, pattern_choices.py and
+tools/lessons.py read the active layer; tools/run_tests.py runs the core suites on the core alone and the layer's
+suites with it; tools/copilot/sync.py and the kit test leave `layer-*.prompt.md` alone; tools/export_check.py has a
+public mode (`--public`, and `--root`); doctor shows the layer, the core check and open bring-home items; CLAUDE.md
+has the core-and-layers rule.
+
+**Settings**: kit.local.json (git-ignored): `layer`, `targetDesktop`, `allowPreviewVisuals`, `harnessBrowser`.
+
+**Tests**: every suite and the regression suite, unchanged from v1.12.5 (the new `layers` suite adds 20 tests).
+
+## Step 2 for the work kit: a work layer, then this core
+
+Step 1 (this release) built the core/layer system into the personal kit. Step 2 turns the work kit into **the core
+plus a work layer**, so later updates are: replace the core, keep the layer, run the tests. Do it on a branch of the
+work kit, one part at a time, committing after each. The employer is never named in the core, the bring-home list
+or a commit message that comes back home.
+
+1. **Tag the work kit** (`git tag pre-layer-<date>`) and run its full test suite once, so there is a before.
+2. **Create the work layer.** The work kit's pbik has no `pbik layer` commands until the import, so make
+   `layers/work/` by hand in the shape of `layers/example/` (its folders, a `layer.json` with `"name": "work"`, a
+   `bring-home.md` from the example's header), without any of the example's content.
+3. **Move the work-only parts into the layer.** For each work-only file or setting, put it where its plug-in point
+   is (docs/architecture/core-and-layers.md has the full table):
+   - the "Work defaults" above (routes, privacy mode, catalog) -> `layer.json` `projectDefaults`;
+   - the org-chart layout choice -> `policy.orgChartLayout: "d3tree"`; the approval window, data classification,
+     screenshot policy and the restricted-data list -> the other `policy` keys; the harness browser -> `policy` (or
+     each machine's kit.local.json);
+   - work-only lessons (the work kit's own IDs) -> `layers/work/lessons/`, renumbered with the layer's
+     `lessonPrefix` (for example `W-01`); work rules -> `rules/`; work commands -> `commands/` under work names (a
+     work command with a core command's name becomes `work-<name>`, or its extra steps go in `rules/`);
+   - work model packs and model notes -> `packs/`; the work settings catalog -> `catalogs/work.json`;
+   - work setup guide, IT requests and screenshots -> `docs/`; the work brand preset -> `themes/presets/`; work-only
+     templates (such as the work KPI card) -> `templates/`; wireframe additions -> `wireframe/`;
+   - work-only tests -> `tests/`; anything else work-only that has no plug-in point: note it, keep it out of the core
+     folders, and say so on the bring-home list ("needs a plug-in point for ...").
+   Commit after each part (the layer is checked after the import, step 6).
+4. **Settle the features built two ways.** Where the work kit and the core each have their own version of the same
+   feature (the "Known conflicts" table below lists the known ones: bind maps, model packs, KPI card templates,
+   kpicards.py, lessons, the Desktop pin), decide per feature:
+   - the core's version does the job: use it, and move any work-only setting into the layer;
+   - the work version holds something every company would want: keep the core's version for now, and write the
+     difference on the bring-home list as a description, so the core gains it at the next merge;
+   - the work version is work-only: it moves into the layer under its own name (a module such as
+     `kpicards_work.py` is a layer test or command concern, not a core file).
+   Never keep an edited copy of a core file: the next import would remove it.
+5. **Import this core.** On the work machine: `pbik core import <pbip-kit-core-1.12.6.zip> --first --dry-run`, read
+   the list, then the same without `--dry-run`. `--first` is needed once, because the work kit has no core record
+   yet: every file outside `layers/`, `projects/` and kit.local.json is replaced, which is why step 3 comes first.
+   The old files are kept in a backup zip in `.pbik/core-backups/` (and in git).
+6. **Set this machine**: `pbik layer use work`, `pbik machine set targetDesktop 2.155.756.0` (or the work Desktop of
+   the day), `pbik machine set allowPreviewVisuals off`. Then `pbik layer check work` (fix what it lists),
+   `pbik core verify` (all match), `tools/doctor.ps1`,
+   and `python tools/run_tests.py --regression` (core suites on the core alone, then the work layer's tests).
+7. **Record the work version** in the "Last work kit version" line above and commit. From now on a core update is
+   `pbik core import <zip>` (no `--first`): it refuses while a core file has a local edit and lists it.
+
 ## Known conflicts with a work kit
 
 | Work kit file | Kit file it meets | What to do |
@@ -306,7 +374,7 @@ On a 2.155 machine: set `targetDesktop`, run `/smoke` (one card, one button slic
 1. `python tools/run_tests.py --regression` (all suites and the five regression cases).
 2. `python tools/export_check.py` and `python tools/lessons.py check`.
 3. `python tools/copilot/sync.py`, then confirm the work copy's Copilot additions are still there.
-4. Set the work defaults above, then `/start` on one small work report end to end.
+4. Set the work defaults above (from v1.12.6: in the work layer, step 2), then `/start` on one small work report end to end.
 
 ## Appendix: every file by batch
 

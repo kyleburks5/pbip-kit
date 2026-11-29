@@ -13,6 +13,8 @@ const tools = process.env.PBIK_TOOLS_DIR;
 if (!tools) throw new Error("PBIK_TOOLS_DIR is not set (run through `pbik visual test`)");
 const req = createRequire(path.join(tools, "package.json"));
 const { chromium } = req("playwright");
+// v1.12.6: the harness browser (pbik machine set harnessBrowser, or the layer): Playwright's own Chromium unless set
+const channel = process.env.PBIK_HARNESS_CHANNEL ? { channel: process.env.PBIK_HARNESS_CHANNEL } : {};
 
 const [scenarioPath, outDir] = process.argv.slice(2);
 const sc = JSON.parse(fs.readFileSync(scenarioPath, "utf8"));
@@ -66,7 +68,7 @@ const pad = 16;
 
 async function runOnce(record) {
   // WebGL in headless Chromium: SwiftShader (software). sc.noWebgl turns WebGL off to test a visual's fallback.
-  const browser = await chromium.launch({ args: sc.noWebgl ? ["--disable-webgl", "--disable-3d-apis"]
+  const browser = await chromium.launch({ ...channel, args: sc.noWebgl ? ["--disable-webgl", "--disable-3d-apis"]
     : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const ctxOpts = { viewport: { width: viewport.width + pad * 2, height: viewport.height + pad * 2 }, deviceScaleFactor: sc.scale || 1,
     hasTouch: !!(sc.mobile || sc.touch), isMobile: !!sc.mobile,
@@ -434,7 +436,7 @@ async function runOnce(record) {
   else await ctx.close();
   // frame strips: each frames step as one image, left to right
   if (!record && report.frames.length) {
-    const b2 = await chromium.launch();
+    const b2 = await chromium.launch({ ...channel });
     const p2 = await b2.newPage({ viewport: { width: 400, height: 300 } });
     for (const fr of report.frames) {
       const imgs = fr.files.map(f => `<img src="data:image/png;base64,${fs.readFileSync(path.join(outDir, f)).toString("base64")}" style="width:${Math.round(viewport.width / 2)}px;border:1px solid #ddd;margin:2px">`).join("");

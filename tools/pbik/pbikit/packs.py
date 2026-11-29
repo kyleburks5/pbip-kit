@@ -309,6 +309,10 @@ def pack_folders(root):
         if p and str(pathlib.Path(p).resolve()) not in seen:
             seen.add(str(pathlib.Path(p).resolve()))
             out.append((pathlib.Path(p), team))
+    from .layers import pack_folder              # v1.12.6: the active layer's packs/ is a team folder
+    lp = pack_folder()
+    if lp and str(lp.resolve()) not in seen:
+        out.append((lp, True))
     return sorted(out, key=lambda x: not x[1])
 
 

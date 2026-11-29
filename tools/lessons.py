@@ -46,10 +46,10 @@ def read(f):
     return f.read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
-def parse(f):
+def parse(f, prefix=None):
     """[{id, name, Rule, Why, Enforced by, Source, file, line}] and format problems of one lesson file."""
     lines, out, probs, cur = read(f).split("\n"), [], [], None
-    prefix = PREFIX.get(f.stem)
+    prefix = prefix or PREFIX.get(f.stem)
     for k, ln in enumerate(lines, 1):
         if ln.startswith("## "):
             cur = None
@@ -194,9 +194,40 @@ def project_only(lessons):
             for x in lessons if "PROJECT-ONLY" in " ".join(str(v) for v in x.values())]
 
 
+def layer_lessons():
+    """v1.12.6: every layer's lessons (layers/<name>/lessons/*.md, IDs with the layer's lessonPrefix). They load after
+    the core lessons: the same four fields, and no rule the core already has."""
+    import json
+    les, probs = [], []
+    for lj in sorted((ROOT / "layers").glob("*/layer.json")):
+        try:
+            prefix = json.loads(lj.read_text(encoding="utf-8")).get("lessonPrefix") or ""
+        except ValueError:
+            probs.append(f"{lj.relative_to(ROOT).as_posix()}: not valid JSON")
+            continue
+        for f in sorted((lj.parent / "lessons").glob("*.md")):
+            if f.name.lower() == "readme.md":
+                continue
+            if not re.fullmatch(r"[A-Z]{1,2}", prefix) or prefix in PREFIX.values():
+                probs.append(f"{lj.relative_to(ROOT).as_posix()}: lessonPrefix {prefix!r}: one or two capital letters "
+                             "the core doesn't use")
+                break
+            a, b = parse(f, prefix)
+            rel = f.relative_to(ROOT).as_posix()
+            les += [{**x, "file": rel} for x in a]
+            probs += [f"layers/{lj.parent.name}/lessons/{x}" for x in b]
+            n = len(read(f).split("\n"))
+            if n > BUDGETS["lesson file"] * OVER:
+                probs.append(f"{rel}: {n} lines, more than 25% over the lesson-file budget of {BUDGETS['lesson file']}")
+    return les, probs
+
+
 def check():
     lessons, probs = all_lessons()
     errs = list(probs) + duplicates(lessons) + project_only(lessons)
+    lles, lprobs = layer_lessons()
+    if lles or lprobs:
+        errs += lprobs + [e for e in duplicates(lessons + lles) if e not in duplicates(lessons)]
     stale_idx = write_indexes(dry=True)
     errs += [f"{f.relative_to(ROOT).as_posix()}: index out of date: run python tools/lessons.py index" for f in stale_idx]
     warns, berrs = budget_findings()

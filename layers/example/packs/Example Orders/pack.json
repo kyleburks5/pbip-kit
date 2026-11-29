@@ -1,0 +1,8 @@
+{
+  "name": "Example Orders",
+  "versions": [],
+  "current": 0,
+  "dataClass": "public",
+  "rules": 0,
+  "_note": "Made up: the shape of a pack record for the example layer. A real pack gets its versions from pbik model register."
+}

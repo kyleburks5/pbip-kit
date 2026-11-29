@@ -22,6 +22,7 @@ and JSON path; nothing in the case folders changes unless --update or --capture 
 import argparse, json, pathlib, re, shutil, subprocess, sys, tempfile
 import os
 os.environ.setdefault("PBIK_HOME", tempfile.mkdtemp(prefix="pbik_home_"))   # v1.12.3: golden builds never read this
+os.environ["PBIK_LAYER"] = "none"                    # v1.12.6: golden builds are the core alone, never a layer
                                                                               # machine's target or preview settings
 
 HERE = pathlib.Path(__file__).resolve().parent

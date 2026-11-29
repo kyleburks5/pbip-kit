@@ -264,12 +264,40 @@ def _main(argv=None):
     crd = sub.add_parser("cards", help="the card style library: named card patterns /plan offers").add_subparsers(
         dest="sub", required=True)
     crd.add_parser("list", help="every card style, the method it takes (card method rule) and when to use it")
-    mch = sub.add_parser("machine", help="this machine's settings (~/.pbik/settings.json): target Desktop and preview "
-                                         "visuals, so home and work can differ").add_subparsers(dest="sub", required=True)
+    mch = sub.add_parser("machine", help="this machine's settings (kit.local.json): target Desktop, preview visuals "
+                                         "and the harness browser, so home and work can differ").add_subparsers(
+        dest="sub", required=True)
     mch.add_parser("show", help="the settings and the preview features in use here")
-    mcs = mch.add_parser("set", help="targetDesktop <version|latest> or allowPreviewVisuals <on|off>")
-    mcs.add_argument("key", choices=["targetDesktop", "allowPreviewVisuals"])
+    mcs = mch.add_parser("set", help="targetDesktop <version|latest>, allowPreviewVisuals <on|off> or harnessBrowser "
+                                     "<chromium|msedge|chrome>")
+    mcs.add_argument("key", choices=["targetDesktop", "allowPreviewVisuals", "harnessBrowser"])
     mcs.add_argument("value")
+    mch.add_parser("move", help="copy the machine settings still in ~/.pbik/settings.json into kit.local.json")
+    lyr = sub.add_parser("layer", help="company layers on top of the core (docs/architecture/core-and-layers.md)"
+                         ).add_subparsers(dest="sub", required=True)
+    lyr.add_parser("list", help="the layers in layers/ and which one is active")
+    lyr.add_parser("show", help="the active layer: what it adds, its policies, open bring-home items")
+    lyu = lyr.add_parser("use", help="make a layer active on this machine (or none), then sync it")
+    lyu.add_argument("name")
+    lyr.add_parser("sync", help="write the Claude Code and Copilot files from the active layer")
+    lyc = lyr.add_parser("check", help="check a layer's layer.json, files and command names")
+    lyc.add_argument("name", nargs="?")
+    lyn = lyr.add_parser("new", help="a new, empty layer with every plug-in folder")
+    lyn.add_argument("name")
+    lyn.add_argument("--description", default="")
+    cor = sub.add_parser("core", help="the core: verify, release, import (docs/architecture/core-and-layers.md)"
+                         ).add_subparsers(dest="sub", required=True)
+    cor.add_parser("verify", help="does the working core match its release record (core-manifest.json)?")
+    crl = cor.add_parser("release", help="where the core is made: zip, manifest, version and changelog")
+    crl.add_argument("--out", help="folder for the release files (default: releases/)")
+    cim = cor.add_parser("import", help="replace the core wholesale with a release zip; keep layers, projects, settings")
+    cim.add_argument("release")
+    cim.add_argument("--dry-run", action="store_true", help="say what would change, change nothing")
+    cim.add_argument("--allow-older", action="store_true", help="go back to an older core (a backup) on purpose")
+    cim.add_argument("--first", action="store_true", help="a kit with no core record yet (MERGE-NOTES step 2)")
+    cim.add_argument("--no-tests", action="store_true", help="don't run the test suites afterwards")
+    csr = cor.add_parser("source", help="mark this folder as the place the core is made")
+    csr.add_argument("--here", action="store_true", required=True)
     sy = sub.add_parser("synth", help="synthetic model: contract, approval, slice, generate, verify")
     sys_ = sy.add_subparsers(dest="sub", required=True)
     syc = sys_.add_parser("contract", help="contract.json from a TMDL folder or a createOrReplace script")
@@ -1042,23 +1070,91 @@ def _main(argv=None):
             print(ln)
         return 0
     elif c == "machine":
-        from . import versions as V_, preview as PV
+        from . import versions as V_, preview as PV, layers as LY_
         try:
             if args.sub == "set":
                 v = V_.set_machine(args.key, args.value)
                 print(f"this machine: {args.key} {('on' if v else 'off') if isinstance(v, bool) else v}")
                 return 0
+            if args.sub == "move":
+                moved = LY_.move_person_settings()
+                print(f"moved into {LY_.local_file().name}: {', '.join(moved)}" if moved else
+                      f"nothing to move: {LY_.local_file().name} already holds this machine's settings")
+                return 0
         except ValueError as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
         ms = V_.machine_settings()
+        src = LY_.local_settings(with_source=True)[1]
         t = V_.target_for(".")[0]
         print(f"targetDesktop        {ms['targetDesktop']}  (this project's target: {t.desktop}, set by {t.source})")
         print(f"allowPreviewVisuals  {'on' if ms['allowPreviewVisuals'] else 'off'}")
         for ln in PV.lines(".", t):
             print(ln)
-        print(f"file                 {V_.machine_file()}")
+        print(f"harnessBrowser       {LY_.harness_browser()}")
+        print(f"layer                {LY_.active() or 'none (the core alone)'}")
+        print(f"file                 {V_.machine_file()}"
+              + ("" if all(s != "per-person settings" for s in src.values()) else
+                 f" (some still from {LY_.person_file()}: pbik machine move)"))
         return 0
+    elif c == "layer":
+        from . import layers as LY_
+        try:
+            if args.sub == "list":
+                act = LY_.active()
+                for n in LY_.available():
+                    print(f"{'*' if n == act else ' '} {n}")
+                if not LY_.available():
+                    print("no layers in layers/")
+                if act and act not in LY_.available():
+                    print(f"active layer {act!r} has no folder in layers/")
+                return 0
+            if args.sub == "show":
+                for ln in LY_.describe():
+                    print(ln)
+                return 0
+            if args.sub == "use":
+                LY_.use(args.name)
+                print(f"active layer: {LY_.active() or 'none (the core alone)'}")
+                return 0
+            if args.sub == "sync":
+                LY_.sync()
+                return 0
+            if args.sub == "check":
+                name = args.name or LY_.active()
+                if not name:
+                    print("no active layer to check (pbik layer check <name>)")
+                    return 0
+                probs = LY_.check(name)
+                for p_ in probs:
+                    print(f"problem: {p_}")
+                print(f"layer {name}: " + ("fine" if not probs else f"{len(probs)} problem(s)"))
+                return 1 if probs else 0
+            if args.sub == "new":
+                d = LY_.new(args.name, description=args.description)
+                print(f"made layers/{d.name}/ with every plug-in folder; make it active with pbik layer use {d.name}")
+                return 0
+        except LY_.LayerError as e:
+            print(f"pbik: {e}", file=sys.stderr)
+            return 2
+    elif c == "core":
+        from . import core as CO
+        try:
+            if args.sub == "verify":
+                return CO.verify()
+            if args.sub == "release":
+                CO.release(out_dir=args.out)
+                return 0
+            if args.sub == "import":
+                return CO.import_release(args.release, dry_run=args.dry_run, allow_older=args.allow_older,
+                                         first=args.first, tests=not args.no_tests)
+            if args.sub == "source":
+                CO.mark_source()
+                print("this folder is now where the core is made (pbik core release runs here)")
+                return 0
+        except CO.CoreError as e:
+            print(f"pbik: {e}", file=sys.stderr)
+            return 2
     elif c == "desktop" and args.sub in ("observe", "basetheme"):
         from . import basetheme as BT, versions
         try:
