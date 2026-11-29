@@ -27,6 +27,10 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
   adds to it and never edits a core file. If `pbik layer show` names an active layer, follow its rules
   (.claude/rules/layer/) after the core's and read its lessons after the core lessons. Would a change help at any
   company? Core (in a company kit: the layer's bring-home list); otherwise the layer. Machine choices: kit.local.json.
+- The export gate (tools/export_check.py, run by the git hooks and `pbik core release`) is never skipped: no
+  `--no-verify`, no `core.hooksPath` override, no other way round it. If it blocks a commit, tag, release or push,
+  fix the finding, or stop and tell me. Never add or change a line in tools/export_allow.txt without asking me
+  first: show me the finding and the reason you'd write, and wait for a yes. The gate lists every allow-list change.
 - GitHub Copilot mirrors these files (.github/copilot-instructions.md, .github/prompts/): after editing CLAUDE.md,
   .claude/rules or .claude/commands, run `python tools/copilot/sync.py` (tests and doctor.ps1 check it).
 - Plugin versions are pinned (auto-update off). At the start of each session, compare the installed plugin versions (~/.claude/plugins/installed_plugins.json) with VERSIONS.md. If they differ, add a row to the changelog in VERSIONS.md with the date, the plugin, the old and new version, and a note to run /smoke (one card, one button slicer, one table) before building anything large.

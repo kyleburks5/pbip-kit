@@ -259,14 +259,53 @@ def extra_findings(hook, message_file=None, tag_objects=(), extra_names=(), allo
     return found
 
 
+ALLOW_REL = "tools/export_allow.txt"
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"       # git's empty tree: "nothing pushed yet"
+
+
+def allow_changes(hook):
+    """v1.13.1: the allow-list lines this commit, push, tag or release adds or removes: [("added"|"removed", line)].
+    A commit: the staged file against the last commit. A push: the commits not yet pushed. A tag or a release: the
+    file as it is now against what was last pushed (all of it when nothing was pushed yet)."""
+    if hook in ("pre-commit", "commit-msg"):
+        diff = git("diff", "--cached", "-U0", "--", ALLOW_REL)
+    else:
+        base = upstream()
+        if hook == "pre-push":
+            diff = git("diff", "-U0", f"{base}..HEAD", "--", ALLOW_REL) if base else \
+                git("diff", "-U0", EMPTY_TREE, "HEAD", "--", ALLOW_REL)
+        else:
+            diff = git("diff", "-U0", base, "--", ALLOW_REL) if base else \
+                git("diff", "-U0", EMPTY_TREE, "--", ALLOW_REL)
+    out = []
+    for ln in diff.splitlines():
+        if ln.startswith(("+++", "---")) or not ln[:1] in ("+", "-"):
+            continue
+        body = ln[1:].strip()
+        if body and not body.startswith("#"):
+            out.append(("added" if ln[0] == "+" else "removed", body))
+    return out
+
+
+def allow_lines(hook):
+    what = ACTIONS.get(hook, ("step", ""))[0]
+    ch = allow_changes(hook)
+    if not ch:
+        return [f"Export check: the allow-list is unchanged in this {what}."]
+    return ([f"Export check: this {what} changes the allow-list ({ALLOW_REL}), {len(ch)} line(s):"] +
+            [f"  {kind}: {line}" for kind, line in ch])
+
+
 def gate(hook, message_file=None, tag_objects=(), extra_names=(), allow_path=ALLOW):
-    """Run the whole check for a hook; returns (exit code, plain message or None)."""
+    """Run the whole check for a hook; returns (exit code, plain message). The message always lists the allow-list
+    changes, so they are visible in every commit, push, tag and release; on a finding it also says what stopped."""
     found = run(extra_names, allow_path=allow_path, out=lambda *a: None)
     more = extra_findings(hook, message_file, tag_objects, extra_names, allow_path)
     for c, v in more.items():
         found.setdefault(c, []).extend(v)
     msg = stop_message(found, hook)
-    return (1, msg) if msg else (0, None)
+    info = "\n".join(allow_lines(hook))
+    return (1, msg + "\n" + info) if msg else (0, info)
 
 
 def main(argv=None):

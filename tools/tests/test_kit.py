@@ -316,6 +316,44 @@ class ExportCheckTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_the_gate_lists_allow_list_changes(self):
+        """v1.13.1: every commit, push, tag and release says what it changes in tools/export_allow.txt, whether the
+        check passes or stops."""
+        sys.path.insert(0, str(KIT / "tools"))
+        import export_check as EC
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        try:
+            def g(*a):
+                subprocess.run(["git", *a], cwd=tmp, capture_output=True, check=True)
+            g("init", "-q")
+            g("config", "user.name", "Quinn Zebulon")
+            g("config", "user.email", "quinn@example.com")
+            (tmp / "tools").mkdir()
+            allow = tmp / "tools" / "export_allow.txt"
+            allow.write_text("# allow-list\ndata files | old/*.csv | made up\n", encoding="utf-8")
+            g("add", "-A")
+            g("-c", "core.hooksPath=" + str(tmp / "none"), "commit", "-qm", "start")
+            with mock.patch.object(EC, "KIT", tmp), mock.patch.object(EC, "name_words", return_value=[]):
+                code, msg = EC.gate("pre-commit", allow_path=allow)
+                self.assertEqual(code, 0)
+                self.assertIn("allow-list is unchanged in this commit", msg)
+                allow.write_text("# allow-list\ndata files | new/*.csv | made up for a test\n", encoding="utf-8")
+                g("add", "-A")
+                code, msg = EC.gate("pre-commit", allow_path=allow)
+                self.assertEqual(code, 0)
+                self.assertIn("this commit changes the allow-list (tools/export_allow.txt), 2 line(s)", msg)
+                self.assertIn("added: data files | new/*.csv | made up for a test", msg)
+                self.assertIn("removed: data files | old/*.csv | made up", msg)
+                bs = "\\"
+                (tmp / "leak.md").write_text(f"C:{bs}Users{bs}someone{bs}x\n", encoding="utf-8")
+                g("add", "-A")
+                code, msg = EC.gate("pre-commit", allow_path=allow)
+                self.assertEqual(code, 1)
+                self.assertIn("nothing was committed", msg)
+                self.assertIn("added: data files | new/*.csv", msg, "listed when it stops, too")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_the_gate_is_on_here(self):
         """The kit's hooks are switched on in the kit where the core is made (doctor warns elsewhere)."""
         sys.path.insert(0, str(KIT / "tools" / "pbik"))

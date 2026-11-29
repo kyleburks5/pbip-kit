@@ -261,6 +261,8 @@ def release(root=None, out_dir=None, today=None, out=print, force_not_source=Fal
     code, msg = export_gate(root, "release")        # v1.13.1: any finding stops the release
     if code:
         raise CoreError(msg)
+    if msg:
+        out(msg)                                     # the allow-list changes, said every time
     hooks_on(root)                                   # and the commit, tag and push that follow are gated too
     man = build_manifest(root, today=today)
     (root / MANIFEST).write_text(json.dumps(man, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
