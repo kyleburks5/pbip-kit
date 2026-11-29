@@ -251,9 +251,15 @@ def short_list(root, layout, plan, mode=None, data_class=None, model=None):
         lines += [f"- {vid}: {reason} (native option tried: {tried})" for vid, _, _, tried, reason in fb]
     st = ST.read(root)
     mode = mode or st.get("mode")
+    route = st.get("route")
+    data = data_class or st.get("dataClass", "restricted")
+    if route in ("B", "C", "D") or data == "not known yet":     # v1.13.1: say what the person sees
+        data = "made-up" + ("" if data in ("not known yet", "restricted") else f" (your data is {data})")
+    where = {"A": "your own project", "B": "a made-up copy of your model", "C": "made up from your requirements",
+             "D": "your report's model"}.get(route, "the model you dropped")
     lines += ["", f"Build: {ST.MODE_WORDS.get(mode, 'guided build (the default)')}   "
-                  f"Data: {data_class or st.get('dataClass', 'restricted')}   "
-                  f"Model: {model or st.get('pack') or 'the model you dropped'}"]
+                  f"Data: {data}   "
+                  f"Model: {model or st.get('pack') or where}"]
     return "\n".join(lines) + "\n"
 
 

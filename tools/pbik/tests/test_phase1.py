@@ -278,7 +278,7 @@ class RuleLibraryTests(Tmp):
         doc = GT.prepare("synth-approve", self.tmp)
         self.assertIn("92 handled automatically: 39 tables loaded by a query get made-up rows", doc["summary"])
         self.assertIn("20 option table(s) keep their labels, e.g. Option 01; Option 02.", doc["summary"])
-        self.assertIn("0 need you.", doc["summary"])
+        self.assertIn("Nothing needs you.", doc["summary"])
         self.assertIn("No real data is copied", doc["summary"])
         self.assertLessEqual(len(doc["summary"].splitlines()), 10, "one screen")
         shown = []

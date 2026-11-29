@@ -39,6 +39,7 @@ SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests
           ("patterns", "tools/patterns/test_patterns.py"),
           ("wireframe", "design/scripts/test_wireframe.py"), ("design", "design/scripts/test_design.py"),
           ("layers", "tools/pbik/tests/test_layers.py"), ("v113", "tools/pbik/tests/test_v113.py"),
+          ("v1131", "tools/pbik/tests/test_v1131.py"),
           ("kit", "tools/tests/test_kit.py")]
 
 

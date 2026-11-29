@@ -87,9 +87,12 @@ def say(d):
                    + (" and save the report as a Power BI project instead." if n.lower().endswith((".pbix", ".pbit"))
                       else "."))
     out.append(f"Path: {PLAIN[d['path']]}.")
-    if d["path"] == "starter layouts":
-        out.append("next: tell me what this report should help people decide; then I'll show 2-3 starter layouts as "
-                   "pictures")
+    if d["path"] == "starter layouts" and d["requirements"]:     # v1.13.1: show, don't ask
+        out.append("next: I'll take what the report is for from your requirements, pick the starter layout that "
+                   "fits, and show it as a plan picture (the other layouts are in its Key choices)")
+    elif d["path"] == "starter layouts":
+        out.append("next: I'll pick the starter layout that fits your model and show it as a plan picture (the other "
+                   "layouts are in its Key choices)")
     else:
         out.append("next: I'll turn it into a plan and show it to you as a picture")
     return out
@@ -113,12 +116,23 @@ def check(root):
     model = drops.entries(drops.model_dir(root))
     contract = S.read_json(S.specs(root) / "contract.json") or {}
     approved = bool((contract.get("approval") or {}).get("by"))
+    from . import projects as PJ
+    route = PJ.detect_route(root)["route"] if (root / "Reference").is_dir() or (root / "Model").is_dir() else None
+    own = PJ.own_pbip(root)
     if model:
         names = ", ".join(p.name for p in model)
         lines.append(f"Model: {names}" + (" (read and approved)." if approved else
                                           " (I'll read it now; any data files in it are deleted first)."))
+    elif contract and str((contract.get("approval") or {}).get("by", "")).startswith("the kit (route C"):
+        lines.append("Model: the made-up model I made from your requirements.")
     elif contract:
         lines.append("Model: the model you gave me before" + (" (approved)." if approved else "."))
+    elif own:                                      # v1.13.1: route A (or its made-up copy): nothing to put anywhere
+        lines.append(f"Model: your own project ({own.name}) in the project folder; nothing else needed.")
+    elif route == "C":
+        lines.append("Model: not needed: I'll make a made-up model from your requirements.")
+    elif route == "D":
+        lines.append("Model: not needed yet: I start from your report's layout.")
     else:
         lines.append("Model: empty. Put a copy of your semantic model export in the Model folder (a .SemanticModel "
                      "folder, a TMDL folder or a TMSL export).")
@@ -127,17 +141,19 @@ def check(root):
                                                                          for n in d["requirements"]]
     if got:
         lines.append("Reference: " + "; ".join(got) + ", kept in the Reference folder.")
+    elif model or contract or own:
+        lines.append("Reference: empty, so I'll start from the starter layout that fits your model best. (A "
+                     "wireframe, screenshot, requirements or an existing report goes in the Reference folder.)")
     else:
-        lines.append("Reference: empty, so I'll ask what the report should help people decide and show starter "
-                     "layouts. (A wireframe, screenshot, requirements or an existing report goes in the Reference "
-                     "folder.)")
+        lines.append("Reference: empty. (A wireframe, screenshot, requirements or an existing report goes in the "
+                     "Reference folder.)")
     for n in d["refused"]:
         lines.append(f"warning: I won't read {n} in the Reference folder: it can hold data.")
     lines += drops.old_lines(root)
-    if not model and not contract:
+    if not model and not contract and not own and route not in ("C", "D"):
         lines.append("next: put the model in the Model folder and say done")
-    elif not got:
-        lines.append("next: tell me what this report should help people decide")
+    elif not got and not (model or contract or own):
+        lines.append("next: tell me what this report is for (one sentence is plenty)")
     else:
         lines.append("next: I'll turn it into a plan and show it to you as a picture")
     return lines
@@ -204,16 +220,102 @@ def fill(name, kpis=(), date=None, category=None, title=None, detail=None):
     return out
 
 
+def _split(field):
+    s = str(field or "")
+    return (s[:s.index("[")].strip().strip("'"), s[s.index("[") + 1:-1]) if "[" in s and s.endswith("]") else (None, s)
+
+
+def _contract(root):
+    from . import synth as S
+    return S.read_json(S.specs(root) / "contract.json") or {}
+
+
+def _date_fields(c, date):
+    """(axis, key) for the date given: the axis is the table's month-start column when it has one (a trend by month,
+    not by day: v1.13.1), the key its first date column (what last year is counted from). None when not known."""
+    t, col = _split(date)
+    cols = ((c.get("tables") or {}).get(t) or {}).get("columns") or {}
+    if not cols:
+        return date, None
+    month = next((x for x in cols if x.lower().replace(" ", "") in ("monthstart", "monthbegin", "startofmonth")), None)
+    key = next((x for x in cols if x.lower() == "date" and cols[x].get("type") == "dateTime"),
+               next((x for x, v in cols.items() if v.get("type") == "dateTime"), None))
+    q = f"'{t}'"
+    return (f"{t}[{month}]" if month else date), (f"{q}[{key}]" if key else None)
+
+
+def fit_kpis(layout, n):
+    """v1.13.1: with n KPIs given, the cards left on their "[KPI k]" placeholders go (their IDs retired) and the n
+    cards share the row on the grid."""
+    if not n:
+        return layout
+    gone = [v for v in layout["visuals"] if v.get("type") == "cardVisual" and
+            any(str(b).startswith("[KPI ") for b in (v.get("bindings") or {}).get("Data", []))]
+    if not gone:
+        return layout
+    layout["visuals"] = [v for v in layout["visuals"] if v not in gone]
+    layout["retired"] = sorted(set(layout.get("retired", [])) | {v["id"] for v in gone})
+    row = gone[0].get("y")
+    cards = sorted([v for v in layout["visuals"] if v.get("type") == "cardVisual" and v.get("y") == row],
+                   key=lambda v: v.get("x", 0))
+    if cards and 12 % len(cards) == 0:
+        span = 12 // len(cards)
+        for i, v in enumerate(cards):
+            v["x"], v["w"] = col_x(i * span), span_w(span)
+    return layout
+
+
+def add_comparisons(layout, c, key):
+    """v1.13.1: every KPI card is compared with last year (a headline number needs a comparison): a "vs last year"
+    line on the card and its planned measure. Returns {measure: planned} to add; nothing without a date column."""
+    if not key:
+        return {}
+    homes = {m: t for t, tb in (c.get("tables") or {}).items() for m in (tb.get("measures") or {})}
+    planned = {}
+    for v in layout["visuals"]:
+        if v.get("type") != "cardVisual" or v.get("referenceLabels"):
+            continue
+        data = (v.get("bindings") or {}).get("Data", [])
+        if len(data) != 1 or not str(data[0]).startswith("["):
+            continue
+        base = str(data[0])[1:-1]
+        cmp_name = f"{base} vs LY"
+        v["referenceLabels"] = {"labels": [{"title": "vs last year", "value": f"[{cmp_name}]"}]}
+        planned[cmp_name] = {"table": homes.get(base) or layout.get("measureTable") or "_Measures",
+                             "expression": f"VAR cur = [{base}] VAR ly = CALCULATE ( [{base}], SAMEPERIODLASTYEAR ( "
+                                           f"{key} ) ) RETURN DIVIDE ( cur - ly, ly )", "formatString": "0.0%"}
+    return planned
+
+
 def write_starters(root, kpis=(), date=None, category=None, title=None, detail=None):
-    """design/specs/starters/<name>.layout.json for each starter; returns the paths."""
-    folder = pathlib.Path(root) / "design" / "specs" / "starters"
+    """design/specs/starters/<name>.layout.json for each starter; returns the paths. v1.13.1: only the KPIs given get
+    a card, each compared with last year, and a trend runs by month when the date table has a month-start column."""
+    from . import synth as S
+    root = pathlib.Path(root)
+    folder = root / "design" / "specs" / "starters"
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
-    out = []
+    c = _contract(root)
+    axis, key = _date_fields(c, date) if date else (date, None)
+    if not title:                                  # v1.13.1: the page says what the report is, not the layout's name
+        try:
+            from . import projectsetup as PS
+            title = PS.report_name(root)[0]
+        except Exception:                          # noqa: BLE001  a name is a nicety
+            title = None
+    out, planned = [], {}
     for name in starter_names():
+        lay = fit_kpis(fill(name, kpis, axis, category, title, detail), len(kpis))
+        planned.update(add_comparisons(lay, c, key))
         f = folder / f"{name}.layout.json"
-        f.write_text(json.dumps(fill(name, kpis, date, category, title, detail), indent=1, ensure_ascii=False) + "\n",
-                     encoding="utf-8")
+        f.write_text(json.dumps(lay, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         out.append(f)
+    if planned:
+        gf = S.specs(root) / "generate.json"
+        g = S.read_json(gf) or {}
+        pm = g.setdefault("plannedMeasures", {})
+        for k, v in planned.items():
+            pm.setdefault(k, v)
+        S.write_json(gf, g)
     return out

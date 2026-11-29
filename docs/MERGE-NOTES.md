@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.0
+# Merge notes: v1.5 to v1.13.1
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,42 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.1 (pbik 0.32.0): fixes from the Desktop checklist
+
+The v1.13.0 Desktop checklist, walked as a brand-new user on made-up data (setup, routes A to D, unclassified data,
+history, self-help, the example layer), found 63 things that failed, confused, were wordy or slow. This release fixes
+them; going live and the known-number check weren't tried (no published test model).
+
+**Added**: `pbik start brief "<text>"` (a brief typed in the chat is saved in the Reference folder) and `pbik start
+model --table ... --measure ...` (route C: the made-up model from the requirements in one step, with a Date table and
+a month-start column; no model window, the plan OK is the approval); .claude/scripts/calc-model.ps1 (a Calculate-only
+recalculation of the kit's own made-up model right after Desktop opens it, so no "needs refresh" bar);
+tools/pbik/pbikit/briefmodel.py; tools/pbik/tests/test_v1131.py (suite `v1131`).
+
+**Changed**:
+- Setup: the build test waits until Desktop answers through the Bridge and always closes the window it opened; the
+  Bridge is green when Desktop answered; "check my setup" doesn't open Desktop (it reuses the last full check); VS
+  Code's built-in Copilot counts; "fix my setup" installs Copilot Chat without admin rights and says when there was
+  nothing it could fix; plain wording; in the kit's own source, changed core files are expected (green); the
+  reports folder and the last setup report are per person, so every project sees them.
+- Projects: a new project takes the data class it was asked for; the kit's own Desktop sample, the merge notes and
+  the kit's development notes stay in the kit (tools/master-only.txt); the route lines name the found project and
+  say how to set an unknown data class; the "Loosen the data class" window says what really changes.
+- Show, don't ask: no build-option or layout question before the plan picture; the starters fill only the KPIs given
+  (each compared with last year), title the page with the report's name and run trends by month.
+- Build output: the bar and column templates no longer carry a typed red or forced decimals (the theme's colours and
+  the measure's format); small charts sit side by side with their names; line-end labels are drawn in the text
+  colour; example sums in the plan picture look like totals; housekeeping lines are no longer shown.
+- Route D: an existing report keeps its visual IDs, titles, text, card comparisons and small multiples when read,
+  so a polish no longer loses them; no second header band; the score says how unchecked items count.
+- History and self-help: a version at the plan OK; undoing the first build removes its .pbip too and says so;
+  "continue my report" in the kit carries on the last project (and writes nothing in the kit); a failure that worked
+  on a later try isn't reported as the problem; "something's wrong" reads the kit's setup; the problem report says
+  where it is, keeps dates and times, and always has its last failure.
+- Layers: turning a layer on or off says in plain words what changes and rewrites the guides at once.
+
+**Tests**: every suite and the regression suite; the new `v1131` suite.
 
 ## v1.13.0 (pbik 0.31.0): the pilot flow
 

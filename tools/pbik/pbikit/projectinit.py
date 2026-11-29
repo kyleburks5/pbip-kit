@@ -8,7 +8,7 @@ the data class, writes design/status.json, makes a first commit, and, with --fro
 the plan step. Raising the data class is an agent step; lowering it later is the "Loosen the data class" task (a
 person).
 """
-import pathlib, re, shutil, subprocess
+import fnmatch, pathlib, re, shutil, subprocess
 
 from . import dataclass_ as DC
 
@@ -24,6 +24,13 @@ def slug(name):
     if not s:
         raise InitError("give the project a name (letters, digits, spaces, '-' or '_')")
     return s
+
+
+def _master_only_globs(kit=KIT):
+    f = pathlib.Path(kit) / "tools" / "master-only.txt"
+    if not f.exists():
+        return []
+    return [g for g in (ln.split("#", 1)[0].strip() for ln in f.read_text(encoding="utf-8").splitlines()) if g]
 
 
 def kit_files(kit=KIT):
@@ -47,6 +54,9 @@ def init(name, parent=None, cls="internal", from_pack=None, kit=KIT, out=print):
     if target.exists() and any(target.iterdir()):
         raise InitError(f"a folder named {target.name!r} already exists and isn't empty: pick another name")
     files = kit_files(kit)
+    skip = _master_only_globs(kit)                    # v1.13.1: never copied (a deep sample path broke long folders)
+    files = [f for f in files if not any(f == g or f.startswith(g.rstrip("/") + "/") or fnmatch.fnmatch(f, g)
+                                         for g in skip)]
     for f in files:
         src, dst = kit / f, target / f
         if src.is_file():
@@ -62,7 +72,7 @@ def init(name, parent=None, cls="internal", from_pack=None, kit=KIT, out=print):
     gi = target / ".gitignore"
     lines = gi.read_text(encoding="utf-8").splitlines() if gi.exists() else []
     gi.write_text("\n".join(lines + [x for x in ("Model/", "Reference/") if x not in lines]) + "\n", encoding="utf-8")
-    DC.set_class(target, cls)
+    DC.set_class(target, cls, initial=True)
     if from_pack:
         from . import packs
         pack = pathlib.Path(from_pack)

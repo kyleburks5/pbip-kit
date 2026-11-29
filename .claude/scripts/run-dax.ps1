@@ -13,7 +13,7 @@ if ((Test-Path $proj) -and ((Get-Content $proj -Raw) -match '"dataClass"\s*:\s*"
 }
 $sep = ' ' + [char]0xA6 + ' '  # the file is read as ANSI by PowerShell 5.1, so no literal non-ASCII here
 $exe = (Get-Process PBIDesktop | Select-Object -First 1).Path
-Add-Type -Path (Join-Path (Split-Path $exe) 'Microsoft.PowerBI.AdomdClient.dll')
+try { Add-Type -Path (Join-Path (Split-Path $exe) 'Microsoft.PowerBI.AdomdClient.dll') } catch [System.Reflection.ReflectionTypeLoadException] { }  # v1.13.1: Desktop 2.160 loads only the client types
 $conn = New-Object Microsoft.AnalysisServices.AdomdClient.AdomdConnection "Data Source=localhost:$Port"
 $conn.Open()
 try {

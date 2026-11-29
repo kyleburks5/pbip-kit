@@ -2,3 +2,9 @@
 # and `pbik project init` leaves them out; the master kit keeps them. One glob per line, relative to the kit folder.
 tools/export_check.py
 tools/export_allow.txt
+reference/desktop-nov-2026   # the kit's own Desktop sample (with its CSVs): on Windows it would land in a project's Reference folder
+MERGE-NOTES.md               # v1.13.1: maintainer notes (merging kits), never part of a report project
+docs/MERGE-NOTES.md
+design/reviews/pbik-roadmap*.md   # the kit's own development notes: a project's reviews folder holds its own reviews
+design/reviews/batch-studies-*.md
+design/reviews/harvest-udf-kpi.md

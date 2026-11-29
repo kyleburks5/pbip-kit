@@ -99,6 +99,17 @@ def local_settings(root=None, with_source=False):
     return (out, src) if with_source else out
 
 
+def set_person(key, value):
+    """v1.13.1: a per-person setting (the fallback every project and kit copy on this laptop reads)."""
+    if os.environ.get("PBIK_LOCAL") and not os.environ.get("PBIK_HOME"):
+        return value                              # tests with only a local file: never the real per-person file
+    f = person_file()
+    d = _read(f) or {}
+    d[key] = value
+    _write(f, d)
+    return value
+
+
 def set_local(key, value, root=None):
     if key not in LOCAL_KEYS:
         raise ValueError(f"{key}: use one of {', '.join(LOCAL_KEYS)}")
@@ -496,6 +507,27 @@ def layer_warnings(root=None):
     if not act and len(comp) == 1:
         return [f"warning: no layer is on, but this kit has the {comp[0]} layer: pbik layer use {comp[0]}"]
     return []
+
+
+def plain_summary(name, root=None):
+    """v1.13.1: what a layer changes, in plain words (for the person; `layer show` keeps the details)."""
+    root = pathlib.Path(root or KIT)
+    j = _read(layers_dir(root) / name / "layer.json") or {}
+    pol = j.get("policy") or {}
+    out = []
+    aw = pol.get("approvalWindow")
+    if (aw.get("code") if isinstance(aw, dict) else aw) == "always":
+        out.append("approval windows also ask for a short code")
+    dc = pol.get("dataClassification") or {}
+    if dc.get("defaultClass"):
+        out.append(f"new projects start as {dc['defaultClass']} data")
+    if dc.get("screenshotGuard"):
+        out.append(" and ".join(dc["screenshotGuard"]) + " data stays on the made-up model for screenshots and checks")
+    if pol.get("restrictedData"):
+        out.append("columns named like " + ", ".join(pol["restrictedData"][:3]) + " are treated as restricted")
+    if (layers_dir(root) / name / "docs" / "slots").is_dir():
+        out.append("the guides show the company's own steps")
+    return out
 
 
 def use(name, root=None, out=print, example_on_purpose=False):

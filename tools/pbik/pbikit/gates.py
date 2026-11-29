@@ -127,9 +127,10 @@ def model_summary(c, root, examples=False):
     labels are read at run time, inside the window's own process only (the agent's prepared file never holds them)."""
     from . import rules as R, synth as S
     g = R.groups(c)
-    lines = [f"Model {c['model']}: {len(c['tables'])} tables, "
-             f"{sum(len(t['measures']) for t in c['tables'].values())} measures, "
-             f"{len(c['relationships'])} relationships.", ""]
+    pl = lambda n, w: f"{n} {w}" + ("" if n == 1 else "s")         # v1.13.1: "1 relationship", not "1 relationships"
+    lines = [f"Model {c['model']}: {pl(len(c['tables']), 'table')}, "
+             f"{pl(sum(len(t['measures']) for t in c['tables'].values()), 'measure')}, "
+             f"{pl(len(c['relationships']), 'relationship')}.", ""]
     why = {}
     for f in g["rules"]:
         k = REASONS.get((f["kind"], f.get("resolution")), f"{R.PLAIN.get(f['kind'], f['kind'])}: {f.get('resolution')}")
@@ -146,9 +147,7 @@ def model_summary(c, root, examples=False):
             except (S.ContractError, OSError, KeyError):
                 ex.append(f["table"])
         lines.append(f"{len(g['keep'])} option table(s) keep their labels, e.g. " + "; ".join(ex) + ".")
-    else:
-        lines.append("0 option tables keep their labels.")
-    lines.append(f"{len(g['you'])} need you.")
+    lines.append(f"{len(g['you'])} need you." if g["you"] else "Nothing needs you.")   # v1.13.1: no "0 ..." lines
     lines += ["", "No real data is copied: the made-up model has the same tables, columns and measures"
               + (", and the option tables' labels." if g["keep"] else ".")]
     return lines
@@ -258,8 +257,18 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
         old = DC.data_class(root)
         if not to_class or DC.CLASSES.index(to_class) >= DC.CLASSES.index(old):
             raise GateError(f"the data class is {old}; give a lower one to loosen it to")
-        text = (f"Loosen this project's data class from {old} to {to_class}: "
-                + ("live queries and screenshots are allowed again." if old == "restricted" else "fewer limits apply."))
+        from . import projects as PJ
+        unknown = DC.read_project(root).get("classSource") == "unknown"
+        head = (f"Set this project's data class to {to_class}. It wasn't known, so the kit has kept it on made-up "
+                "data until now." if unknown else f"Loosen this project's data class from {old} to {to_class}.")
+        if PJ.own_pbip(root):                         # v1.13.1: route A after this: privacy mode, said plainly
+            then = (" Then I work on your own project as it is, in privacy mode: still no screenshots, no data values "
+                    "and no queries.")
+        elif old == "restricted":
+            then = " Then live queries and screenshots are allowed again."
+        else:
+            then = " Then fewer limits apply."
+        text = head + then
         h = _h(old, to_class)
     else:                                                   # pack-register
         from . import packs as PK
@@ -680,6 +689,8 @@ def apply(gate, root, a, by):
         BD.local(a["report"], root, out=quiet)
     elif gate == "class-lower":
         DC.set_class(root, a["to_class"], ask=confirm_from_dialog)
+        from . import status as ST
+        ST.update(root, dataClass=a["to_class"])      # v1.13.1: the status line says it too
     elif gate == "model-notes":
         from . import asks as AS
         AS.add_note(root, a["model"], a["note"], by)

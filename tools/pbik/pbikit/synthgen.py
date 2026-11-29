@@ -146,6 +146,8 @@ def fact_dates(r, g, hint, n, col=None):
 def date_part(col, d):
     k = N.key(col)
     words = set(re.split(r"\W+", k))
+    if "month" in k and words & {"start", "begin"} or k.replace(" ", "") in ("startofmonth", "monthstart"):
+        return dt.date(d.year, d.month, 1)             # v1.13.1: a month-start column: a trend by month across years
     if "year" in k:
         return d.year
     if "quarter" in k:

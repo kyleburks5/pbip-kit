@@ -29,12 +29,13 @@ def data_class(root):
     return read_project(root).get("dataClass") or default_class() or DEFAULT
 
 
-def set_class(root, cls, ask=None):
-    """Set dataClass. Lowering it (restricted -> internal, ...) is person-only."""
+def set_class(root, cls, ask=None, initial=False):
+    """Set dataClass. Lowering it (restricted -> internal, ...) is person-only; a brand-new project's first class
+    (initial, the person's own words when they asked for the project) lowers nothing (v1.13.1)."""
     if cls not in CLASSES:
         raise ValueError(f"data class must be one of {', '.join(CLASSES)}")
     old = data_class(root)
-    if CLASSES.index(cls) < CLASSES.index(old):
+    if not initial and CLASSES.index(cls) < CLASSES.index(old):
         confirm(f"Lower the data class from {old} to {cls}?", cls.upper(), ask)
     f = project_file(root)
     d = read_project(root)

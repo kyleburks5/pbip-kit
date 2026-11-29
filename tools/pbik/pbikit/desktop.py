@@ -38,9 +38,14 @@ def opening_file(root="."):
     return pathlib.Path(root) / ".pbik" / "desktop-opening.txt"
 
 
+_OPENED_AT = [0.0]                               # this process opened Desktop (setup's test report: another folder)
+
+
 def just_opened(root=".", within=None):
     """True when `pbik desktop open` started Desktop in the last few minutes (its bridge pipe may not exist yet)."""
     import time
+    if time.time() - _OPENED_AT[0] < (within or READY_WAIT):
+        return True
     f = opening_file(root)
     try:
         return time.time() - float(f.read_text(encoding="utf-8").strip()) < (within or READY_WAIT)
@@ -58,6 +63,8 @@ def _not_ready(low, opening):
     """Desktop is up but still opening: the bridge says HostNotReady, or (right after `desktop open`) no pipe yet."""
     if "hostnotready" in low or "not ready to accept" in low:
         return True
+    if ("task was cancelled" in low or "-32800" in low) and desktop_open():
+        return True                              # v1.13.1: Desktop is up but still loading the report
     no_pipe = "no desktop bridge pipe" in low or "pipe" in low and ("timeout" in low or "not found" in low)
     return bool(opening and no_pipe and desktop_open())
 
@@ -316,6 +323,7 @@ def open_report(root, pbip, bridge=None, wait=True, start=None, pids=None, ready
         os.startfile(str(pathlib.Path(pbip).resolve()))          # noqa: S606
     opening_file(root).parent.mkdir(parents=True, exist_ok=True)
     opening_file(root).write_text(str(time.time()), encoding="utf-8")
+    _OPENED_AT[0] = time.time()
     new = []
     for _ in range(60):                                          # the new process appears within a few seconds
         new = (pids or desktop_pids)()
@@ -334,6 +342,43 @@ def open_report(root, pbip, bridge=None, wait=True, start=None, pids=None, ready
         return NOT_READY, lines + ["Power BI Desktop is still opening the report. I'll check again in a moment."]
     remember_open(root, folder, read_state, bridge)
     return 0, lines + ["Power BI Desktop has the report open."]
+
+
+def calculate(root, pbip, runner=None, port=None):
+    """v1.13.1: a Calculate-only recalculation of the kit's own made-up model right after Desktop opens it (it reads
+    no data source), so Desktop doesn't show "calculated objects need to be manually refreshed". Never on the
+    person's own model (route A: no queries). Returns a plain line, or None when not done."""
+    from . import dataclass_ as DC
+    sm = pathlib.Path(pbip).with_suffix(".SemanticModel")
+    if not DC.is_synthetic(sm):
+        return None
+    script = (find_bridge(root) or pathlib.Path()).parent / "calc-model.ps1"
+    if not script.exists():
+        return None
+    if port is None:
+        from . import slicerfit as SF
+        port = SF.discover_port()
+    if not port:
+        return None
+    ps = shutil.which("powershell") or shutil.which("powershell.exe") or shutil.which("pwsh")
+    run_ = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                                                 errors="replace", timeout=600))
+    r = run_([ps, "-NoProfile", "-NonInteractive", "-File", str(script), "-Port", str(port)])
+    return "Recalculated the made-up model (no data source is read)." if "calculated" in (r.stdout or "") else None
+
+
+def wait_dirty(bridge=None, tries=10, pause=1.5, read_state=None):
+    """After the kit's own recalculation: wait until Desktop reports it as unsaved (it does a moment later), so the
+    state remembered next is the one a later close compares with."""
+    for _ in range(tries):
+        try:
+            st = read_state() if read_state else json.loads(run("state", bridge=bridge))
+        except (SystemExit, json.JSONDecodeError, ValueError):
+            st = None
+        if st and dirty_flag(st):
+            return True
+        time.sleep(pause)
+    return False
 
 
 def remember_open(root, folder, read_state=None, bridge=None, tries=20, wait=3.0):

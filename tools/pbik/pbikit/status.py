@@ -95,7 +95,9 @@ def line(root):
     extra = []
     if doc.get("mode"):
         extra.append(MODE_WORDS.get(doc["mode"], doc["mode"]))
-    if doc.get("dataClass"):
+    if doc.get("dataClass") == "not known yet":       # v1.13.1: on the made-up model the class doesn't matter yet
+        extra.append("made-up data")
+    elif doc.get("dataClass"):
         extra.append(f"data {doc['dataClass']}")
     if doc.get("score") is not None:
         extra.append(f"polish {doc['score']}/10")
@@ -134,8 +136,17 @@ def show(root, out=print):
     k = PS.kind(root)
     tools = _tools_line()
     if k == "master":
-        out("This is the master kit. For a report, copy this whole folder to a new folder (or clone it), open that "
-            "folder, and ask me there: that folder becomes the project.")
+        from . import projects as PJ                    # v1.13.1: the v1.13 way in, not "copy this folder"
+        if not PJ.area(root):
+            out("This is the kit itself. Say 'set me up' first (one question: where to save reports), then "
+                "'new project <name>' for each report.")
+        else:
+            ps = PJ.listing(root)
+            if ps:
+                out(f"This is the kit itself. Last worked on {line(ps[0])}")
+                out("Say 'continue my report' to carry on, or 'new project <name>' for another report.")
+            else:
+                out("This is the kit itself. Say 'new project <name>' to start a report.")
         if tools:
             out(tools)
         return

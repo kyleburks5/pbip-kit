@@ -441,6 +441,24 @@ class SelfHelpAndHistory(unittest.TestCase):
             self.assertEqual(SH.fix(p, "build", actions=ok, out=out.append), 0)
             self.assertIn("Fixed: the check is green", out[-1])
 
+    def test_problem_report_place_dates_and_last_failure(self):
+        """The report says where it really went, keeps its own dates, and always shows the last failure."""
+        with Env() as e:
+            p = mini_project(e.root / "Sales")
+            SH.record(p, ["desktop", "screenshot"], 2, "pbik: no page named 12345 here")
+            for _ in range(30):                                   # pushes the failure out of the recent 25
+                SH.record(p, ["validate", "Sales.Report"], 0)
+            SH.record(p, [], 0)
+            f = SH.problem_report(p, kit=e.root / "nokit")
+            self.assertIn("hidden .pbik folder", SH.report_place(f), "no reports folder: says so")
+            text = f.read_text(encoding="utf-8")
+            self.assertRegex(text.splitlines()[0], r"^# Problem report \(\d{8}-\d{4}\)$")
+            self.assertRegex(text, r"\n- \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d: desktop screenshot -> exit 2: .*<number>")
+            self.assertNotIn("12345", text, "numbers in the problem are still scrubbed")
+            self.assertIn("(unnamed)", text)
+            LY.set_local("reportsFolder", str(e.root / "reports"))
+            self.assertIn("Problem reports folder", SH.report_place(SH.problem_report(p)))
+
     def test_health_check(self):
         with Env() as e:
             p = mini_project(e.root / "Sales")

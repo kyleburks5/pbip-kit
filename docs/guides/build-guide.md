@@ -17,8 +17,8 @@ every approval.
 | --- | --- | --- |
 | Your own Power BI project with its data loaded (saved as a .pbip) | the project folder itself | builds on your real fields, in **privacy mode**: no screenshots, no data values, no queries, and no approval windows |
 | A published model (its saved project, or its model definition) | the **Model** folder | makes a made-up copy of the model to build on, then connects to the real one at the end |
-| Only requirements, pictures or a wireframe | the **Reference** folder | makes a made-up model from your requirements; real data comes later |
-| An existing report to improve (its report folder) | the **Reference** folder | scores it first, then you choose "polish" or "redesign" |
+| Only requirements, pictures or a wireframe | the **Reference** folder, or just say what the report is for in the chat | makes a made-up model from your requirements (no approval window); real data comes later |
+| An existing report to improve (its report folder) | the **Reference** folder | reads it, scores it, then you choose "polish" (keeps its layout, titles and comparisons) or "redesign" |
 
 If the data is restricted, or nobody has said how sensitive it is, the kit never uses the real data: it builds on a
 made-up copy and tells you why.

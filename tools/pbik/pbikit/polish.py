@@ -118,6 +118,15 @@ def polish(layout, tokens=None, planned=None, measures=None, expressions=None):
                               "cardCalloutArea.backgroundTransparency@default": 100, "layout.backgroundShow@none": False,
                               "outline.show@default": False, "shadowCustom.show@default": False})
                 said.append(f"{v['id']}: the headline card draws no box of its own")
+        if (v.get("bindings") or {}).get("Rows") and t in ("lineChart", "areaChart", "columnChart", "barChart",
+                                                            "clusteredColumnChart", "clusteredBarChart"):
+            props = v.setdefault("props", {})      # v1.13.1: small charts side by side, each with its name on top
+            if not any(k.startswith("smallMultiplesLayout.") for k in props):
+                cols = max(2, min(6, round((v.get("w") or 900) / 300)))
+                props["smallMultiplesLayout.rowCount"] = 1 if (v.get("h") or 0) < 480 else 2
+                props["smallMultiplesLayout.columnCount"] = cols
+                props.setdefault("subheader.show", True)
+                said.append(f"{v['id']}: the small charts side by side ({cols} across), each named on top")
         if t == "cardVisual":
             props = v.setdefault("props", {})
             if not any(k.startswith("value.horizontalAlignment") for k in props) and v.get("pattern") != "live-headline":
@@ -256,6 +265,9 @@ def header_band(layout):
         vs = [v for v in layout.get("visuals", []) if v.get("page") == page]
         if any(v.get("name") == "header-band" for v in vs) or _rail(layout, page):
             continue                                       # a rail page has its title in the rail
+        if any(v.get("type") in ("shape", "basicShape") and v.get("y", 99) <= 8 and v.get("w", 0) >= 1800
+               for v in vs):
+            continue                                       # v1.13.1: the report already has a band across the top
         title = next((v for v in vs if v.get("type") == "textbox" and v.get("y", 999) <= 48), None)
         if not title:
             continue
@@ -845,7 +857,7 @@ def run(root=".", layout=None):
     said, why_not = polish(lay, tokens, planned, measures, {**project_expressions(root),
                                                             **{k: v.get("expression", "") for k, v in planned.items()}})
     said += keep_picker_labels(lay, c)
-    said += quote_planned(g, c)
+    quote_planned(g, c)                    # v1.13.1: housekeeping, not something a person reads (said in no line)
     said += sort_by_scope(g, c)
     said += other_subtitles(lay, c, g.get("plannedColumns"))
     why_not += exception_columns(lay)

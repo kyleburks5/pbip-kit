@@ -74,8 +74,11 @@ def apply_library(c, lib=None):
 
 def summary_line(c):
     g = groups(c)
-    return (f"{len(g['rules'])} handled by rules, {len(g['keep'])} option table(s) to keep, "
-            f"{len(g['you'])} need you")
+    parts = [f"{len(g['rules'])} handled by rules"]
+    if g["keep"]:
+        parts.append(f"{len(g['keep'])} option table(s) to keep")
+    parts.append(f"{len(g['you'])} need you" if g["you"] else "nothing needs you")   # v1.13.1: no "0 ..." parts
+    return ", ".join(parts)
 
 
 def propose(c, lib=None):

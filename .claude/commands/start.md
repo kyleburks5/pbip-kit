@@ -24,10 +24,15 @@ the kit folder itself.
 ## 0b. The route (v1.13, before anything else in a project)
 `pbik start route`: say its one line as it is. It refuses data in the Reference folder (pass its lines on and stop
 until the files are moved). Its QUESTION ("What's this report for?", only for an empty project) is the one question
-allowed before the plan picture. Route A (their own project with its data): no approval windows, no screenshots, no
-data values, no queries; adding a measure to their model is one line in the chat, not a window; skip the model
-intake. Route B: the made-up copy of their model, live later. Route C: made-up model from the requirements. Route D:
-`pbik score` first, then ask "polish or redesign?" with polish as the default.
+allowed before the plan picture. When the person types what the report is for in the chat, save it as the brief
+(`pbik start brief "<their words>"`); never ask them to make a file. Route A (their own project with its data): no
+approval windows, no screenshots, no data values, no queries; adding a measure to their model is one line in the
+chat, not a window; skip the model intake. Route B: the made-up copy of their model, live later. Route C: the made-up
+model from the requirements in one step, `pbik start model --table "Sales: Order Date date, Region text, Amount
+number" --measure "Sales: Total Sales = SUM ( Sales[Amount] )"` (tables, columns and measures read from the brief; a
+Date table with a month-start column is added); no model approval window (nothing real to approve: the plan OK is the
+approval). Route D: `pbik layout from-report` on the report in the Reference folder, then `pbik score` on that report
+with that layout, then ask "polish or redesign?" with polish as the default.
 
 ## 1. Start (stage "start")
 1. `pbik start check`, at the start of every build: one line for each folder, what it holds and what is missing,
@@ -40,21 +45,21 @@ intake. Route B: the made-up copy of their model, live later. Route C: made-up m
    the items that need the person are the only model questions; then prepare and open the approval window
    (`pbik gate prepare synth-approve`, `pbik gate open synth-approve`, `pbik gate wait synth-approve`). Mark stage
    "model" done (`pbik status --done model`).
-4. Build option: `pbik mode` gives the default, any suggestion, and whether to ask. Ask only when its next line says
-   so (no earlier build on this computer, no team default, nothing said yet), in one line with both descriptions
-   (PLAIN-WORDS "Build options"), batched with the model questions in the same message. If the person already said
-   it ("quick build"), record it and don't ask. Otherwise the plan list says which one and why. Record it (`pbik mode
-   guided|quick`). They can switch any time ("switch to guided", "finish the rest quickly"): record it and go on.
-   Group like questions: one question for all the typed-in tables of one kind, never one per table.
+4. Build option: `pbik mode` records the default and says it; never ask before the plan picture (v1.13.1). If the
+   person already said it ("quick build"), record it (`pbik mode guided|quick`). The plan list says which one and
+   why. They can switch any time ("switch to guided", "finish the rest quickly"): record it and go on. Group like
+   questions: one question for all the typed-in tables of one kind, never one per table.
 5. The path:
    - from report: `pbik layout from-report <the .Report folder in Reference> --out design/specs/layout.json`
    - from wireframe or picture: design/scripts/ref_layout.py (an image: write its boxes file first), into
      design/specs/layout.json
-   - starter layouts: ask "What should this report help people decide?" (with requirements, take the answer from
-     them and don't ask). Then `pbik start starters --kpi <measure> ... --date <field> --category <field>` (and
-     `--detail <field>`, the field inside the category, for the profile explorer) with names from the model, draw each (`pbik plan picture design/specs/starters/<name>.layout.json --out
-     design/plan/starters/<name>`), show the pictures (offer the profile explorer when the question is about one member at a time) and let them pick one and adjust it in plain words; copy the
-     pick to design/specs/layout.json.
+   - starter layouts: take what the report is for from the requirements, the brief or the model (never ask; the
+     empty project's one question is the route's). Then `pbik start starters --kpi <measure> ... --date <field>
+     --category <field>` (and `--detail <field>`, the field inside the category, for the profile explorer) with
+     names from the model: only the KPIs given get a card, each compared with last year, and a trend runs by month
+     when the date table has a month-start column. Pick the starter that fits best yourself, copy it to
+     design/specs/layout.json, and name the others in the Key choices ("Layout: Trend dashboard | Executive summary;
+     Detail table"); offer the profile explorer when the question is about one member at a time.
    Mark "start" done.
 
 ## 2. Plan as a picture (stages "page purpose" and "plan")
@@ -71,7 +76,9 @@ intake. Route B: the made-up copy of their model, live later. Route C: made-up m
    Claude Code) `pbik plan open` opens them beside the chat. Give the short list from design/plan/plan.md in plain
    words. If it lists a text too faint to read, fix it in layout.json and show the plan again before asking for the OK.
 3. Guided build: stop after the page purpose and after the plan for an OK. Quick build: this is the only stop.
-4. Changes in plain words: update layout.json or the plan, show it again. On OK: `pbik plan approve`.
+4. Changes in plain words: update layout.json or the plan, show it again. On OK: `pbik plan approve`. An OK is a
+   clear yes ("OK", "yes", "go", "looks good", a one-letter slip of "OK" such as "OJ"); anything else, or a yes with a
+   change in it, isn't: make the change or ask once "Build it as shown?".
 
 ## 3. Build (stages "theme", "build", "checks", "polish", "result")
 Run `pbik project check` first: if it says Desktop changed since the kit was last tested, run the after-update

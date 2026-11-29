@@ -146,8 +146,17 @@ def _restore(root, sha, why):
         shutil.rmtree(root / f, ignore_errors=True)
         if any(ln.startswith(f + "/") for ln in then):
             git(root, "checkout", sha, "--", f, check=True)
+        pbip = f[:-len(".Report")] + ".pbip"              # v1.13.1: the file that opens it goes back with it
+        if pbip in then:
+            git(root, "checkout", sha, "--", pbip, check=True)
+        elif (root / pbip).exists():
+            (root / pbip).unlink()
     save(root, why)
     return why
+
+
+def has_report(root):
+    return any(pathlib.Path(root).glob("*.Report/definition"))
 
 
 def undo_build(root, desktop_open=None, now=None):

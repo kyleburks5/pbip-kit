@@ -30,6 +30,8 @@ class Report:
         p = pathlib.Path(path).resolve()
         if p.suffix.lower() == ".pbip":
             p = p.with_suffix(".Report")
+        if not (p / "definition").is_dir() and (p.parent / f"{p.name}.Report" / "definition").is_dir():
+            p = p.parent / f"{p.name}.Report"            # v1.13.1: the report's name alone, as `build` takes it
         if not (p / "definition").is_dir():
             fail(f"{path} is not a PBIR report folder (no definition/ inside)")
         self.path = p

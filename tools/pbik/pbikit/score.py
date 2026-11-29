@@ -535,9 +535,11 @@ def say(res):
     """The plain lines for the final screen and the wrap-up."""
     t = total(res)
     na = [n for n in sorted(res) if res[n][0] == NA]
+    nc = sum(1 for n in res if res[n][0] is None)
     lines = [f"Polish {t}/10 ({len(applicable(res))} of {len(res)} checks applied"
-             + (f", {len(na)} N/A" if na else "") + f"; {passed(res)} passed; target {TARGET} before showing "
-             "colleagues)."]
+             + (f", {len(na)} N/A" if na else "") + f"; {passed(res)} passed"
+             + (f"; {nc} not checked yet, counted as not passed" if nc else "")    # v1.13.1: the sum adds up
+             + f"; target {TARGET} before showing colleagues)."]
     if len(na) * 3 > len(res):                  # more than a third didn't apply: the score says less than it seems
         lines.append(f"Limited score: many checks didn't apply ({len(na)} of {len(res)} N/A).")
     no = [ITEMS[n] for n in sorted(res) if res[n][0] is False]

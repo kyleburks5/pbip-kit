@@ -119,13 +119,21 @@ def report_name(root="."):
     for n in d["requirements"]:
         p = ref / n
         if p.suffix.lower() in (".md", ".txt"):
-            m = re.search(r"^\s*#+\s*(.+?)\s*$", p.read_text(encoding="utf-8", errors="replace"), re.M)
+            text = p.read_text(encoding="utf-8", errors="replace")
+            m = re.search(r"^\s*#+\s*(.+?)\s*$", text, re.M)
             t = _tidy(m.group(1)) if m else ""
             if t:
                 return t, "the requirements' heading"
+            first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")   # v1.13.1: a one-line brief
+            t = _tidy(re.split(r"[,.;:(]", first)[0]) if first else ""
+            if t and len(t) <= 60:
+                return t, "your brief"
     c = S.read_json(S.specs(root) / "contract.json") or {}
-    if c.get("model"):
+    if c.get("model") and not re.search(r"\d", c["model"]):
         return f"{_tidy(c['model'])} report", "the model's name"
+    facts = [n for n, tb in (c.get("tables") or {}).items() if tb.get("measures") and not re.search(r"\d", n)] +         [n for n in (c.get("tables") or {}) if not re.search(r"date|calendar|\d", n, re.I)]
+    if facts:                                     # v1.13.1: a model named like a file ("desktop-nov-2026"): its table
+        return f"{_tidy(facts[0])} report", "the model's main table"
     t = _tidy(FOLDERISH.sub("", root.name)) or "Report"
     return t, "the folder name"
 

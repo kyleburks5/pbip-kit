@@ -424,6 +424,8 @@ def column_value(ref, agg, ctx=()):
         return round(v) if whole and agg not in ("AVERAGE", "MEDIAN") else round(v, 2)
     if agg in ("COUNTROWS", "COUNT", "DISTINCTCOUNT"):
         raise _GiveUp("a count")                   # counts follow the measure (the table's rows), not a column
+    if agg == "SUM":                               # v1.13.1: a sum of amounts is a total (an amount bigger than a
+        return _plain(col, ctx)                    # count), split over the context like the name-based totals
     v = rnd.uniform(20, 90) * jit
     return round(v) if whole else round(v, 2)
 

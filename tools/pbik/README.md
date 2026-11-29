@@ -1,4 +1,4 @@
-# pbik 0.31.0
+# pbik 0.32.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -544,6 +544,7 @@ person: it leaves Desktop open, says why, and the agent asks the person to close
 | `setup [--check-only] [--reports-folder P]` | set me up, check my setup, fix my setup | setup.py |
 | `projects new <name> \| list \| scan` | new project | projects.py |
 | `start route`, `start context` | start | projects.py, asks.py |
+| `start brief`, `start model` (v1.13.1: the brief typed in the chat; route C's made-up model in one step) | start | briefmodel.py |
 | `ask put --q Q --default D \| answer n T \| best` | (the question cap) | asks.py |
 | `notes correction "<text>"`, `gate prepare model-notes --model M --note T` | (repeated corrections) | asks.py |
 | `plan show --key "Main number: ... \| alt; alt"` | (Key choices) | plan.py |

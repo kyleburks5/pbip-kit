@@ -61,9 +61,10 @@ def new(name, cls=None, root=KIT, out=print):
         f.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
         ST.update(target, dataClass="not known yet")
         PI.git(target, "commit", "-qam", "data classification not known yet")
-    out(f"Your project {target.name} is ready. Put pictures, wireframes or requirements in its Reference folder, a "
-        "model's definition in its Model folder, or save your own Power BI project (with its data) in the project "
-        "folder itself. Then say 'start'.")
+    out(f"Your project {target.name} is ready, in {base.name}\{target.name}. Put pictures, wireframes or "
+        "requirements in its Reference folder, a model's definition in its Model folder, or save your own Power BI "
+        f"project (with its data) straight into the {target.name} folder, beside Model and Reference. Or just tell me "
+        "what the report is for. Then say 'start'.")
     return target
 
 
@@ -193,16 +194,21 @@ def detect_route(root="."):
         route = "A"
     elif pbip:
         route = "B"
-        why = ("its data classification isn't known yet" if cls is None else f"it is {cls} data") + \
-              ", so I won't use the real data: I'll build on a made-up copy of your model instead"
+        why = ("Its data classification isn't known yet" if cls is None else f"It is {cls} data") + \
+              ", so I won't use the real data: I'll build on a made-up copy of your project's model instead"
     elif model:
         route = "B"
     else:
         route = "C"
     if route == "B" and not safe and not why:
-        why = ("its data classification isn't known yet" if cls is None else f"it is {cls} data") + \
+        why = ("Its data classification isn't known yet" if cls is None else f"It is {cls} data") + \
               ", so it stays on made-up data and won't go live"
-    line = f"Route {route}: {ROUTES[route]}." + (f" Because {why}." if why else "")
+    label = "a made-up copy of your project's model" if route == "B" and pbip else ROUTES[route]
+    if route == "A":                              # v1.13.1: name the file found, so the person knows it's the right one
+        label = f"your own Power BI project ({pbip.name}) with its data"
+    line = f"Route {route}: {label}." + (f" {why}." if why else "")
+    if why and cls is None:                       # v1.13.1: say how to move on
+        line += " Tell me what kind of data it is (for example \"it's made-up public data\") to change that."
     if route == "A":
         line += " Privacy mode is on: no screenshots, no data values and no queries."
     if route == "D":

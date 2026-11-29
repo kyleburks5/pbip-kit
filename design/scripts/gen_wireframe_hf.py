@@ -1637,7 +1637,7 @@ P['direct-labels'] = (s, el, w, h) => {
   refLines(s, d, g, {padL: f.padL, padT: f.padT, W: f.W, H: f.H, band: f.W / Math.max(n, 1), n, cats, horizontal: false, lo: rg.lo, hi: rg.hi,
     sc: v => (v - rg.lo) / span * f.H, fmt: v => tickFmt(v, (ss[0] || {}).format, null, span / 4)});   // the SLA, a target
   ends.sort((a, b) => a.y - b.y).forEach((e, k, a) => { if (k && e.y - a[k - 1].y < 20) e.y = a[k - 1].y + 20;   // room between line-end labels
-    add(g, 'text', {x: e.x + 6, y: e.y + 4, 'font-size': 12, 'font-weight': 600, fill: e.c}, String(e.name)); });
+    add(g, 'text', {x: e.x + 6, y: e.y + 4, 'font-size': 12, 'font-weight': 600, fill: txt}, String(e.name)); });   // v1.13.1: text colour (AA); the line beside it gives the series colour
 };
 
 // ---- Deneb: the visual's Vega-Lite spec over its own aggregated dataset (sample records without data).

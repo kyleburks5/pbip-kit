@@ -101,8 +101,19 @@ def read_log(root, last=None):
     return rows[-last:] if last else rows
 
 
-def last_failure(root):
-    return next((r for r in reversed(read_log(root)) if r.get("exit")), None)
+def last_failure(root, resolved=False):
+    """The last failure still standing: one whose command worked on a later try doesn't count (v1.13.1). With
+    resolved=True: the last failure that later worked, or None."""
+    ok_after, standing, done = set(), None, None
+    for r in reversed(read_log(root)):
+        cmd = r.get("command")
+        if not r.get("exit"):
+            ok_after.add(cmd)
+        elif cmd in ok_after:
+            done = done or r
+        else:
+            standing = standing or r
+    return done if resolved else standing
 
 
 # ---------------------------------------------------------------- progress ("continue my report")
@@ -173,7 +184,8 @@ def health(root, report=None, runner=None):
     out.append((code_d == 0, "Model changes", "the report's fields are all in the model" if code_d == 0 else
                 "the model changed: some fields the report uses aren't there any more"))
     exp = [ln for ln in text.splitlines() if "export" in ln.lower() and "error" in ln.lower()]
-    out.append((not exp, "Export rule", "fine" if not exp else "a page that is exported uses a visual that can't be"))
+    out.append((not exp, "Exporting pages", "every page exports as it looks" if not exp else
+                "a page that is exported uses a visual that can't be"))       # v1.13.1: no kit rule names
     code_p, _ = run("project", "check")
     out.append((code_p == 0, "Desktop version", "this Desktop matches the report's target" if code_p == 0 else
                 "this Desktop is newer than the report's target: rebuild before sharing"))
@@ -202,7 +214,10 @@ def message_to_send(what, text, root=None):
 def went_wrong(root):
     lf = last_failure(root)
     if not lf:
-        return ["Nothing has failed in this project."]
+        fixed = last_failure(root, resolved=True)
+        return ["Nothing is failing in this project." + (
+            f" The last failure ('{fixed['command']}' at {fixed['when'][11:16]}) worked on the next try." if fixed
+            else "")]
     lines = [f"The last thing that failed was '{lf['command']}' at {lf['when'][11:16]} on {lf['when'][:10]}: "
              f"{lf.get('problem', 'no details')}."]
     w = cannot_fix_here(lf.get("problem", ""))
@@ -214,7 +229,7 @@ def went_wrong(root):
 def diagnose(root, kit=KIT):
     """(area, plain lines, the fix to run or None)."""
     from . import setup as SU
-    rep = SU.last_report(kit)
+    rep = SU.last_report(kit) or SU.last_report_anywhere()
     reds = [i for i in (rep or {}).get("items", []) if i["status"] == "red"]
     if rep is None or reds:
         return ("setup", ["Your setup " + ("hasn't been checked yet." if rep is None else
@@ -256,8 +271,8 @@ def fix(root, what, kit=KIT, actions=None, out=print):
     t = tries.get(what, {"tries": 0})
     if t["tries"] >= MAX_TRIES:
         f = problem_report(root, kit, why=f"'{what}' still failing after {MAX_TRIES} tries")
-        out(f"I've tried this twice, so I've stopped. I wrote a problem report ({f.name}) to send to the person who "
-            "looks after the kit.")
+        out(f"I've tried this twice, so I've stopped. I wrote a problem report ({f.name}, {report_place(f)}) to send "
+            "to the person who looks after the kit.")
         return 2
     acts = actions or {"setup": lambda: _fix_setup(kit), "build": lambda: _fix_build(root),
                        "theme": lambda: _fix_build(root)}
@@ -280,7 +295,8 @@ def fix(root, what, kit=KIT, actions=None, out=print):
         return 2
     if t["tries"] >= MAX_TRIES:
         f = problem_report(root, kit, why=f"'{what}' failed {MAX_TRIES} times")
-        out(f"Not fixed after {MAX_TRIES} tries, so I've stopped. The problem report ({f.name}) is ready to send.")
+        out(f"Not fixed after {MAX_TRIES} tries, so I've stopped. The problem report ({f.name}, {report_place(f)}) is ready "
+            "to send.")
         return 2
     out(f"Not fixed yet: {scrub(text, root)[:200]}. I can try once more.")
     return 1
@@ -314,18 +330,30 @@ def problem_report(root, kit=KIT, why=""):
     base = SU.reports_folder(kit)
     folder = (base / "Problem reports") if base else (root / ".pbik")
     folder.mkdir(parents=True, exist_ok=True)
-    rep = SU.last_report(kit) or {}
+    rep = SU.last_report(kit) or SU.last_report_anywhere() or {}      # v1.13.1: the kit's setup, seen from a project
     st = ST.read(root) if (root / "design").is_dir() else {}
     lines = [f"# Problem report ({stamp})", "", f"Why: {why or 'asked for'}", "",
              f"Kit: pbik {__version__}; layer {LY.active(kit) or 'none'}; Windows {os.environ.get('OS', '?')}; "
              f"Python {sys.version.split()[0]}", "",
              "## Setup", "", rep.get("summary", "not checked yet")]
     lines += [f"- {i['status']}: {i['item']}: {i['detail']}" for i in rep.get("items", []) if i["status"] != "green"]
-    lines += ["", "## Steps", "", f"Route {st.get('route', '?')}; done: {', '.join(st.get('done') or []) or 'none'}", "",
-              "## Recent commands", ""]
-    lines += [f"- {r['when']}: {r['command']} -> exit {r['exit']}" + (f": {r['problem']}" if r.get("problem") else "")
-              for r in read_log(root, last=25)]
-    text = "\n".join(scrub(x, root) for x in lines) + "\n"
+    lines += ["", "## Steps", "", f"Route {st.get('route', '?')}; done: {', '.join(st.get('done') or []) or 'none'}"]
+    text = [f"# Problem report ({stamp})"] + [scrub(x, root) for x in lines[1:]]
+
+    def row(r):                          # the time is ours, not data: kept whole; the rest is scrubbed
+        rest = f"{r.get('command') or '(unnamed)'} -> exit {r['exit']}" + (f": {r['problem']}" if r.get("problem") else "")
+        return f"- {r['when']}: {scrub(rest, root)}"
+    lf = last_failure(root)
+    fixed = None if lf else last_failure(root, resolved=True)
+    text += ["", "## Last failure", "", row(lf) if lf else (row(fixed) + " (worked on a later try)") if fixed
+             else "none recorded"]
+    text += ["", "## Recent commands", ""] + [row(r) for r in read_log(root, last=25)]
     f = folder / f"problem-report-{stamp}.md"
-    f.write_text(text, encoding="utf-8")
+    f.write_text("\n".join(text) + "\n", encoding="utf-8")
     return f
+
+
+def report_place(f):
+    """Where a problem report went, in plain words (never a path)."""
+    return ("in the Problem reports folder of your reports folder" if pathlib.Path(f).parent.name == "Problem reports"
+            else "inside this project, in its hidden .pbik folder (no reports folder has been chosen yet)")

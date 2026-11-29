@@ -133,6 +133,11 @@ def from_doctor(rows):
         shown = plain(detail)
         if name == "Kit folder" and status == GREEN:
             shown = "outside OneDrive"
+        if name == "Desktop version to build for":        # v1.13.1: no kit setting names in the checklist
+            m = re.search(r"targetDesktop\s+(\S+)", shown)
+            if m:
+                shown = f"reports are built for Desktop {m.group(1)}" + (" (set on this laptop)"
+                                                                         if "this machine" in shown else "")
         it = Item(status, name, shown or ("fine" if status == GREEN else "needs a look"), step, group, blocked)
         old = items.get(name)
         if not old or [GREEN, YELLOW, RED].index(status) > [GREEN, YELLOW, RED].index(old.status):
@@ -152,7 +157,8 @@ def default_reports_folder():
 
 
 def reports_folder(root=KIT):
-    v = (LY._read(LY.local_file(root)) or {}).get("reportsFolder")
+    """Where reports are saved: kit.local.json, else the per-person settings (so a project sees the kit's answer)."""
+    v = LY.local_settings(root).get("reportsFolder")
     return pathlib.Path(v) if v else None
 
 
@@ -198,6 +204,17 @@ def check_layer(root=KIT):
     return Item(GREEN, "Company layer", act or "none (this kit has no company layer)", group="kit")
 
 
+def _builtin_copilot(code):
+    """VS Code's own extensions folder holds Copilot (VS Code 1.10x and later): <install>/<build>/resources/app/
+    extensions/copilot, beside bin/code."""
+    try:
+        base = pathlib.Path(code).resolve().parent.parent
+        return any((d / "resources" / "app" / "extensions" / "copilot").is_dir()
+                   for d in [base, *base.iterdir()] if d.is_dir())
+    except OSError:
+        return False
+
+
 def check_vscode():
     code = shutil.which("code") or shutil.which("code.cmd")
     if not code:
@@ -207,6 +224,8 @@ def check_vscode():
         ext = r.stdout.lower()
     except (OSError, subprocess.SubprocessError):
         ext = ""
+    if "github.copilot-chat" not in ext and _builtin_copilot(code):
+        ext += " github.copilot-chat"              # v1.13.1: newer VS Code ships Copilot Chat built in (not listed)
     missing = [n for n, i in (("GitHub Copilot Chat", "github.copilot-chat"),
                               ("Power BI modeling tool", "analysis-services.powerbi-modeling-mcp")) if i not in ext]
     if missing:
@@ -252,6 +271,13 @@ def install(items, root=KIT, out=print, runner=None):
         if v and V.machine_settings().get("targetDesktop", "latest") == "latest":
             V.set_machine("targetDesktop", v)
             done.append(("Desktop version to build for", True, f"set to {v}"))
+    if "VS Code and Copilot" in names:                # v1.13.1: a VS Code extension needs no admin rights
+        code_ = shutil.which("code") or shutil.which("code.cmd")
+        for n, ext in (("GitHub Copilot Chat", "github.copilot-chat"),
+                       ("Power BI modeling tool", "analysis-services.powerbi-modeling-mcp")):
+            if code_ and n in names["VS Code and Copilot"].detail:
+                code, text = runner([code_, "--install-extension", ext])
+                done.append(("VS Code and Copilot", code == 0, text))
     if "Copilot prompts" in names:
         code, text = runner([sys.executable, str(pathlib.Path(root) / "tools" / "copilot" / "sync.py")])
         done.append(("Copilot prompts", code == 0, text))
@@ -311,18 +337,54 @@ def build_test(root=KIT, desktop=True, keep=False):
             return False, "the test report built but didn't pass the checks", None
         opened = None
         if desktop:
-            from . import desktop as D
-            try:
-                if D.find_bridge():
-                    D.open_report(str(tmp), tmp / "Setup test.pbip")
-                    D.close(str(tmp), report=str(tmp / "Setup test.Report"))
-                    opened = True
-            except Exception:                    # noqa: BLE001  Desktop is a bonus here: the checklist says so
-                opened = False
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                opened = desktop_test(tmp)       # its bridge lines are the kit's own, not the person's (v1.13.1)
         return True, "a tiny made-up report built and passed the checks", opened
     finally:
         if not keep:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+def desktop_test(tmp, D=None, stop=None):
+    """v1.13.1: open the test report, wait until Desktop answers through the Bridge, and always close the window the
+    kit opened (never another one). True: Desktop opened it and answered; False: it didn't answer; None: not tried
+    (another Desktop window is open, or there's no bridge script)."""
+    if D is None:
+        from . import desktop as D
+    from .synth import read_json
+    tmp = pathlib.Path(tmp)
+    if not D.find_bridge() or D.desktop_pids():
+        return None
+    ok, pid = False, None
+    try:
+        code, _ = D.open_report(str(tmp), tmp / "Setup test.pbip")
+        pid = (read_json(D.record_file(tmp)) or {}).get("pid")
+        ok = code == 0 and bool((read_json(D.record_file(tmp)) or {}).get("state"))
+    except (Exception, SystemExit):              # noqa: BLE001  Desktop is a bonus here: the checklist says so
+        ok = False
+    finally:
+        try:
+            why = D.close(str(tmp), report=str(tmp / "Setup test.Report"))
+        except (Exception, SystemExit):          # noqa: BLE001
+            why = "couldn't check"
+        pid = pid or (read_json(D.record_file(tmp)) or {}).get("pid")
+        if why and pid and pid in D.desktop_pids():  # the window the kit opened on a throwaway report: closed anyway
+            (stop or (lambda p: subprocess.run(["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {p}"],
+                                              capture_output=True)))(pid)
+    return ok
+
+
+def _from_last(items, root, names=("Desktop Bridge", "Desktop project format")):
+    """'check my setup' doesn't open Desktop: these items come from the last full check, said as such."""
+    last = last_report(root) or {}
+    when = (last.get("when") or "").replace("T", " ")
+    old = {i.get("item"): i for i in last.get("items", [])}
+    for n, i in enumerate(items):
+        o = old.get(i.name)
+        if i.name in names and o and o.get("status") == GREEN:
+            items[n] = Item(GREEN, i.name, f"{o.get('detail')} (at the last full check, {when})", group=i.group)
+    return items
 
 
 # ---------------------------------------------------------------- the checklist
@@ -362,9 +424,15 @@ def write_report(items, root=KIT, extra=None, today=None):
     for k, v in (extra or {}).items():
         md += ["", f"## {k}", "", str(v)]
     (root / REPORT).write_text("\n".join(md) + "\n", encoding="utf-8")
-    (root / REPORT.with_suffix(".json")).write_text(json.dumps(
-        {"when": when, "summary": summary_line(items), "items": [i.as_dict() for i in items]}, indent=1) + "\n",
-        encoding="utf-8")
+    body = json.dumps({"when": when, "summary": summary_line(items), "items": [i.as_dict() for i in items]},
+                      indent=1) + "\n"
+    (root / REPORT.with_suffix(".json")).write_text(body, encoding="utf-8")
+    if os.environ.get("PBIK_HOME") or root.resolve() == KIT.resolve():   # the kit's own setup (tests: their home)
+        try:                                      # v1.13.1: the per-person copy every project reads
+            person_report().parent.mkdir(parents=True, exist_ok=True)
+            person_report().write_text(body, encoding="utf-8")
+        except OSError:
+            pass
     req = request_text(items, root)
     if req:
         (root / REQUEST).write_text(req, encoding="utf-8")
@@ -384,6 +452,15 @@ def last_report(root=KIT):
     return LY._read(f) or None
 
 
+def person_report():
+    """v1.13.1: the last setup report, kept per person too, so every project on this laptop sees the kit's setup."""
+    return LY.person_file().parent / "setup-report.json"
+
+
+def last_report_anywhere():
+    return LY._read(person_report()) or None
+
+
 ORDER = ["desktop", "software", "editor", "kit", "folders", "network", "more"]
 MAIN = {"Power BI Desktop", "Desktop version to build for", "Desktop's base theme", "Desktop project format",
         "Desktop Bridge", "Python", "Git (saves versions)", "Node.js", "VS Code and Copilot", "Kit visual tools",
@@ -401,12 +478,15 @@ def run(root=KIT, check_only=False, reports=None, offline=False, desktop=True, b
             out(f"{p} is inside OneDrive: choose a folder outside it (I suggest {default_reports_folder()}).")
             return 2, [], None
         LY.set_local("reportsFolder", str(p.resolve()), root)
+        LY.set_person("reportsFolder", str(p.resolve()))      # v1.13.1: projects see it too
     items = from_doctor(doctor() if doctor else run_doctor(root, offline))
     items += [check_reports_folder(root), check_harness_browser(root), check_layer(root), check_vscode()]
     if not check_only:
         done = install(items, root, out, runner)
         for what, ok, text in done:
             out(f"{'Done' if ok else 'Could not finish'}: {what}" + ("" if ok else " (see the checklist)"))
+        if not done:
+            out("Nothing here needed fixing that I can fix myself; the yellow items below each say what to do.")
         if done:                                  # re-check what was installed: green only if the check says so
             items = from_doctor(doctor() if doctor else run_doctor(root, offline))
             items += [check_reports_folder(root), check_harness_browser(root), check_layer(root), check_vscode()]
@@ -418,11 +498,20 @@ def run(root=KIT, check_only=False, reports=None, offline=False, desktop=True, b
                         i.next = "This is blocked on this laptop (I won't work around it): send the request text to IT."
     bridge_ok = None
     if build:
-        ok, detail, opened = build_test(root, desktop=desktop)
+        ok, detail, opened = build_test(root, desktop=desktop and not check_only)   # a check stays quiet: no Desktop
         items.append(Item(GREEN if ok else RED, "Build test", detail,
                           "" if ok else "Send the setup report to the person who looks after the kit.", "kit"))
         bridge_ok = bool(opened)
+        if opened:                                # Desktop answered through the Bridge: that is the Bridge check
+            items = [Item(GREEN, "Desktop Bridge", "Desktop answered while the test report was open", group="desktop")
+                     if i.name == "Desktop Bridge" else i for i in items]
     items.append(check_project_format(bridge_ok))
+    if check_only:
+        items = _from_last(items, root)
+    if (root / ".pbik" / "core-source").exists():  # where the kit is made: changes since the release are expected
+        items = [Item(GREEN, "Kit files", "this is where the kit is made: " + i.detail.split(": ", 1)[-1].rstrip(".") +
+                      " (expected until the next release)", group=i.group)
+                 if i.name == "Kit files" and i.status == YELLOW else i for i in items]
     if update is not None:
         items.append(update)
     if not reports_folder(root):

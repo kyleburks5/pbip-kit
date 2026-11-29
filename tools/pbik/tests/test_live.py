@@ -443,7 +443,7 @@ class ApprovalWindowTests(Tmp):
         self.assertTrue(lines[0].startswith("Model Example Big: 66 tables"))
         self.assertTrue(any(x.startswith("92 handled automatically: ") for x in lines))
         self.assertTrue(any(x.startswith("20 option table(s) keep their labels, e.g. ") for x in lines))
-        self.assertIn("0 need you.", lines)
+        self.assertIn("Nothing needs you.", lines)
         self.assertTrue(any(x.startswith("No real data is copied") for x in lines))
         self.assertNotIn("Choice 1", json.dumps(doc), "the agent's prepared file never holds the labels")
         shown = []

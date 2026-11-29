@@ -488,7 +488,7 @@ class OneFolderTests(Tmp):
         self.assertEqual(self.PS.kind(copy), "fresh copy")
         said = []
         self.ST.show(self.kit, out=said.append)
-        self.assertIn("This is the master kit", said[0])
+        self.assertIn("This is the kit itself", said[0])              # v1.13.1: set me up / new project
         said = []
         self.ST.show(copy, out=said.append)
         self.assertIn("fresh copy of the kit", said[0])
@@ -534,9 +534,9 @@ class DropFolderTests(Tmp):
         from unittest import mock
         with mock.patch("os.startfile", create=True, side_effect=AssertionError("File Explorer opened")):
             lines = SR.check(self.tmp)
-            self.assertTrue(lines[0].startswith("Model: empty. Put a copy"))
+            self.assertTrue(lines[0].startswith(("Model: empty. Put a copy", "Model: not needed")))  # route C
             self.assertIn("Reference: empty", lines[1])
-            self.assertIn("Model folder", lines[-1])
+            self.assertTrue("Model folder" in lines[-1] or "what this report is for" in lines[-1])   # empty: the one question
             import big_model as BM
             BM.write(self.tmp / "Model", "semanticmodel")
             shutil.copy(HERE.parent.parent.parent / "docs" / "layouts" / "grid.html",
@@ -694,7 +694,7 @@ class QuestionTests(Tmp):
         env = {**os.environ, "PBIK_HOME": str(home)}
         r = subprocess.run([sys.executable, str(PBIK), "mode", "--root", str(self.tmp)], capture_output=True,
                            text=True, env=env)
-        self.assertIn("next: ask once", r.stdout)
+        self.assertIn("next: no question", r.stdout)                 # v1.13.1: never asked before the plan
         r = subprocess.run([sys.executable, str(PBIK), "mode", "quick", "--root", str(self.tmp)], capture_output=True,
                            text=True, env=env)
         r = subprocess.run([sys.executable, str(PBIK), "mode", "--root", str(self.tmp)], capture_output=True,
@@ -704,8 +704,8 @@ class QuestionTests(Tmp):
         other.mkdir()
         r = subprocess.run([sys.executable, str(PBIK), "mode", "--root", str(other)], capture_output=True,
                            text=True, env=env)
-        self.assertIn("next: ask once", r.stdout)
-        self.assertIn("Suggested build option", r.stdout)
+        self.assertIn("next: no question", r.stdout)
+        self.assertIn("Build option", r.stdout)
 
 
 class PlainWordsTests(unittest.TestCase):

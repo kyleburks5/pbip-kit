@@ -46,7 +46,7 @@ class _Tee:
 
 def _logged(argv):
     """_main, with one line in the project's log (.pbik/log.jsonl): the command, its exit and the plain problem."""
-    words = [a for a in argv if not a.startswith("-")][:2]
+    words = [a for a in argv if not a.startswith("-")][:2] or [a.lstrip("-") for a in argv[:1]] or ["help"]
     tee = _Tee(sys.stderr)
     sys.stderr, code, problem = tee, 1, ""
     try:
@@ -54,7 +54,7 @@ def _logged(argv):
         return code
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
-        problem = "" if code == 0 else str(e.code)
+        problem = "" if code == 0 or isinstance(e.code, int) else str(e.code)   # a bare code: stderr's last line says why
         raise
     except Exception as e:                                # noqa: BLE001  logged, then raised as before
         problem = f"{type(e).__name__}: {e}"
@@ -492,6 +492,16 @@ def _main(argv=None):
     sax = sas.add_parser("context", help="v1.13: what I read before planning (model notes, requirements, references, "
                                          "the model's descriptions)")
     sax.add_argument("--root", default=".")
+    sbr = sas.add_parser("brief", help="v1.13.1: save the brief typed in the chat in the Reference folder")
+    sbr.add_argument("text")
+    sbr.add_argument("--root", default=".")
+    smo = sas.add_parser("model", help="v1.13.1 route C: the made-up model from the requirements (no window)")
+    smo.add_argument("--table", action="append", default=[], help="'Sales: Order Date date, Region text, Amount number'")
+    smo.add_argument("--measure", action="append", default=[], help="'Sales: Total Sales = SUM ( Sales[Amount] )'")
+    smo.add_argument("--relate", action="append", default=[], help="'Sales[Order Date] -> Date[Date]'")
+    smo.add_argument("--no-date-table", action="store_true", help="don't add a Date table")
+    smo.add_argument("--name", help="the model's name (default: Made-up model)")
+    smo.add_argument("--root", default=".")
     sai = sas.add_parser("inputs", help="make the Reference folder (never opens File Explorer)")
     sai.add_argument("--root", default=".")
     sac = sas.add_parser("check", help="at the start of every build: what the Model and Reference folders hold, and "
@@ -1007,6 +1017,19 @@ def _main(argv=None):
             from . import asks as AS
             print("\n".join(AS.context(args.root)))
             return 0
+        if args.sub in ("brief", "model"):              # v1.13.1
+            from . import briefmodel as BM
+            try:
+                if args.sub == "brief":
+                    BM.save_brief(args.root, args.text)
+                    print("Saved your brief in the Reference folder: I'll take what the report is for from it.")
+                else:
+                    BM.make(args.root, args.table, args.measure, args.relate, not args.no_date_table, args.name)
+                    print("next: I'll pick the starter layout that fits and show you the plan picture")
+            except BM.BriefError as e:
+                print(f"pbik: {e}", file=sys.stderr)
+                return 2
+            return 0
         if args.sub == "route":
             from . import projects as PJ, updates as UP
             bad = PJ.scan_lines(args.root)
@@ -1039,7 +1062,8 @@ def _main(argv=None):
             fs = SR.write_starters(args.root, args.kpi, args.date, args.category, args.title, args.detail)
             print(f"{len(fs)} starter layouts: " + ", ".join(SR.STARTER_NAMES.get(f.name.split('.')[0], f.stem)
                                                               for f in fs) + ".")
-            print("next: I'll show them as pictures; pick one and change it in plain words")
+            print("next: I'll show the one that fits best as the plan picture; the others go in its Key choices "
+                  "(\"Layout: ... | other; other\")")
     elif c == "plan":
         from . import plan as PL
         try:
@@ -1080,7 +1104,11 @@ def _main(argv=None):
                                                              "in the picture viewer."))
             else:
                 PL.approve(args.root, args.layout)
-                from . import status as ST
+                from . import status as ST, versioning as VS_
+                try:
+                    VS_.save(args.root, "after you approved the plan")      # v1.13.1: every approval
+                except Exception:                                          # noqa: BLE001  a save never stops it
+                    pass
                 nxt = ST.read(args.root).get("next")
                 print("Plan approved.")
                 print(f"next: {ST.PLAIN.get(nxt, nxt)}")
@@ -1155,9 +1183,10 @@ def _main(argv=None):
                 print(f"Build option: {ST.MODE_WORDS[st['mode']]} (chosen for this project).")
                 print(f"next: no question: you chose {ST.MODE_WORDS[st['mode']]} for this project")
             else:                        # once per project; another project's choice is only a suggestion (fix 9)
-                print(f"Suggested build option: {ST.MODE_WORDS[m]} ({why}).")
-                print(f"next: ask once, with the other questions: guided build or quick build? Say you'd suggest "
-                      f"{ST.MODE_WORDS[m]} ({why})")
+                ST.update(args.root, mode=m)            # v1.13.1: recorded, never asked before the plan picture
+                print(f"Build option: {ST.MODE_WORDS[m]} ({why}).")
+                print("next: no question: the plan says which build option, and 'switch to guided' or 'finish the "
+                      "rest quickly' changes it any time")
             tip = HI.suggestion(rt)
             if tip:
                 print(tip)
@@ -1277,8 +1306,22 @@ def _main(argv=None):
                     print(ln)
                 return 0
             if args.sub == "use":
-                LY_.use(args.name, example_on_purpose=args.example)
-                print(f"active layer: {LY_.active() or 'none (the core alone)'}")
+                LY_.use(args.name, example_on_purpose=args.example, out=None)
+                on = LY_.active()
+                if on:                               # v1.13.1: what changes, in plain words
+                    desc = (LY_._read(LY_.layers_dir() / on / "layer.json") or {}).get("title") or on
+                    said = LY_.plain_summary(on)
+                    print(f"The {desc} layer is on" + (": " + "; ".join(said) + "." if said else "."))
+                else:
+                    print("No company layer is on: the kit runs on its own.")
+                try:                                 # the guides in the reports folder follow at once (not at setup)
+                    from . import guides as GU, setup as SU_
+                    if SU_.reports_folder() and SU_.reports_folder().is_dir():
+                        for g in ("setup", "build"):
+                            GU.write(g)
+                        print("The guides in your reports folder are updated to match.")
+                except Exception:                    # noqa: BLE001  guides never stop a layer switch
+                    pass
                 return 0
             if args.sub == "sync":
                 LY_.sync()
@@ -1303,12 +1346,25 @@ def _main(argv=None):
     elif c in ("continue", "diagnose", "went-wrong", "problem-report", "log", "health", "fix"):
         from . import selfhelp as SH
         if c == "continue":
-            print("\n".join(SH.continue_lines(args.root)))
+            from . import projectsetup as PS_, projects as PJ_
+            root_ = args.root
+            if PS_.kind(pathlib.Path(root_).resolve()) == "master":       # v1.13.1: never a progress file in the kit
+                ps_ = PJ_.listing(root_)
+                if not ps_:
+                    print("There's no report project yet. Say 'new project <name>' to start one.")
+                    return 0
+                root_ = ps_[0]
+                others_ = [p.name for p in ps_[1:]]
+                print("\n".join(SH.continue_lines(root_)))
+                if others_:
+                    print("Your other projects: " + ", ".join(others_) + " (say 'continue <name>' for one of them).")
+                return 0
+            print("\n".join(SH.continue_lines(root_)))
         elif c == "went-wrong":
             print("\n".join(SH.went_wrong(args.root)))
         elif c == "problem-report":
             f = SH.problem_report(args.root)
-            print(f"The problem report is ready: {f.name}, in the Problem reports folder of your reports folder "
+            print(f"The problem report is ready: {f.name}, {SH.report_place(f)} "
                   "(no data, names or paths in it). Send it to the person who looks after the kit.")
         elif c == "log":
             for r in SH.read_log(args.root, args.last):
@@ -1330,9 +1386,14 @@ def _main(argv=None):
         from . import versioning as VS
         try:
             if args.sub == "back":
-                print(f"Done: {VS.back(args.root, args.which)}. Reopen the report in Desktop to see it.")
+                said_ = VS.back(args.root, args.which)
+                print(f"Done: {said_}. " + ("Reopen the report in Desktop to see it." if VS.has_report(args.root) else
+                                             "There was no report yet at that time; your plan is kept."))
             elif args.sub == "undo-build":
-                print(f"Done: {VS.undo_build(args.root)}. Reopen the report in Desktop to see it.")
+                said_ = VS.undo_build(args.root)
+                print(f"Done: {said_}. " + ("Reopen the report in Desktop to see it." if VS.has_report(args.root) else
+                                             "That was the first build, so there's no report now; your plan is "
+                                             "kept, and 'build' makes it again."))
             elif args.sub == "save":
                 ok, _ = VS.save(args.root, args.why)
                 print("Saved a version." if ok else "Nothing new to save.")
@@ -1470,6 +1531,12 @@ def _main(argv=None):
                 print("pbik: there is no report in this project yet", file=sys.stderr)
                 return 2
             code, lines = D.open_report(args.root, pbip, bridge=args.bridge, wait=not args.no_wait)
+            if code == 0 and not args.no_wait:
+                said = D.calculate(args.root, pbip)
+                if said:                       # its own change: remembered as Desktop's state right after opening
+                    lines.append(said)
+                    D.wait_dirty(args.bridge)   # Desktop marks the recalculation as unsaved a moment later
+                    D.remember_open(args.root, next(pathlib.Path(args.root).glob("*.Report"), None), bridge=args.bridge)
             for ln in lines:
                 print(ln)
             return code
