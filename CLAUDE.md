@@ -41,6 +41,9 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
   batch); "use your best judgement": `pbik ask best`. The plan's Key choices: `pbik plan show --key "Main number: ...
   | alternative; alternative"` first, at most 3. A correction: `pbik notes correction "<text>"`; if it offers, ask,
   and on yes open the "model-notes" window.
+- Approvals: `pbik gate open`, say "A window has opened" and its title, then `pbik gate wait` and carry on by
+  yourself. The approver comes from the Windows sign-in; never ask for a name. Right after going live, ask for one
+  number they already know (or "skip") and run `pbik live known <number>`: say only its verdict, never a value.
 
 ## Accessibility
 - Alt text, WCAG 2.1 AA contrast in every state, no text below 10pt, tab order in reading order: lessons A-01 to A-05

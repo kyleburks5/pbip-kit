@@ -1,0 +1,129 @@
+"""The known-number check at go-live (v1.13): one number the person already knows, compared on this machine.
+
+    pbik live known <number> [--measure "[Revenue]"] [--port N]    compare after going live
+    pbik live known skip                                           no number to compare with
+
+The kit reads the live value of the report's main number (the first key choice's measure, else the first KPI card's)
+through the open Desktop model, compares it with the person's number, and prints only the verdict: "matches" or
+"about X% off". The real value is shown only in a window on the person's screen (never in the chat, a log or a file):
+design/live-check.json keeps the measure's plain name, the verdict and the time. The person's own number is never
+saved either.
+"""
+import datetime, json, pathlib, re, subprocess, tempfile
+
+MATCH = 0.005                       # within 0.5% is a match
+
+
+class KnownError(Exception):
+    pass
+
+
+def parse_number(text):
+    t = str(text).strip().lower().replace(",", "").replace(" ", "")
+    t = re.sub(r"^[^\d\-.]+|[^\d.km%bn]+$", "", t)
+    mult = 1
+    for suf, m in (("bn", 1e9), ("b", 1e9), ("m", 1e6), ("k", 1e3)):
+        if t.endswith(suf):
+            t, mult = t[:-len(suf)], m
+            break
+    pct = t.endswith("%")
+    t = t.rstrip("%")
+    try:
+        v = float(t) * mult
+    except ValueError:
+        raise KnownError(f"I couldn't read {text!r} as a number")
+    return v / 100 if pct else v
+
+
+def verdict(actual, known):
+    if known == 0:
+        return "matches" if abs(actual) < 1e-9 else "doesn't match (you said 0)"
+    off = abs(actual - known) / abs(known)
+    if off <= MATCH:
+        return "matches"
+    pct = round(off * 100) if off >= 0.1 else round(off * 100, 1)
+    return f"about {pct:g}% off"
+
+
+def main_measure(root="."):
+    root = pathlib.Path(root)
+    try:
+        plan = json.loads((root / "design" / "specs" / "plan.json").read_text(encoding="utf-8"))
+        kc = plan.get("keyChoices") or []
+        if kc and kc[0].get("measure"):
+            return kc[0]["measure"]
+    except (OSError, ValueError):
+        pass
+    try:
+        layout = json.loads((root / "design" / "specs" / "layout.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        layout = {}
+    for v in layout.get("visuals", []):
+        if v.get("type") in ("cardVisual", "card", "kpi"):
+            for f in (v.get("bindings") or {}).get("Data", []) + (v.get("bindings") or {}).get("Values", []):
+                if f.startswith("[") or "[" in f:
+                    return f
+    raise KnownError("I can't tell which number is the report's main one: name the measure")
+
+
+def _window(text):
+    """The real value, on the person's screen only."""
+    ps = ("Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show("
+          "[IO.File]::ReadAllText($args[0]), 'Check the number', 'OK', 'Information')")
+    f = pathlib.Path(tempfile.mkstemp(suffix=".txt")[1])
+    try:
+        f.write_text(text, encoding="utf-8")
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps, str(f)], capture_output=True, timeout=1800)
+    finally:
+        f.unlink(missing_ok=True)
+
+
+def _query(root, port):
+    from . import slicerfit as SF, bind as BD
+
+    def q(dax):
+        rep = BD.default_report(root)
+        script = SF.find_run_dax(rep if rep else pathlib.Path(root))
+        if not script:
+            raise KnownError("the query script isn't in this kit")
+        f = pathlib.Path(tempfile.gettempdir()) / "pbik_known.dax"
+        f.write_text(dax, encoding="utf-8")
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-File",
+                            str(f), "-Port", str(SF.require_port(port))], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        f.unlink(missing_ok=True)
+        line = (r.stdout or "").strip().splitlines()[:1]
+        if not line or line[0].startswith("ERROR"):
+            raise KnownError("I couldn't read the number from the live model (is the report open in Desktop?)")
+        return line[0].split(SF.SEP)[0]
+    return q
+
+
+def check(root, known, measure=None, port=None, query=None, window=None, now=None):
+    """Returns the plain verdict line (the only thing the agent sees)."""
+    from . import dataclass_ as DC, plan as PL
+    root = pathlib.Path(root)
+    log = root / "design" / "live-check.json"
+    when = now or datetime.datetime.now().isoformat(timespec="seconds")
+    if str(known).strip().lower() == "skip":
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(json.dumps({"verdict": "skipped", "when": when}, indent=2) + "\n", encoding="utf-8")
+        return "Skipped the number check: you can ask for it any time."
+    st = DC.bind_state(root)
+    if not st or st.get("mode") != "live":
+        raise KnownError("the report isn't live yet: the number check comes right after going live")
+    want = parse_number(known)
+    m = measure or main_measure(root)
+    raw = (query or _query(root, port))(f"EVALUATE ROW ( \"v\", {m} )")
+    try:
+        actual = float(str(raw).replace(",", ""))
+    except ValueError:
+        raise KnownError("the live model didn't give a number for it")
+    v = verdict(actual, want)
+    name = PL.plain_name(m) if hasattr(PL, "plain_name") else m
+    (window or _window)(f"{name}\n\nThe live report shows: {actual:,.2f}\nYou said: {want:,.2f}\n\nResult: {v}.\n\n"
+                        "Only you see these numbers: the chat is told only the result.")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(json.dumps({"measure": name, "verdict": v, "when": when}, indent=2) + "\n", encoding="utf-8")
+    return f"The number check for {name}: {v}." + ("" if v == "matches" else
+                                                     " Worth a look before you share the report.")

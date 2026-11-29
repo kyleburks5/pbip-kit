@@ -309,6 +309,13 @@ def _main(argv=None):
     cim.add_argument("--no-tests", action="store_true", help="don't run the test suites afterwards")
     csr = cor.add_parser("source", help="mark this folder as the place the core is made")
     csr.add_argument("--here", action="store_true", required=True)
+    lv = sub.add_parser("live", help="v1.13 the known-number check at go-live").add_subparsers(dest="sub",
+                                                                                               required=True)
+    lvk = lv.add_parser("known", help="compare one number the person knows (or 'skip'); only the verdict is printed")
+    lvk.add_argument("value")
+    lvk.add_argument("--measure", help="the measure (default: the main number in the key choices)")
+    lvk.add_argument("--port", type=int)
+    lvk.add_argument("--root", default=".")
     ak = sub.add_parser("ask", help="v1.13 the question cap: put, answer, best").add_subparsers(dest="sub",
                                                                                                 required=True)
     akp = ak.add_parser("put", help="ask a batch: --q <question> --default <answer>, repeated")
@@ -1112,9 +1119,9 @@ def _main(argv=None):
                 return 0 if GT.run(args.gate, args.root) == "approved" else 1
             elif args.sub == "open":
                 d = GT.open_window(args.gate, args.root)
-                print(f"The approval window ({d['task']}) is open in front of your other windows: check it, then "
-                      "click Yes or No" + (" (screen control is on, so it also asks for the code in its picture)."
-                                           if GT.needs_code() else "."))
+                print(f"A window has opened in front of your other windows: {d['task']}. Check it, then click Yes "
+                      "or No" + (" (it also asks for the code in its picture)." if GT.needs_code() else ".")
+                      + " I'll carry on as soon as you answer.")
                 print("next: I'll wait for your answer")
             elif args.sub == "wait":
                 r = GT.wait(args.gate, args.root, timeout=args.minutes * 60,
@@ -1208,6 +1215,14 @@ def _main(argv=None):
                 print(f"made layers/{d.name}/ with every plug-in folder; make it active with pbik layer use {d.name}")
                 return 0
         except LY_.LayerError as e:
+            print(f"pbik: {e}", file=sys.stderr)
+            return 2
+    elif c == "live":
+        from . import knownnumber as KN
+        try:
+            print(KN.check(args.root, args.value, args.measure, args.port))
+            return 0
+        except KN.KnownError as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
     elif c == "ask":

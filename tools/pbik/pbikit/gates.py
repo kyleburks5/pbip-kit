@@ -37,14 +37,50 @@ def _h(*parts):
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
 
 
-def approver(root):
-    r = subprocess.run(["git", "config", "user.name"], cwd=root, capture_output=True, text=True)
-    name = (r.stdout or "").strip()
+def approver(root=None):
+    """v1.13: who approved, from the Windows sign-in (never a typed name): the work account (whoami /upn) when there
+    is one, else DOMAIN\\user, else the login name."""
+    if os.environ.get("PBIK_APPROVER"):                     # tests
+        return os.environ["PBIK_APPROVER"]
+    if os.name == "nt":
+        try:
+            r = subprocess.run(["whoami", "/upn"], capture_output=True, text=True, timeout=10)
+            upn = (r.stdout or "").strip()
+            if r.returncode == 0 and "@" in upn:
+                return upn
+        except (OSError, subprocess.SubprocessError):
+            pass
+        dom, user = os.environ.get("USERDOMAIN", ""), os.environ.get("USERNAME", "")
+        if user:
+            return f"{dom}\\{user}" if dom else user
     try:
-        login = getpass.getuser()
+        return getpass.getuser()
     except Exception:                                       # noqa: BLE001
-        login = ""
-    return f"{name or login} ({login})" if name and login and login.lower() not in name.lower() else (name or login)
+        return "this computer's user"
+
+
+# v1.13: every approval window in plain words: what happens, what's safe, and only the details that need a look
+SAFE = {"synth-approve": "Nothing real is copied: the kit makes up rows in the same shape. You can change this later.",
+        "map-approve": "Only names are matched; no data is read or copied.",
+        "model-approve": "Your report is kept as it is; the made-up model is remade to match the changes.",
+        "bind-live": "A backup is kept, and 'Back to the made-up model' undoes it. No real data is copied into the "
+                     "project.",
+        "bind-local": "Files you didn't change while live come back exactly as they were.",
+        "class-lower": "Nothing in the report changes; only what the kit may do with it.",
+        "pack-register": "Only the model's description and made-up rows are shared, never real data.",
+        "model-notes": "Only this note is added; nothing else changes."}
+
+
+def window_text(gate, doc, extra=""):
+    lines = ["What happens", doc["summary"].strip(), "", "What's safe", SAFE.get(gate, "Saying No changes nothing.")]
+    att = [x for x in (doc.get("details") or "").splitlines() if x.strip()]
+    if att:
+        lines += ["", "Check these"] + [f"- {x}" for x in att[:3]] + \
+            ([f"- and {len(att) - 3} more (Show details)"] if len(att) > 3 else [])
+    if extra:
+        lines += ["", extra.strip()]
+    lines += ["", "No (cancel) changes nothing."]
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- what each gate approves
@@ -249,7 +285,7 @@ def current_hash(gate, root, args):
     tmp_root = pathlib.Path(root)
     saved = read_json(gate_dir(tmp_root) / f"{gate}.json")
     doc = prepare(gate, tmp_root, **{k: v for k, v in args.items() if k in (
-        "report", "pack", "from_", "workspace", "model", "mid", "to_class", "to")})
+        "report", "pack", "from_", "workspace", "model", "mid", "to_class", "to", "note")})
     write_json(gate_dir(tmp_root) / f"{gate}.json", saved)       # prepare again must not move the prepared file
     return doc["hash"]
 
@@ -290,7 +326,7 @@ $sd.Add_Click({
     foreach ($c in @($l, $pic, $box, $msg, $y, $n)) { $c.Top += 260 } }
 })
 $l = New-Object Windows.Forms.Label
-$l.Text = if ($withCode) { 'Screen control is on in a chat, so: type the code in the picture, then click Yes, approve.' } else { 'Approve this? Click Yes, approve or No.' }
+$l.Text = if ($withCode) { 'Type the code in the picture, then click Yes. (Screen control is on, or your company asks for the code.)' } else { 'Click Yes to go ahead, or No: No changes nothing.' }
 $l.SetBounds(16, 314, 732, 22); $l.Font = New-Object Drawing.Font('Segoe UI', 10)
 $bmp = New-Object Drawing.Bitmap 220, 64
 $g = [Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'; $g.Clear([Drawing.Color]::White)
@@ -310,8 +346,8 @@ $pic.AccessibleName = 'approval code picture'
 $box = New-Object Windows.Forms.TextBox; $box.SetBounds(256, 360, 120, 32); $box.MaxLength = 4
 $box.Font = New-Object Drawing.Font('Consolas', 16); $box.CharacterCasing = 'Upper'
 $msg = New-Object Windows.Forms.Label; $msg.SetBounds(392, 366, 356, 22); $msg.ForeColor = [Drawing.Color]::DarkRed
-$y = New-Object Windows.Forms.Button; $y.Text = 'Yes, approve'; $y.SetBounds(476, 430, 132, 34)
-$n = New-Object Windows.Forms.Button; $n.Text = 'No'; $n.SetBounds(620, 430, 128, 34)
+$y = New-Object Windows.Forms.Button; $y.Text = 'Yes'; $y.SetBounds(476, 430, 132, 34)
+$n = New-Object Windows.Forms.Button; $n.Text = 'No (cancel)'; $n.SetBounds(620, 430, 128, 34)
 $script:result = 1; $script:tries = 0
 $y.Add_Click({
   if (-not $withCode) { $script:result = 0; $f.Close(); return }
@@ -434,7 +470,8 @@ def confirm_from_dialog(prompt):
 
 PLAIN_DONE = {"synth-approve": "The model is approved.", "map-approve": "The name map is approved.",
               "model-approve": "The model changes are approved.",
-              "bind-live": "The report is on the live model now (checked).",
+              "bind-live": "The report is on the live model now (checked). Next: tell me one number you already "
+                           "know from it (or say skip), and I'll check the report shows the same.",
               "bind-local": "The report is back on the synthetic model (checked).",
               "class-lower": "The data class is loosened.", "pack-register": "The model pack is shared.",
               "model-notes": "The note is in the model's notes."}
@@ -468,7 +505,7 @@ def run(gate, root=".", dialog=None, out=print, person=None):
     _lock(gate, True)
     try:
         d = dialog or windows_dialog
-        whole = doc["summary"] + ("\n\n" + extra if extra else "")
+        whole = window_text(gate, doc, extra)
         try:
             ans = _answer(d(doc["task"], doc["summary"], code=code, details=extra))
         except TypeError:                                       # an older stub: (title, text[, code])

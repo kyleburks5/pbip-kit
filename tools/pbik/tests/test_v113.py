@@ -299,5 +299,60 @@ class ShowDontAsk(unittest.TestCase):
             self.assertIn("Only the model's owner", doc["summary"])
 
 
+from pbikit import knownnumber as KN  # noqa: E402
+
+
+class PlainApprovals(unittest.TestCase):
+    def test_window_in_plain_words(self):
+        doc = {"summary": "Connect the report to Sales.", "details": "\n".join(f"name {i} is Name {i}" for i in range(6))}
+        text = GT.window_text("bind-live", doc)
+        for part in ("What happens", "What's safe", "Check these", "and 3 more (Show details)", "No (cancel) changes nothing"):
+            self.assertIn(part, text)
+        self.assertNotIn("name 4 is", text, "only what needs attention")
+        for jargon in ("bind map", "TMDL", "contract"):
+            self.assertNotIn(jargon, GT.window_text("synth-approve", {"summary": "x"}))
+
+    def test_approver_from_the_sign_in_and_code_rule(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("PBIK_APPROVER", None)
+            who = GT.approver()
+            self.assertTrue(who and "(" not in who, "a sign-in name, never typed")
+        with Env() as e, mock.patch.object(GT, "screen_control_active", return_value=False):
+            os.environ.pop("PBIK_GATE_CODE", None)
+            self.assertFalse(GT.needs_code())
+        with Env("example") as e, mock.patch.object(GT, "screen_control_active", return_value=False):
+            os.environ.pop("PBIK_GATE_CODE", None)
+            self.assertTrue(GT.needs_code(), "the layer asks for the code always")
+
+
+class KnownNumber(unittest.TestCase):
+    def live(self, root):
+        (root / ".pbik" / "bind").mkdir(parents=True)
+        (root / ".pbik" / "bind" / "state.json").write_text(json.dumps({"mode": "live", "model": "M"}), encoding="utf-8")
+
+    def test_only_the_verdict_leaves_the_window(self):
+        with Env() as e:
+            p = proj(e.root / "p", "public")
+            with self.assertRaises(KN.KnownError):
+                KN.check(p, "1,200", "[Revenue]", query=lambda d: "1199")      # not live yet
+            self.live(p)
+            shown = []
+            line = KN.check(p, "1.2m", "[Revenue]", query=lambda d: "1203456.78", window=shown.append)
+            self.assertIn("matches", line)
+            self.assertNotIn("1203456", line)
+            self.assertNotIn("1,203,456", line)
+            self.assertIn("1,203,456.78", shown[0], "the real value only in the window")
+            log = (p / "design" / "live-check.json").read_text(encoding="utf-8")
+            self.assertNotIn("1203456", log)
+            self.assertNotIn("1200000", log, "the person's number isn't saved either")
+            line = KN.check(p, "1000000", "[Revenue]", query=lambda d: "1203456", window=lambda t: None)
+            self.assertIn("about 20% off", line)
+            self.assertIn("Skipped", KN.check(p, "skip"))
+
+    def test_numbers_people_type(self):
+        for text, v in (("1,234", 1234), ("$1.5k", 1500), ("2.5M", 2.5e6), ("12%", 0.12), ("-40", -40)):
+            self.assertAlmostEqual(KN.parse_number(text), v)
+
+
 if __name__ == "__main__":
     unittest.main()
