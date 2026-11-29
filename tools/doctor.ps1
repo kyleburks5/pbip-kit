@@ -236,6 +236,11 @@ if ($py) {
     if ($bh) { Report 'PASS' 'Bring-home items' ((($bh -as [string]) -replace '^bring-home items open: ', '') + ' open (take them to the core at the next merge)') }
     $sy = ($ly | Where-Object { $_ -match 'out of step' } | Select-Object -First 1)
     if ($sy) { Report 'WARN' 'Layer files' 'the Claude Code / Copilot files from the layer are out of step' 'the agent runs: pbik layer sync' }
+    if (Test-Path (Join-Path $root 'tools\export_check.py')) {
+        $hp = (& git -C $root config core.hooksPath 2>$null)
+        if ($hp -eq 'tools/hooks/git') { Report 'PASS' 'Export gate' 'the export check runs before every commit, tag, release and push' }
+        else { Report 'WARN' 'Export gate' 'the export check is not switched on as a gate for commits, tags and pushes' 'the agent runs: git config core.hooksPath tools/hooks/git (pbik core source --here does it)' }
+    }
     $cv = (& python (Join-Path $root 'tools\pbik\pbik.py') core verify 2>&1)
     $cvHead = (($cv | Select-Object -First 1) -as [string]).Trim()
     if ($LASTEXITCODE -eq 0) { Report 'PASS' 'Core' $cvHead }

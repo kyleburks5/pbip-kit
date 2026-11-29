@@ -244,6 +244,7 @@ def mini_kit(root, version="1.0.0", pbik="0.29.0", work="0.27.0", files=None):
                                       encoding="utf-8")
     (root / "MERGE-NOTES.md").write_text(f"**Last work kit version: pbik {work}**\n", encoding="utf-8")
     (root / ".gitignore").write_text("kit.local.json\n.pbik/\nprojects/\nreleases/\n", encoding="utf-8")
+    shutil.copy(KIT / "tools" / "export_check.py", root / "tools" / "export_check.py")   # v1.13.1: the release gate
     for rel, text in (files or {}).items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(text, encoding="utf-8")
@@ -299,6 +300,17 @@ class CoreRecord(unittest.TestCase):
         src2 = mini_kit(self.tmp / "n")
         with self.assertRaises(CO.CoreError):
             CO.release(src2, out=self.say)          # not where the core is made
+
+    def test_release_stops_on_an_export_finding(self):
+        """v1.13.1: any export finding stops the release, in plain words, and writes nothing."""
+        bs = "\\"
+        src = mini_kit(self.tmp / "leaky", files={"docs/a.md": f"from C:{bs}Users{bs}someone{bs}kit\n"})
+        CO.mark_source(src)
+        with self.assertRaises(CO.CoreError) as cm:
+            CO.release(src, out=self.say)
+        self.assertIn("nothing was released", str(cm.exception))
+        self.assertFalse((src / CO.MANIFEST).exists())
+        self.assertFalse((src / "releases").exists())
 
     def test_release_zip_and_changelog(self):
         src, zf, man = self.release()

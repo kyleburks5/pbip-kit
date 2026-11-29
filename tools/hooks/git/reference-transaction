@@ -1,0 +1,19 @@
+#!/bin/sh
+# pbip-kit hard gate (v1.13.1): making a tag runs the export check (and checks the tag's own message); any finding
+# stops the tag. Only tags made here are checked: other ref updates (commits, branches, tags fetched from a remote)
+# pass straight through. This hook can't be skipped with --no-verify.
+[ "$1" = "prepared" ] || exit 0
+case "$GIT_REFLOG_ACTION" in fetch*|pull*|clone*) exit 0 ;; esac
+root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+[ -f "$root/tools/export_check.py" ] || exit 0
+zero=0000000000000000000000000000000000000000
+oids=""
+while read -r old new ref; do
+  case "$ref" in
+    refs/tags/*) [ "$new" != "$zero" ] && oids="$oids $new" ;;
+  esac
+done
+[ -n "$oids" ] || exit 0
+py=$(command -v python || command -v python3 || command -v py)
+[ -n "$py" ] || { echo "Stopped: Python isn't available, so the export check can't run and nothing was tagged." >&2; exit 1; }
+exec "$py" "$root/tools/export_check.py" --hook tag --tag-objects $oids </dev/null

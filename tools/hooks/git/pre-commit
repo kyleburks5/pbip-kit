@@ -1,0 +1,8 @@
+#!/bin/sh
+# pbip-kit hard gate (v1.13.1): the export check runs before every commit; any finding stops it.
+# Switched on with `git config core.hooksPath tools/hooks/git` (pbik core source --here does it).
+root=$(git rev-parse --show-toplevel) || exit 1
+[ -f "$root/tools/export_check.py" ] || exit 0
+py=$(command -v python || command -v python3 || command -v py)
+[ -n "$py" ] || { echo "Stopped: Python isn't available, so the export check can't run and nothing was committed." >&2; exit 1; }
+exec "$py" "$root/tools/export_check.py" --hook pre-commit

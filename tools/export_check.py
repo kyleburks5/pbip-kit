@@ -4,6 +4,10 @@
     python tools/export_check.py --names "A B" extra names to look for (git user.name and the login are always used)
     python tools/export_check.py --root <repo>  the same rules on another repository (the examples), as a public one
     python tools/export_check.py --public      this repository as if it were going public (v1.12.6)
+    python tools/export_check.py --hook <pre-commit|commit-msg|tag|pre-push|release> [--message-file F]
+                                               the hard gate (v1.13.1): git's hooks (tools/hooks/git, switched on with
+                                               core.hooksPath) and `pbik core release` run it; any finding stops the
+                                               commit, tag, push or release with a plain message (exit 1)
 
 Looks for personal paths (C:\\Users\\<name>, /Users/<name>, /home/<name>), user names, email addresses, secrets
 (keys, tokens, passwords, connection secrets), report project files (projects/, each its own repository), real
@@ -219,6 +223,52 @@ def run(extra_names=(), allow_path=ALLOW, out=print, public=False):
     return found
 
 
+ACTIONS = {"pre-commit": ("commit", "committed"), "commit-msg": ("commit", "committed"), "tag": ("tag", "tagged"),
+           "pre-push": ("push", "pushed"), "release": ("release", "released")}
+
+
+def stop_message(found, hook):
+    """The plain message when the gate stops something (None when there is nothing to stop)."""
+    items = [x for c in found for x in found[c]]
+    if not items:
+        return None
+    what, done = ACTIONS.get(hook, ("step", "done"))
+    lines = [f"Stopped: the export check found {len(items)} thing(s) that must not leave this laptop, so nothing was "
+             f"{done}."]
+    lines += [f"  - {x}" for x in items[:10]] + ([f"  - and {len(items) - 10} more"] if len(items) > 10 else [])
+    lines += [f"Fix each one (or, for something made up or meant to be public, list it with its reason in "
+              f"tools/export_allow.txt), then {what} again. The gate can't be skipped."]
+    return "\n".join(lines)
+
+
+def extra_findings(hook, message_file=None, tag_objects=(), extra_names=(), allow_path=ALLOW):
+    """What the hook itself brings: the commit message being written, or the tag being made."""
+    allow = allow_list(allow_path)
+    words = name_words(extra_names)
+    found = {c: [] for c in CHECKS}
+    if message_file:
+        try:
+            msg = pathlib.Path(message_file).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            msg = ""
+        msg = "\n".join(ln for ln in msg.splitlines() if not ln.startswith("#"))
+        scan_text("the commit message", msg, words, allow, found)
+    for oid in tag_objects:
+        if git("cat-file", "-t", oid).strip() == "tag":
+            scan_text("the tag's message", git("cat-file", "-p", oid).split("\n\n", 1)[-1], words, allow, found)
+    return found
+
+
+def gate(hook, message_file=None, tag_objects=(), extra_names=(), allow_path=ALLOW):
+    """Run the whole check for a hook; returns (exit code, plain message or None)."""
+    found = run(extra_names, allow_path=allow_path, out=lambda *a: None)
+    more = extra_findings(hook, message_file, tag_objects, extra_names, allow_path)
+    for c, v in more.items():
+        found.setdefault(c, []).extend(v)
+    msg = stop_message(found, hook)
+    return (1, msg) if msg else (0, None)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--names", default="", help="extra names (space- or comma-separated) to look for")
@@ -226,6 +276,9 @@ def main(argv=None):
                                    "or in tools/; v1.12: the examples repository); checked as public")
     ap.add_argument("--public", action="store_true", help="also the public checks: the private UDF library and "
                                                           "company layers never go public")
+    ap.add_argument("--hook", choices=sorted(ACTIONS), help="the hard gate for git's hooks and the release")
+    ap.add_argument("--message-file", help="commit-msg: the message being written")
+    ap.add_argument("--tag-objects", nargs="*", default=[], help="tag: the tag objects being made")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")
     allow = ALLOW
@@ -234,7 +287,15 @@ def main(argv=None):
         KIT = pathlib.Path(a.root).resolve()
         allow = next((f for f in (KIT / "export_allow.txt", KIT / "tools" / "export_allow.txt") if f.exists()),
                      KIT / "export_allow.txt")
-    found = run([x for x in re.split(r"[,\s]+", a.names) if x], allow_path=allow, public=a.public or bool(a.root))
+    names = [x for x in re.split(r"[,\s]+", a.names) if x]
+    if a.hook:
+        code, msg = gate(a.hook, a.message_file, a.tag_objects, names, allow)
+        if msg:
+            print(msg, file=sys.stderr)
+        return code
+    found = run(names, allow_path=allow, public=a.public or bool(a.root))
+    if any(found.values()):
+        print("\n" + stop_message(found, "push").replace("nothing was pushed", "nothing should be pushed"))
     return 1 if any(found.values()) else 0
 
 

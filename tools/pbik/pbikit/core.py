@@ -140,6 +140,38 @@ def mark_source(root=None):
     root = pathlib.Path(root or KIT)
     (root / SOURCE_MARK).parent.mkdir(parents=True, exist_ok=True)
     (root / SOURCE_MARK).write_text(str(root.resolve()) + "\n", encoding="utf-8")
+    hooks_on(root)
+
+
+HOOKS = "tools/hooks/git"
+
+
+def hooks_on(root=None):
+    """v1.13.1: switch on the kit's git hooks (the export check before every commit, tag and push)."""
+    root = pathlib.Path(root or KIT)
+    if (root / HOOKS).is_dir():
+        subprocess.run(["git", "config", "core.hooksPath", HOOKS], cwd=root, capture_output=True)
+
+
+def hooks_are_on(root=None):
+    root = pathlib.Path(root or KIT)
+    r = subprocess.run(["git", "config", "core.hooksPath"], cwd=root, capture_output=True, text=True)
+    return r.stdout.strip().replace("\\", "/") == HOOKS
+
+
+def export_gate(root, hook="release"):
+    """The export check as a hard gate (v1.13.1): (exit code, plain message). The check comes from the kit being
+    released, so it checks that kit's own files, commits and tags."""
+    import importlib.util
+    f = pathlib.Path(root) / "tools" / "export_check.py"
+    if not f.exists():
+        return 1, ("Stopped: this kit has no export check (tools/export_check.py), so nothing can be released from "
+                   "it. Put it back from the last core release.")
+    spec = importlib.util.spec_from_file_location("export_check_gate", f)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    code, msg = mod.gate(hook)
+    return code, msg
 
 
 def drift(root=None, man=None):
@@ -226,6 +258,10 @@ def release(root=None, out_dir=None, today=None, out=print, force_not_source=Fal
     prev = read_manifest(root)
     if prev and vt(kv) < vt(prev.get("version", "0")):
         raise CoreError(f"core {kv} is below the last release {prev.get('version')}: add a newer row to VERSIONS.md")
+    code, msg = export_gate(root, "release")        # v1.13.1: any finding stops the release
+    if code:
+        raise CoreError(msg)
+    hooks_on(root)                                   # and the commit, tag and push that follow are gated too
     man = build_manifest(root, today=today)
     (root / MANIFEST).write_text(json.dumps(man, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     dest = pathlib.Path(out_dir) if out_dir else root / "releases"

@@ -259,6 +259,71 @@ class ExportCheckTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_any_finding_blocks_commit_tag_release_and_push(self):
+        """v1.13.1: the export check is a hard gate. With the kit's hooks on, a finding stops a commit (its files or
+        its message), a tag, a release and a push, with a plain message, and the remote stays as it was."""
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        try:
+            def g(*a, cwd=None, ok=True):
+                r = subprocess.run(["git", *a], cwd=cwd or tmp / "w", capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace")
+                if ok:
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                return r
+            g("init", "-q", "--bare", "-b", "main", str(tmp / "remote.git"), cwd=tmp)
+            g("clone", "-q", str(tmp / "remote.git"), str(tmp / "w"), cwd=tmp)
+            w = tmp / "w"
+            (w / "tools").mkdir()
+            shutil.copy(KIT / "tools" / "export_check.py", w / "tools" / "export_check.py")
+            for k, v in (("user.name", "Quinn Zebulon"), ("user.email", "quinn@example.com"),
+                         ("core.hooksPath", str(KIT / "tools" / "hooks" / "git"))):
+                g("config", k, v)
+            (w / "notes.md").write_text("made-up notes\n", encoding="utf-8")
+            g("add", "-A")
+            g("commit", "-q", "-m", "clean start")
+            g("push", "-q", "origin", "main")
+            remote = lambda: g("ls-remote", str(tmp / "remote.git"), "main").stdout.split()[0]   # noqa: E731
+            before = remote()
+            bs = "\\"
+            bad = f"see C:{bs}Users{bs}someone{bs}kit\n"          # built here, so the kit stays clean
+            (w / "leak.md").write_text(bad, encoding="utf-8")
+            g("add", "-A")
+            r = g("commit", "-q", "-m", "add notes", ok=False)
+            self.assertNotEqual(r.returncode, 0, "a finding stops the commit")
+            self.assertIn("Stopped: the export check found 1 thing(s)", r.stderr)
+            self.assertIn("nothing was committed", r.stderr)
+            self.assertIn("leak.md", r.stderr)
+            g("rm", "-q", "--cached", "leak.md")
+            (w / "ok.md").write_text("fine\n", encoding="utf-8")
+            g("add", "ok.md")
+            r = g("commit", "-q", "-m", f"from C:{bs}Users{bs}someone{bs}Desktop", ok=False)
+            self.assertNotEqual(r.returncode, 0, "the commit message is checked too")
+            g("-c", "core.hooksPath=" + str(tmp / "no-hooks"), "add", "-A")       # a bad commit made without the gate
+            g("-c", "core.hooksPath=" + str(tmp / "no-hooks"), "commit", "-q", "-m", "made before the gate")
+            r = g("push", "origin", "main", ok=False)
+            self.assertNotEqual(r.returncode, 0, "the push is blocked")
+            self.assertIn("nothing was pushed", r.stderr)
+            self.assertEqual(remote(), before, "the remote is unchanged")
+            r = g("tag", "-a", "v9.9.9", "-m", "a release", ok=False)
+            self.assertNotEqual(r.returncode, 0, "the tag is blocked")
+            self.assertIn("nothing was tagged", r.stderr)
+            self.assertEqual(g("tag", "-l").stdout.strip(), "")
+            sys.path.insert(0, str(KIT / "tools" / "pbik"))
+            from pbikit import core as CO
+            code, msg = CO.export_gate(w, "release")
+            self.assertEqual(code, 1)
+            self.assertIn("nothing was released", msg)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_the_gate_is_on_here(self):
+        """The kit's hooks are switched on in the kit where the core is made (doctor warns elsewhere)."""
+        sys.path.insert(0, str(KIT / "tools" / "pbik"))
+        from pbikit import core as CO
+        if not CO.is_source(KIT):
+            self.skipTest("not where the core is made")
+        self.assertTrue(CO.hooks_are_on(KIT), "git config core.hooksPath tools/hooks/git")
+
     def test_documented(self):
         text = (KIT / "README.md").read_text(encoding="utf-8")
         self.assertIn("export_check.py", text)

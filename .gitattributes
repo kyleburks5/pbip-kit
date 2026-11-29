@@ -1,2 +1,5 @@
 # Vendored DAX Lib packages stay byte-for-byte as published (vendored.py --check compares SHA-256s)
 design/udf/vendor/** -text
+
+# v1.13.1: git runs these with sh: LF line ends
+tools/hooks/git/* text eol=lf

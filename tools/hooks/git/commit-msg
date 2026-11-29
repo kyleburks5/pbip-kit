@@ -1,0 +1,7 @@
+#!/bin/sh
+# pbip-kit hard gate (v1.13.1): the commit message is checked too (names, paths, emails, secrets).
+root=$(git rev-parse --show-toplevel) || exit 1
+[ -f "$root/tools/export_check.py" ] || exit 0
+py=$(command -v python || command -v python3 || command -v py)
+[ -n "$py" ] || { echo "Stopped: Python isn't available, so the export check can't run and nothing was committed." >&2; exit 1; }
+exec "$py" "$root/tools/export_check.py" --hook commit-msg --message-file "$1"
