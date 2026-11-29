@@ -1,4 +1,4 @@
-# pbik 0.29.0
+# pbik 0.30.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -497,7 +497,7 @@ adds, the policies in effect and the open bring-home items; `check` refuses a po
 a command named like a core one, and a guard that would lift restricted; `new` makes an empty layer with every
 plug-in folder. Without a layer every hook gives the core's own behaviour.
 
-### `core verify | release [--out DIR] | import <zip> [--dry-run] [--first] [--allow-older] [--no-tests] | source --here`
+### `core verify | release [--out DIR] | import <source> [--into KIT] [--expect FP] [--dry-run] [--first] [--allow-older] [--no-tests] | source --here`
 The core fingerprint (pbikit/core.py). `verify` compares every core file with core-manifest.json (SHA-256, text with
 LF line ends) and lists what changed, was removed or was added; exit 1 on any difference, except where the core is
 made (`source --here`), where they are unreleased edits. `release` (only there) checks pbik is above the last work kit
@@ -505,6 +505,10 @@ version in MERGE-NOTES.md, writes core-manifest.json and `releases/pbip-kit-core
 changelog. `import` refuses while the core has local edits (and lists them), checks the zip against its own manifest,
 backs up the old core in `.pbik/core-backups/`, removes every old core file, writes the new ones, keeps `layers/`,
 `projects/` and kit.local.json, syncs the layer and runs every suite. `--first` is for a kit with no core record yet.
+v1.12.7: the source is a release zip, GitHub's download of a release tag (the zip, or the extracted folder) or a
+checkout of the tag, each checked file by file against its core-manifest.json; `--into` names the kit (run the
+downloaded core's pbik into a kit that has no `core import` yet); `--expect` refuses a different core fingerprint
+(`verify` shows it). `layer use example` is refused in a kit with a company layer unless `--example`.
 
 ### `desktop observe <Report> --desktop X [--released YYYY-MM]` and `desktop basetheme [--root .]`
 v1.12.2 (pbikit/basetheme.py). `observe` records what a Desktop release writes, from a report that Desktop made and

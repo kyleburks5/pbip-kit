@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.12.6
+# Merge notes: v1.5 to v1.12.7
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -294,7 +294,7 @@ has the core-and-layers rule.
 
 **Settings**: kit.local.json (git-ignored): `layer`, `targetDesktop`, `allowPreviewVisuals`, `harnessBrowser`.
 
-**Tests**: every suite and the regression suite, unchanged from v1.12.5 (the new `layers` suite adds 20 tests).
+**Tests**: every suite and the regression suite, unchanged from v1.12.5 (the new `layers` suite adds 20 tests; 25 from v1.12.7).
 
 ## Step 2 for the work kit: a work layer, then this core
 
@@ -331,16 +331,42 @@ or a commit message that comes back home.
    - the work version is work-only: it moves into the layer under its own name (a module such as
      `kpicards_work.py` is a layer test or command concern, not a core file).
    Never keep an edited copy of a core file: the next import would remove it.
-5. **Import this core.** On the work machine: `pbik core import <pbip-kit-core-1.12.6.zip> --first --dry-run`, read
-   the list, then the same without `--dry-run`. `--first` is needed once, because the work kit has no core record
-   yet: every file outside `layers/`, `projects/` and kit.local.json is replaced, which is why step 3 comes first.
-   The old files are kept in a backup zip in `.pbik/core-backups/` (and in git).
-6. **Set this machine**: `pbik layer use work`, `pbik machine set targetDesktop 2.155.756.0` (or the work Desktop of
-   the day), `pbik machine set allowPreviewVisuals off`. Then `pbik layer check work` (fix what it lists),
-   `pbik core verify` (all match), `tools/doctor.ps1`,
-   and `python tools/run_tests.py --regression` (core suites on the core alone, then the work layer's tests).
-7. **Record the work version** in the "Last work kit version" line above and commit. From now on a core update is
-   `pbik core import <zip>` (no `--first`): it refuses while a core file has a local edit and lists it.
+5. **Get the core onto the work laptop: the GitHub download of the release tag.** Take core **1.12.7** (1.12.6
+   can't import from outside a kit or read a tag download). Nothing is uploaded separately: the tag is the release,
+   and its committed `core-manifest.json` is the record the download is checked against, file by file.
+   1. In a browser signed in to GitHub (an account with access to the maintainer's private `pbip-kit` repository),
+      open the repository's **Tags** page, find **v1.12.7** and choose **zip** (or pick the tag in the branch menu,
+      then **Code > Download ZIP**). This gives `pbip-kit-1.12.7.zip`.
+      (If git can reach GitHub from the laptop, a checkout works the same:
+      `git clone --branch v1.12.7 --depth 1 <repository URL> C:\kitcore\pbip-kit-1.12.7`.)
+   2. Extract it to a **short** folder, `C:\kitcore` (right-click > Extract All > `C:\kitcore`), giving
+      `C:\kitcore\pbip-kit-1.12.7`. A short folder matters: some file names in the core are long, and Windows
+      Explorer stops at 260 characters.
+   3. Note the core fingerprint: the first 12 characters shown after "fingerprint" by `pbik core verify` on the
+      maintainer's machine, also written in the v1.12.7 tag's message on GitHub.
+6. **Import it, from the downloaded core into the work kit.** The work kit's own pbik has no `core import` yet, so
+   the agent runs the downloaded core's pbik and names the work kit with `--into`:
+   - `python C:\kitcore\pbip-kit-1.12.7\tools\pbik\pbik.py core import C:\kitcore\pbip-kit-1.12.7 --into <work kit folder> --first --expect <fingerprint> --dry-run`
+   - read the list, then the same command without `--dry-run`.
+   It refuses a download that doesn't match its manifest (a changed, missing or extra file) or a different
+   fingerprint. `--first` is needed once, because the work kit has no core record yet: every file outside
+   `layers/`, `projects/` and kit.local.json is replaced, which is why step 3 comes first. The old files are kept in
+   a backup zip in `.pbik/core-backups/` (and in git). The import then runs every test suite and says the result.
+   `C:\kitcore` can be deleted afterwards.
+7. **Set this machine.** No layer is ever turned on by itself: an imported kit runs as the core alone until a layer
+   is chosen, and the made-up example layer is refused in a kit that has a company layer (doctor warns if it is
+   on). So, in the work kit: `pbik layer use work`, `pbik machine set targetDesktop 2.155.756.0` (or the work
+   Desktop of the day), `pbik machine set allowPreviewVisuals off`. Then `pbik layer check work` (fix what it
+   lists), `pbik core verify` (all match, with the fingerprint from step 5), `tools/doctor.ps1`, and
+   `python tools/run_tests.py --regression` (core suites on the core alone, then the work layer's tests).
+8. **Record the work version** in the "Last work kit version" line above and commit.
+
+**Every later core update** (from the work kit's own pbik, no `--first`): the maintainer releases the core
+(`pbik core release`), commits, tags `v<version>` with the fingerprint in the tag's message and pushes the tag. At
+work: download that tag's zip and extract it to `C:\kitcore` as above, then
+`python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
+`--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
+bring-home list first).
 
 ## Known conflicts with a work kit
 

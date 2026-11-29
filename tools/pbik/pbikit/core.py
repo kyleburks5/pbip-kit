@@ -188,7 +188,8 @@ def verify(root=None, out=print):
         out(str(e))
         return 2
     lines = drift_lines(d)
-    head = f"core {man.get('version')} (pbik {man.get('pbik')}, released {man.get('released')})"
+    head = (f"core {man.get('version')} (pbik {man.get('pbik')}, released {man.get('released')}, fingerprint "
+            f"{str(man.get('sha256', ''))[:12]})")
     if not lines:
         out(f"{head}: all {man.get('count')} core files match the release"
             + ("" if d["added"] is not None else " (git isn't available, so added files weren't looked for)") + ".")
@@ -256,32 +257,88 @@ def _safe(name):
     return not (n.startswith("/") or re.match(r"^[A-Za-z]:", n) or ".." in n.split("/"))
 
 
-def read_release(zpath):
-    """(manifest, {path: bytes}) of a release zip, every file checked against the manifest."""
-    try:
-        z = zipfile.ZipFile(zpath)
-    except (OSError, zipfile.BadZipFile) as e:
-        raise CoreError(f"{pathlib.Path(zpath).name} isn't a core release zip ({e})")
-    with z:
-        names = [n for n in z.namelist() if not n.endswith("/")]
-        bad = [n for n in names if not _safe(n)]
-        if bad:
-            raise CoreError(f"the zip has unsafe paths ({bad[0]}): not imported")
+def _skippable(rel):
+    """Files in a downloaded or checked-out core that aren't part of it: git's own folder, Python caches (running
+    pbik from the download makes them), and paths that are never core (local settings, releases, .pbik/)."""
+    rel = rel.replace("\\", "/")
+    return rel.startswith(".git/") or rel == ".git" or not is_core(rel)
+
+
+def _walk(folder):
+    folder = pathlib.Path(folder)
+    out = []
+    for dp, dns, fns in os.walk(_lp(folder)):
+        dns[:] = [d for d in dns if d not in (".git", "__pycache__")]
+        for fn in fns:
+            full = os.path.join(dp, fn)
+            rel = os.path.relpath(full, _lp(folder)).replace("\\", "/")
+            out.append(rel)
+    return out
+
+
+def read_release(src):
+    """(manifest, {path: bytes}, kind) of a core source, every file checked against its manifest. A source is:
+    - a release zip (`pbik core release`: the manifest in _release/manifest.json);
+    - GitHub's download of a tag (Code > Download ZIP, or the tag's zip: one top folder holding core-manifest.json),
+      as the zip or extracted;
+    - a folder: an extracted download or a git checkout of the tag (core-manifest.json at its root)."""
+    p = pathlib.Path(src)
+    name = p.name
+    if os.path.isdir(_lp(p)):
+        mf = p / MANIFEST
+        if not os.path.isfile(_lp(mf)):
+            inner = [d for d in p.iterdir() if d.is_dir() and (d / MANIFEST).exists()]
+            if len(inner) != 1:
+                raise CoreError(f"{name} has no {MANIFEST}: not a core download or checkout")
+            p, mf = inner[0], inner[0] / MANIFEST
         try:
-            man = json.loads(z.read(f"{RELEASE_DIR}/manifest.json"))
-        except KeyError:
-            raise CoreError(f"{pathlib.Path(zpath).name} has no {RELEASE_DIR}/manifest.json: not a core release")
-        files = {n: z.read(n) for n in names if not n.startswith(RELEASE_DIR + "/") and n != MANIFEST}
+            man = json.loads(pathlib.Path(_lp(mf)).read_text(encoding="utf-8"))
+        except ValueError:
+            raise CoreError(f"{name}: {MANIFEST} isn't valid JSON")
+        files = {}
+        for rel in _walk(p):
+            if rel == MANIFEST or _skippable(rel):
+                continue
+            with open(_lp(p / rel), "rb") as fh:
+                files[rel] = fh.read()
+        kind = "folder"
+    else:
+        try:
+            z = zipfile.ZipFile(_lp(p))
+        except (OSError, zipfile.BadZipFile) as e:
+            raise CoreError(f"{name} isn't a core release zip or download ({e})")
+        with z:
+            names = [n for n in z.namelist() if not n.endswith("/")]
+            bad = [n for n in names if not _safe(n)]
+            if bad:
+                raise CoreError(f"the zip has unsafe paths ({bad[0]}): not imported")
+            if f"{RELEASE_DIR}/manifest.json" in names:
+                man = json.loads(z.read(f"{RELEASE_DIR}/manifest.json"))
+                top, kind = "", "release zip"
+            else:
+                tops = {n.split("/", 1)[0] for n in names}
+                top = next(iter(tops)) + "/" if len(tops) == 1 else ""
+                if f"{top}{MANIFEST}" not in names:
+                    raise CoreError(f"{name} has no {RELEASE_DIR}/manifest.json or {MANIFEST}: not a core release "
+                                    "or a download of a release tag")
+                man = json.loads(z.read(f"{top}{MANIFEST}"))
+                kind = "tag download"
+            files = {}
+            for n in names:
+                rel = n[len(top):] if top and n.startswith(top) else n
+                if rel.startswith(RELEASE_DIR + "/") or rel == MANIFEST or _skippable(rel):
+                    continue
+                files[rel] = z.read(n)
     rec = man.get("files") or {}
     wrong = [n for n, h in rec.items() if n not in files or digest(files[n]) != h]
     extra = [n for n in files if n not in rec]
     if wrong or extra:
-        raise CoreError(f"the zip doesn't match its own manifest ({(wrong + extra)[0]}"
+        raise CoreError(f"the {kind} doesn't match its own manifest ({(wrong + extra)[0]}"
                         f"{f' and {len(wrong) + len(extra) - 1} more' if len(wrong) + len(extra) > 1 else ''}): not imported")
     not_core = [n for n in rec if not is_core(n)]
     if not_core:
         raise CoreError(f"the release lists files that aren't core files ({not_core[0]}): not imported")
-    return man, files
+    return {**man, "_source": kind}, files
 
 
 def _remove(root, rel):
@@ -327,13 +384,28 @@ def run_tests(root):
     return r.returncode, lines
 
 
-def import_release(zpath, root=None, dry_run=False, allow_older=False, first=False, tests=True, out=print):
-    """Replace the core with a release. Returns 0 (imported, tests pass), 1 (refused or tests fail)."""
+def import_release(zpath, root=None, dry_run=False, allow_older=False, first=False, tests=True, out=print,
+                   expect=None):
+    """Replace the core with a release. Returns 0 (imported, tests pass), 1 (refused or tests fail).
+    root: the kit to import into (`--into`; default: the kit this pbik runs from). Run it from the downloaded core to
+    import into a kit whose own pbik has no `core import` yet (MERGE-NOTES step 2)."""
     root = pathlib.Path(root or KIT)
     from . import projectsetup as PS, layers as LY
+    if not PS.is_kit(root):
+        raise CoreError(f"{root} isn't a kit folder (no CLAUDE.md and tools/pbik): name the kit with --into")
     if PS.kind(root) == "project":
         raise CoreError("This is a report project: import the core into the kit, then copy the kit for new projects.")
+    if os.path.isdir(_lp(zpath)) and pathlib.Path(zpath).resolve() == root.resolve():
+        raise CoreError("the core to import is this kit itself: download or check out the release tag into a folder "
+                        "of its own, and import from there with --into <kit>")
     new_man, files = read_release(zpath)
+    kind = new_man.pop("_source", "release")
+    fp = new_man.get("sha256", "")
+    out(f"Read core {new_man.get('version')} (pbik {new_man.get('pbik')}) from the {kind}: all {len(files)} files match "
+        f"its manifest; core fingerprint {fp[:12]}.")
+    if expect and not fp.startswith(expect.lower()):
+        raise CoreError(f"the core fingerprint {fp[:12]} isn't the expected {expect}: not imported (compare with "
+                        "pbik core verify where the core is made)")
     cur = read_manifest(root)
     if cur:
         d = drift(root, cur)
@@ -383,6 +455,8 @@ def import_release(zpath, root=None, dry_run=False, allow_older=False, first=Fal
         LY.sync(root, out=out)
     except LY.LayerError as e:
         out(f"The layer needs a look after the import: {e}")
+    for ln in LY.layer_warnings(root):
+        out(ln)
     if not tests:
         out("Imported. Tests not run (--no-tests).")
         return 0

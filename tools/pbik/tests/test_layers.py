@@ -376,6 +376,99 @@ class CoreRecord(unittest.TestCase):
         self.assertEqual(CO.verify(kit, out=self.say), 0)
 
 
+class TagDownload(unittest.TestCase):
+    """v1.12.7: the work laptop takes the core as GitHub's download of the release tag (zip or extracted), checked
+    file by file against the committed core-manifest.json, and imports it --into its kit."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.lines = []
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def say(self, x):
+        self.lines.append(x)
+
+    def test_a_real_archive_of_the_first_release_tag(self):
+        """git archive makes the same zip as GitHub's Download ZIP of a tag: one top folder, the tracked files."""
+        r = subprocess.run(["git", "rev-parse", "-q", "--verify", "v1.12.6^{commit}"], cwd=KIT, capture_output=True)
+        if r.returncode:
+            self.skipTest("no v1.12.6 tag here (a company kit)")
+        zf = self.tmp / "pbip-kit-1.12.6.zip"
+        subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "--format=zip", "--prefix=pbip-kit-1.12.6/",
+                        "-o", str(zf), "v1.12.6"], cwd=KIT, check=True, capture_output=True)
+        man, files = CO.read_release(zf)
+        self.assertEqual((man["_source"], man["version"], len(files)), ("tag download", "1.12.6", man["count"]))
+        with zipfile.ZipFile(zf) as z:
+            z.extractall(CO._lp(self.tmp / "x"))
+        man2, files2 = CO.read_release(self.tmp / "x")          # the extracted download: its top folder is found
+        self.assertEqual((man2["_source"], len(files2)), ("folder", man["count"]))
+
+    def mini(self):
+        src = mini_kit(self.tmp / "src", files={"docs/a.md": "a\n", "layers/example/layer.json": '{"name": "example"}\n'})
+        CO.mark_source(src)
+        CO.release(src, out=self.say)
+        dl = self.tmp / "download" / "pbip-kit-1.0.0"          # what extracting GitHub's zip gives
+        shutil.copytree(src, dl, ignore=shutil.ignore_patterns(".git", ".pbik", "releases"))
+        (dl / "tools" / "pbik" / "pbikit" / "__pycache__").mkdir()
+        (dl / "tools" / "pbik" / "pbikit" / "__pycache__" / "x.pyc").write_bytes(b"\0cache")   # from running pbik
+        return src, dl
+
+    def test_import_from_the_extracted_download_into_a_kit(self):
+        src, dl = self.mini()
+        kit = mini_kit(self.tmp / "work", files={"docs/a.md": "old\n", "layers/work/layer.json": '{"name": "work"}\n'})
+        fp = CO.read_manifest(src)["sha256"][:12]
+        with Env("none"):
+            with self.assertRaises(CO.CoreError):
+                CO.import_release(dl.parent, kit, first=True, tests=False, out=self.say, expect="0000")
+            self.assertEqual(CO.import_release(dl.parent, kit, first=True, tests=False, out=self.say, expect=fp), 0)
+            with self.assertRaises(CO.CoreError):
+                CO.import_release(kit, kit, tests=False, out=self.say)       # a kit into itself
+        self.assertEqual((kit / "docs" / "a.md").read_text(encoding="utf-8"), "a\n")
+        self.assertTrue((kit / "layers" / "work" / "layer.json").exists())
+        self.assertFalse((kit / "tools" / "pbik" / "pbikit" / "__pycache__" / "x.pyc").exists())
+        self.assertFalse((kit / "kit.local.json").exists(), "an import never turns a layer on")
+        self.assertIn("pbik layer use work", "\n".join(self.lines))
+
+    def test_a_changed_download_is_refused(self):
+        src, dl = self.mini()
+        (dl / "docs" / "a.md").write_text("changed on the way\n", encoding="utf-8")
+        with self.assertRaises(CO.CoreError):
+            CO.read_release(dl)
+        (dl / "docs" / "a.md").write_text("a\n", encoding="utf-8")
+        (dl / "docs" / "extra.md").write_text("x\n", encoding="utf-8")
+        with self.assertRaises(CO.CoreError):
+            CO.read_release(dl)
+
+
+class ExampleLayerNeverOnByDefault(unittest.TestCase):
+    def test_off_unless_chosen_and_refused_beside_a_company_layer(self):
+        t = pathlib.Path(tempfile.mkdtemp())
+        try:
+            shutil.copytree(KIT / "layers" / "example", t / "layers" / "example")
+            shutil.copytree(KIT / ".claude" / "commands", t / ".claude" / "commands",
+                            ignore=shutil.ignore_patterns("layer"))
+            with mock.patch.dict(os.environ, {"PBIK_LOCAL": str(t / "kit.local.json"), "PBIK_HOME": str(t / "h")}):
+                os.environ.pop("PBIK_LAYER", None)
+                self.assertIsNone(LY.active(t), "nothing turns a layer on by itself")
+                LY.new("work", t)
+                self.assertIn("pbik layer use work", LY.layer_warnings(t)[0])
+                with self.assertRaises(LY.LayerError):
+                    LY.use("example", t, out=None)
+                self.assertIsNone(LY.active(t))
+                LY.use("example", t, out=None, example_on_purpose=True)
+                self.assertIn("made-up example layer is on", LY.layer_warnings(t)[0])
+                LY.use("work", t, out=None)
+                self.assertEqual((LY.active(t), LY.layer_warnings(t)), ("work", []))
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
+
+    def test_the_release_never_carries_a_layer_choice(self):
+        self.assertFalse(CO.is_core("kit.local.json"))
+        self.assertNotIn("kit.local.json", (CO.read_manifest(KIT) or {}).get("files", {}))
+
+
 class KitCoreRecord(unittest.TestCase):
     def test_kit_core_matches_its_release(self):
         """This kit's core matches core-manifest.json. Where the core is made, unreleased edits are expected (they

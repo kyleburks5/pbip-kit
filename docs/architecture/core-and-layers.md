@@ -115,17 +115,28 @@ differences are unreleased core edits, listed but not failed, until the next rel
    version and the changelog (VERSIONS.md's release rows), plus the manifest and changelog beside the zip.
 3. Says when the release holds the private UDF library (it always does today): share it only with kits allowed to
    have it, never publicly.
+4. Then commit, tag `v<version>` (annotated, with the core fingerprint in its message) and push the tag. **The tag
+   is how the core travels**: a company kit takes GitHub's download of the tag (zip or extracted folder) or a checkout
+   of it. The download carries the committed core-manifest.json, and the import checks every file against it. The
+   zip in `releases/` is the same core for a machine that can't reach GitHub; it isn't committed.
 
-**Import** (in a company kit): `pbik core import <zip>` (`--dry-run` to see first)
+**Import** (in a company kit): `pbik core import <download, folder or zip>` (`--dry-run` to see first)
 
 1. Refuses in a report project, and refuses while the working core has edits its release doesn't have: it lists
    each one (move it into the layer, write it on the bring-home list, undo it, import again).
-2. Checks every file in the zip against the zip's own manifest, and refuses unsafe paths, a zip that isn't a
-   release, and an older core (unless `--allow-older`).
+2. Checks every file of the source against its manifest (a changed, missing or extra file refuses), shows the core
+   fingerprint and refuses a different one than `--expect` names, and refuses unsafe paths, a source that isn't a
+   core, and an older core (unless `--allow-older`). A kit whose own pbik has no `core import` yet runs the
+   downloaded core's pbik with `--into <kit>`.
 3. Saves the old core as a backup zip in `.pbik/core-backups/` (import it with `--allow-older` to go back).
 4. Removes every old core file and writes the new ones: never a blend. `layers/`, `projects/` and `kit.local.json`
    are kept.
 5. Syncs the active layer, runs every test suite and reports the result in plain words.
+
+**No layer is ever turned on by itself.** A release never carries kit.local.json, an import never chooses a layer,
+and a new kit runs as the core alone until `pbik layer use <name>`. The made-up example layer is refused in a kit
+that has a company layer (`--example` tries it on purpose), and `pbik layer show` and doctor warn when it is on there,
+or when a kit's only company layer is left off.
 
 A kit that has never had a core release record (the work kit before step 2 of MERGE-NOTES.md) imports with
 `--first`: every kit file outside `layers/`, `projects/` and the local settings is then replaced, so every

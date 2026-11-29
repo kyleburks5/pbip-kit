@@ -469,11 +469,35 @@ def sync_needed(root=None):
 
 
 # ---------------------------------------------------------------- use, new, show
-def use(name, root=None, out=print):
+def company_layers(root=None):
+    """The layers in layers/ other than the example (a company kit has one)."""
+    return [n for n in available(root) if n != EXAMPLE]
+
+
+def layer_warnings(root=None):
+    """Plain warnings about which layer is on: the example in a company kit, or a company layer left off."""
+    root = pathlib.Path(root or KIT)
+    act, comp = active(root), company_layers(root)
+    if act == EXAMPLE and comp:
+        return [f"warning: the made-up example layer is on in a kit that has a company layer ({', '.join(comp)}): "
+                f"switch to it with pbik layer use {comp[0]}, or turn layers off with pbik layer use none"]
+    if act and act not in available(root):
+        return [f"warning: the active layer {act!r} has no folder in layers/: pbik layer use none, or put it back"]
+    if not act and len(comp) == 1:
+        return [f"warning: no layer is on, but this kit has the {comp[0]} layer: pbik layer use {comp[0]}"]
+    return []
+
+
+def use(name, root=None, out=print, example_on_purpose=False):
+    """Make a layer active (kit.local.json). Nothing ever turns a layer on by itself: a new or imported kit runs as
+    the core alone. The example layer is refused in a kit that has a company layer, unless asked for on purpose."""
     root = pathlib.Path(root or KIT)
     if name and name.lower() != "none":
         if name not in available(root):
             raise LayerError(f"no layer {name!r} in layers/ ({', '.join(available(root)) or 'none yet'})")
+        if name == EXAMPLE and company_layers(root) and not example_on_purpose:
+            raise LayerError(f"this kit has a company layer ({', '.join(company_layers(root))}): the made-up example "
+                             "layer isn't for it. Use the company layer, or pass --example to try the example on purpose")
         probs = check(name, root)
         if probs:
             raise LayerError("; ".join(probs))
@@ -511,9 +535,10 @@ def describe(root=None):
     name = active(root)
     if not name:
         return ["No company layer is active: the kit runs as the core alone. Layers here: "
-                + (", ".join(available(root)) or "none")]
+                + (", ".join(available(root)) or "none")] + layer_warnings(root)
     d = layers_dir(root) / name
     lines = [f"Active layer: {name}" + ("" if d.is_dir() else " (missing: there is no such folder)")]
+    lines += layer_warnings(root)
     probs = check(name, root)
     lines += [f"problem: {p}" for p in probs]
     if probs or not d.is_dir():

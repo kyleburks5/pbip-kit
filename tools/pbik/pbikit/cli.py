@@ -279,6 +279,8 @@ def _main(argv=None):
     lyr.add_parser("show", help="the active layer: what it adds, its policies, open bring-home items")
     lyu = lyr.add_parser("use", help="make a layer active on this machine (or none), then sync it")
     lyu.add_argument("name")
+    lyu.add_argument("--example", action="store_true", help="turn the made-up example layer on in a kit that has a "
+                                                            "company layer (on purpose, to try it)")
     lyr.add_parser("sync", help="write the Claude Code and Copilot files from the active layer")
     lyc = lyr.add_parser("check", help="check a layer's layer.json, files and command names")
     lyc.add_argument("name", nargs="?")
@@ -291,7 +293,12 @@ def _main(argv=None):
     crl = cor.add_parser("release", help="where the core is made: zip, manifest, version and changelog")
     crl.add_argument("--out", help="folder for the release files (default: releases/)")
     cim = cor.add_parser("import", help="replace the core wholesale with a release zip; keep layers, projects, settings")
-    cim.add_argument("release")
+    cim.add_argument("release", help="a release zip, GitHub's zip of a release tag (or the extracted folder), or a "
+                                     "checkout of the tag")
+    cim.add_argument("--into", help="the kit to import into (default: the kit this pbik runs from); run the "
+                                    "downloaded core's pbik with --into <kit> when that kit has no core import yet")
+    cim.add_argument("--expect", help="the core fingerprint to expect (the first characters pbik core verify shows "
+                                      "where the core is made)")
     cim.add_argument("--dry-run", action="store_true", help="say what would change, change nothing")
     cim.add_argument("--allow-older", action="store_true", help="go back to an older core (a backup) on purpose")
     cim.add_argument("--first", action="store_true", help="a kit with no core record yet (MERGE-NOTES step 2)")
@@ -1114,7 +1121,7 @@ def _main(argv=None):
                     print(ln)
                 return 0
             if args.sub == "use":
-                LY_.use(args.name)
+                LY_.use(args.name, example_on_purpose=args.example)
                 print(f"active layer: {LY_.active() or 'none (the core alone)'}")
                 return 0
             if args.sub == "sync":
@@ -1146,8 +1153,9 @@ def _main(argv=None):
                 CO.release(out_dir=args.out)
                 return 0
             if args.sub == "import":
-                return CO.import_release(args.release, dry_run=args.dry_run, allow_older=args.allow_older,
-                                         first=args.first, tests=not args.no_tests)
+                return CO.import_release(args.release, root=args.into, dry_run=args.dry_run,
+                                         allow_older=args.allow_older, first=args.first, tests=not args.no_tests,
+                                         expect=args.expect)
             if args.sub == "source":
                 CO.mark_source()
                 print("this folder is now where the core is made (pbik core release runs here)")

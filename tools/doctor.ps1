@@ -229,8 +229,8 @@ if ($py) {
 if ($py) {
     $ly = (& python (Join-Path $root 'tools\pbik\pbik.py') layer show 2>&1)
     $lyHead = (($ly | Select-Object -First 1) -as [string]).Trim()
-    $lyProb = @($ly | Where-Object { $_ -match '^problem: ' })
-    if ($lyProb.Count) { Report 'WARN' 'Layer' "$lyHead; $(($lyProb[0] -as [string]) -replace '^problem: ', '')" 'fix the layer (pbik layer check), or turn it off: pbik layer use none' }
+    $lyProb = @($ly | Where-Object { $_ -match '^(problem|warning): ' })
+    if ($lyProb.Count) { Report 'WARN' 'Layer' "$lyHead; $(($lyProb[0] -as [string]) -replace '^(problem|warning): ', '')" 'fix the layer (pbik layer check), or turn it off: pbik layer use none' }
     else { Report 'PASS' 'Layer' $lyHead }
     $bh = ($ly | Where-Object { $_ -match '^bring-home items open: (\d+)' } | Select-Object -First 1)
     if ($bh) { Report 'PASS' 'Bring-home items' ((($bh -as [string]) -replace '^bring-home items open: ', '') + ' open (take them to the core at the next merge)') }
