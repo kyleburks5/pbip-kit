@@ -410,7 +410,8 @@ class SelfHelpAndHistory(unittest.TestCase):
     def test_log_continue_and_what_went_wrong(self):
         with Env() as e:
             p = mini_project(e.root / "Sales")
-            SH.record(p, ["build", "Sales.Report"], 1, r"pbik: C:\Users\someone\x failed for someone@example.com")
+            home = "C:" + chr(92) + "Users" + chr(92) + "someone"     # built here, so the kit stays clean
+            SH.record(p, ["build", "Sales.Report"], 1, f"pbik: {home}{chr(92)}x failed for someone@example.com")
             SH.record(p, ["validate", "Sales.Report"], 0)
             rows = SH.read_log(p)
             self.assertEqual([r["command"] for r in rows], ["build Sales.Report", "validate Sales.Report"])
