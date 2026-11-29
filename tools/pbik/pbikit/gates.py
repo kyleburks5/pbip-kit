@@ -533,6 +533,11 @@ def run(gate, root=".", dialog=None, out=print, person=None):
         return "failed"
     log(root, gate, doc, by)
     _result(root, gate, {"result": "approved", "by": by, "said": PLAIN_DONE.get(gate, "Done.")})
+    try:                                                     # v1.13: a version after every approval (projects only)
+        from . import versioning as VS
+        VS.save(root, f"after approval: {doc['task']}")
+    except Exception:                                        # noqa: BLE001  saving never undoes an approval
+        pass
     fields = {"lastApproval": {"gate": gate, "task": doc["task"], "result": "approved"}}
     if gate == "bind-live":
         ST.update(root, done="live", connection=f"live ({doc['args'].get('model')})", **fields)

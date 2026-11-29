@@ -44,6 +44,11 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
 - Approvals: `pbik gate open`, say "A window has opened" and its title, then `pbik gate wait` and carry on by
   yourself. The approver comes from the Windows sign-in; never ask for a name. Right after going live, ask for one
   number they already know (or "skip") and run `pbik live known <number>`: say only its verdict, never a value.
+- Self-help: "continue my report" `pbik continue`; "something's wrong" `pbik diagnose`, then the `pbik fix <what>` it
+  names; "what went wrong?" `pbik went-wrong`; "check my report" `pbik health`; "report a problem"
+  `pbik problem-report`; "show my versions" `pbik versions`; "go back to <time>" `pbik versions back <time>`;
+  "undo the last build" `pbik versions undo-build`; "update framework" `pbik update apply` (never mid-build). A fix
+  is "fixed" only when `pbik fix` says green; after its second try it stops: give the problem report, never a third.
 
 ## Accessibility
 - Alt text, WCAG 2.1 AA contrast in every state, no text below 10pt, tab order in reading order: lessons A-01 to A-05

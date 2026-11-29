@@ -23,10 +23,49 @@ def main(argv=None):
         rest = argv[2:] if argv[0] == "--report" else argv[1:]
         from . import summary
         words = [a for a in rest if not a.startswith("-")][:2]
-        code, text = summary.run_json(" ".join(words), lambda: _main(rest))
+        code, text = summary.run_json(" ".join(words), lambda: _logged(rest))
         print(text)
         return code
-    return _main(argv)
+    return _logged(argv)
+
+
+class _Tee:
+    """stderr as it is, keeping the last line for the project's log (v1.13)."""
+
+    def __init__(self, inner):
+        self.inner, self.last = inner, ""
+
+    def write(self, s):
+        if s.strip():
+            self.last = s.strip().splitlines()[-1]
+        return self.inner.write(s)
+
+    def __getattr__(self, k):
+        return getattr(self.inner, k)
+
+
+def _logged(argv):
+    """_main, with one line in the project's log (.pbik/log.jsonl): the command, its exit and the plain problem."""
+    words = [a for a in argv if not a.startswith("-")][:2]
+    tee = _Tee(sys.stderr)
+    sys.stderr, code, problem = tee, 1, ""
+    try:
+        code = _main(argv)
+        return code
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+        problem = "" if code == 0 else str(e.code)
+        raise
+    except Exception as e:                                # noqa: BLE001  logged, then raised as before
+        problem = f"{type(e).__name__}: {e}"
+        raise
+    finally:
+        sys.stderr = tee.inner
+        try:
+            from . import selfhelp as SH
+            SH.record(".", words, code if isinstance(code, int) else 0, problem or tee.last)
+        except Exception:                                 # noqa: BLE001  the log never breaks a command
+            pass
 
 
 def find_project(name, start=None):
@@ -309,6 +348,35 @@ def _main(argv=None):
     cim.add_argument("--no-tests", action="store_true", help="don't run the test suites afterwards")
     csr = cor.add_parser("source", help="mark this folder as the place the core is made")
     csr.add_argument("--here", action="store_true", required=True)
+    for name_, help_ in (("continue", "v1.13 'continue my report': where it stopped"),
+                         ("diagnose", "v1.13 'something's wrong': setup, report or the last error, and the fix"),
+                         ("went-wrong", "v1.13 'what went wrong?': the last failure in plain words"),
+                         ("problem-report", "v1.13 'report a problem': one file, stripped of data, names and paths")):
+        sp_ = sub.add_parser(name_, help=help_)
+        sp_.add_argument("--root", default=".")
+    lg = sub.add_parser("log", help="v1.13 what ran, what failed, when (no data values)")
+    lg.add_argument("--last", type=int, default=10)
+    lg.add_argument("--root", default=".")
+    hl = sub.add_parser("health", help="v1.13 'check my report': slicers, blank visuals, model drift, export rule, "
+                                       "Desktop version, base theme")
+    hl.add_argument("report", nargs="?")
+    hl.add_argument("--root", default=".")
+    fx = sub.add_parser("fix", help="v1.13 run a fix and its check again; two tries, then a problem report")
+    fx.add_argument("what", choices=["setup", "build", "theme"])
+    fx.add_argument("--root", default=".")
+    vs = sub.add_parser("versions", help="v1.13 'show my versions', 'go back to <time>', 'undo the last build'")
+    vss = vs.add_subparsers(dest="sub")
+    vsb = vss.add_parser("back", help="the report files as they were then")
+    vsb.add_argument("which", help="a number from the list, or a time like 14:05")
+    vss.add_parser("undo-build", help="the report files as they were before the last build")
+    vsv = vss.add_parser("save", help="save a version now")
+    vsv.add_argument("why")
+    vs.add_argument("--root", default=".")
+    up = sub.add_parser("update", help="v1.13 kit updates: check, apply ('update framework')").add_subparsers(
+        dest="sub", required=True)
+    up.add_parser("check", help="is a newer kit release out?")
+    upa = up.add_parser("apply", help="update the kit: the core import, what's new, the setup check")
+    upa.add_argument("--to", help="a release version (default: the newest)")
     lv = sub.add_parser("live", help="v1.13 the known-number check at go-live").add_subparsers(dest="sub",
                                                                                                required=True)
     lvk = lv.add_parser("known", help="compare one number the person knows (or 'skip'); only the verdict is printed")
@@ -678,10 +746,23 @@ def _main(argv=None):
         except S_.ContractError as e:
             print(f"pbik: the made-up model: {e}", file=sys.stderr)
             return 2
-        build(args.report, args.layout, prune=args.prune, reset=args.reset, map_path=args.map,
-              reset_ids={x.strip() for x in (args.reset_ids or '').split(',') if x.strip()},
-              tokens_path=args.tokens, templates=args.templates, no_custom_visuals=args.no_custom_visuals,
-              project=args.project, strict=args.strict)
+        lock_ = pathlib.Path(".pbik") / "building"      # v1.13: never update the kit during a build
+        made_lock_ = (pathlib.Path("design").is_dir() and not lock_.exists())
+        if made_lock_:
+            lock_.parent.mkdir(exist_ok=True)
+            lock_.write_text("build", encoding="utf-8")
+        try:
+            build(args.report, args.layout, prune=args.prune, reset=args.reset, map_path=args.map,
+                  reset_ids={x.strip() for x in (args.reset_ids or '').split(',') if x.strip()},
+                  tokens_path=args.tokens, templates=args.templates, no_custom_visuals=args.no_custom_visuals,
+                  project=args.project, strict=args.strict)
+        finally:
+            if made_lock_:
+                lock_.unlink(missing_ok=True)
+        from . import versioning as VS_
+        saved_, left_ = VS_.save(".", "after a build")  # v1.13: a version after every build (projects only)
+        if left_:
+            print(f"note: {len(left_)} data file(s) left out of the saved version (data never goes in a version)")
         from . import desktop as D_
         from .newreport import report_folder
         D_.mark_built(".", args.report if pathlib.Path(args.report, "definition").is_dir() else report_folder(args.report))                   # the agent's own change, for desktop close (D1)
@@ -1217,6 +1298,54 @@ def _main(argv=None):
         except LY_.LayerError as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
+    elif c in ("continue", "diagnose", "went-wrong", "problem-report", "log", "health", "fix"):
+        from . import selfhelp as SH
+        if c == "continue":
+            print("\n".join(SH.continue_lines(args.root)))
+        elif c == "went-wrong":
+            print("\n".join(SH.went_wrong(args.root)))
+        elif c == "problem-report":
+            f = SH.problem_report(args.root)
+            print(f"The problem report is ready: {f.name}, in the Problem reports folder of your reports folder "
+                  "(no data, names or paths in it). Send it to the person who looks after the kit.")
+        elif c == "log":
+            for r in SH.read_log(args.root, args.last):
+                print(f"{r['when']}  {r['command']:<22} {'ok' if not r['exit'] else 'failed: ' + r.get('problem', '')}")
+        elif c == "health":
+            rows = SH.health(args.root, args.report)
+            for ok, item, line in rows:
+                print(f"{'[green] ' if ok else '[yellow]'} {item}: {line}")
+            return 0 if all(r[0] for r in rows) else 1
+        elif c == "fix":
+            return SH.fix(args.root, args.what)
+        else:
+            area, lines, fix_ = SH.diagnose(args.root)
+            print("\n".join(lines))
+            if fix_:
+                print(f"next: I'll run the {fix_} fix and check it again")
+        return 0
+    elif c == "versions":
+        from . import versioning as VS
+        try:
+            if args.sub == "back":
+                print(f"Done: {VS.back(args.root, args.which)}. Reopen the report in Desktop to see it.")
+            elif args.sub == "undo-build":
+                print(f"Done: {VS.undo_build(args.root)}. Reopen the report in Desktop to see it.")
+            elif args.sub == "save":
+                ok, _ = VS.save(args.root, args.why)
+                print("Saved a version." if ok else "Nothing new to save.")
+            else:
+                print("\n".join(VS.lines(args.root)))
+            return 0
+        except VS.VersionError as e:
+            print(f"pbik: {e}", file=sys.stderr)
+            return 2
+    elif c == "update":
+        from . import updates as UP
+        if args.sub == "check":
+            print(UP.check()[1])
+            return 0
+        return UP.apply(to=args.to)
     elif c == "live":
         from . import knownnumber as KN
         try:

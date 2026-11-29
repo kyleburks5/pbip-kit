@@ -354,5 +354,102 @@ class KnownNumber(unittest.TestCase):
             self.assertAlmostEqual(KN.parse_number(text), v)
 
 
+from pbikit import versioning as VS, selfhelp as SH  # noqa: E402
+
+
+def mini_project(root):
+    root = pathlib.Path(root)
+    (root / "tools" / "pbik" / "pbikit").mkdir(parents=True)
+    (root / "CLAUDE.md").write_text("# kit\n", encoding="utf-8")
+    (root / ".gitignore").write_text(".pbik/\n", encoding="utf-8")
+    proj(root, "public")
+    (root / "design" / "status.json").write_text(json.dumps({"project": root.name, "done": ["start"]}),
+                                                 encoding="utf-8")
+    (root / "Sales.Report" / "definition").mkdir(parents=True)
+    (root / "Sales.Report" / "definition" / "report.json").write_text('{"v": 1}', encoding="utf-8")
+    for a in (["init", "-q"], ["config", "user.name", "Test"], ["config", "user.email", "t@example.com"],
+              ["add", "-A"], ["commit", "-qm", "project start: Sales"]):
+        subprocess.run(["git", *a], cwd=root, capture_output=True)
+    return root
+
+
+class SelfHelpAndHistory(unittest.TestCase):
+    def test_versions_save_list_back_undo(self):
+        with Env() as e:
+            p = mini_project(e.root / "Sales")
+            rf = p / "Sales.Report" / "definition" / "report.json"
+            rf.write_text('{"v": 2}', encoding="utf-8")
+            (p / "Sales.SemanticModel" / ".pbi").mkdir(parents=True)
+            (p / "Sales.SemanticModel" / ".pbi" / "cache.abf").write_bytes(b"\0data")
+            ok, left = VS.save(p, "after a build")
+            self.assertTrue(ok)
+            self.assertEqual(left, ["Sales.SemanticModel/.pbi/cache.abf"], "a data cache never goes in a version")
+            self.assertNotIn("cache.abf", VS.git(p, "ls-files").stdout)
+            self.assertTrue((p / "design" / "progress.md").exists(), "the progress file is saved with it")
+            rf.write_text('{"v": 3}', encoding="utf-8")
+            VS.save(p, "after a build")
+            listing = VS.lines(p)
+            self.assertTrue(listing[0].startswith("1. today "), listing)
+            self.assertIn("after a build", listing[0])
+            with self.assertRaises(VS.VersionError):
+                VS.undo_build(p, desktop_open=lambda: True)          # Desktop first
+            VS.undo_build(p, desktop_open=lambda: False)
+            self.assertEqual(rf.read_text(encoding="utf-8"), '{"v": 2}')
+            VS.back(p, len(VS.history(p)), desktop_open=lambda: False)   # the oldest: the project's start
+            self.assertEqual(rf.read_text(encoding="utf-8"), '{"v": 1}')
+            (p / ".pbik" / "bind").mkdir(parents=True)
+            (p / ".pbik" / "bind" / "state.json").write_text(json.dumps({"mode": "live"}), encoding="utf-8")
+            with self.assertRaises(VS.VersionError):
+                VS.back(p, 1, desktop_open=lambda: False)           # live has its own way back
+
+    def test_log_continue_and_what_went_wrong(self):
+        with Env() as e:
+            p = mini_project(e.root / "Sales")
+            SH.record(p, ["build", "Sales.Report"], 1, r"pbik: C:\Users\someone\x failed for someone@example.com")
+            SH.record(p, ["validate", "Sales.Report"], 0)
+            rows = SH.read_log(p)
+            self.assertEqual([r["command"] for r in rows], ["build Sales.Report", "validate Sales.Report"])
+            self.assertNotIn("someone", rows[0]["problem"])
+            self.assertIn("<path>", rows[0]["problem"])
+            self.assertIn("next is", SH.continue_lines(p)[0])
+            self.assertIn("Last problem", (p / "design" / "progress.md").read_text(encoding="utf-8"))
+            self.assertIn("'build Sales.Report'", SH.went_wrong(p)[0])
+            SH.record(p, ["bind", "live"], 1, "Access is denied (403) to the workspace")
+            self.assertIn("missing access", " ".join(SH.went_wrong(p)), "can't be fixed here: the message to send")
+
+    def test_fix_two_tries_then_a_problem_report(self):
+        with Env() as e:
+            p = mini_project(e.root / "Sales")
+            LY.set_local("reportsFolder", str(e.root / "reports"))
+            out = []
+            fail = {"build": lambda: (False, "the build failed at Sales[Amount] for someone@example.com")}
+            self.assertEqual(SH.fix(p, "build", actions=fail, out=out.append), 1)
+            self.assertEqual(SH.fix(p, "build", actions=fail, out=out.append), 2)
+            reports = list((e.root / "reports" / "Problem reports").glob("problem-report-*.md"))
+            self.assertEqual(len(reports), 1)
+            text = reports[0].read_text(encoding="utf-8")
+            self.assertNotIn("someone@example.com", text)
+            self.assertEqual(SH.fix(p, "build", actions=fail, out=out.append), 2, "no third try")
+            ok = {"build": lambda: (True, "")}
+            (p / ".pbik" / "attempts.json").unlink()
+            self.assertEqual(SH.fix(p, "build", actions=ok, out=out.append), 0)
+            self.assertIn("Fixed: the check is green", out[-1])
+
+    def test_health_check(self):
+        with Env() as e:
+            p = mini_project(e.root / "Sales")
+            (p / "design" / "specs" / "layout.json").write_text(json.dumps({"visuals": [
+                {"id": "P1-V01", "type": "cardVisual"}, {"id": "P1-V02", "type": "shape"}]}), encoding="utf-8")
+
+            def runner(*a):
+                if a[0] == "validate":
+                    return 1, "error: P1-V03 slicer has no field\n1 error(s)"
+                return 0, ""
+            rows = {item: (ok, line) for ok, item, line in SH.health(p, runner=runner)}
+            self.assertFalse(rows["Slicers"][0])
+            self.assertEqual(rows["Blank visuals"], (False, "1 visual(s) show nothing"))
+            self.assertTrue(rows["Base theme"][0])
+
+
 if __name__ == "__main__":
     unittest.main()
