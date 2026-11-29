@@ -184,10 +184,56 @@ def fallbacks(layout):
             for v in layout.get("visuals", []) if ((v.get("build") or {}).get("step") or 1) > 1]
 
 
+MAX_KEY_CHOICES = 3
+
+
+def key_choices(layout, plan, given=None, measure=None):
+    """v1.13: the Key choices box: at most 3, the main number's definition always first, each with the alternatives
+    ("also available: ..."). given: ["Main number: ... | alt 1; alt 2", "<choice> | <alts>"]."""
+    if given:
+        out = []
+        for g in given:
+            text, _, alts = str(g).partition("|")
+            out.append({"choice": text.strip(), "also": [a.strip() for a in alts.split(";") if a.strip()]})
+        if measure:
+            out[0]["measure"] = measure
+    else:
+        out = list(plan.get("keyChoices") or [])
+    if len(out) > MAX_KEY_CHOICES:
+        raise PlanError(f"at most {MAX_KEY_CHOICES} key choices: put the rest in the other assumptions")
+    if out and not out[0]["choice"].lower().startswith("main number"):
+        raise PlanError("the main number's definition comes first in the key choices ('Main number: ...')")
+    if not out:
+        ks = kpis(layout)
+        if ks:
+            _, lab, m, _ = ks[0]
+            out = [{"choice": f"Main number: {lab} = {m}", "also": []}]
+    return out
+
+
+def key_lines(kc):
+    return [f"{i}. {k['choice']}" + (f" (also available: {', '.join(k['also'])})" if k.get("also") else "")
+            for i, k in enumerate(kc, 1)]
+
+
+def key_html(kc, tokens=None):
+    import html as H
+    rows = "".join(f"<li><b>{H.escape(k['choice'])}</b>" + (f"<br><span>also available: {H.escape(', '.join(k['also']))}"
+                                                           "</span>" if k.get("also") else "") + "</li>" for k in kc)
+    return ("<!doctype html><html><head><meta charset='utf-8'><style>body{margin:0;font:22px 'Segoe UI',sans-serif;"
+            "background:#fff;color:#1D2733}.box{margin:32px;padding:24px 32px;border:3px solid #038D96;border-radius:16px}"
+            "h1{font-size:30px;margin:0 0 12px}li{margin:10px 0}span{color:#5A6577;font-size:19px}</style></head><body>"
+            f"<div class='box'><h1>Key choices</h1><ol>{rows}</ol><p>Say \"change ...\" to change any; the other "
+            "assumptions are listed beside the picture.</p></div></body></html>")
+
+
 def short_list(root, layout, plan, mode=None, data_class=None, model=None):
     """The plain short list shown beside the picture (Markdown)."""
     from . import status as ST
     lines = ["# Plan", ""]
+    kc = plan.get("keyChoices") or key_choices(layout, plan)
+    if kc:
+        lines += ["## Key choices", ""] + key_lines(kc) + [""]
     pages = layout.get("pages", {})
     for pk, page in pages.items():
         purpose = plan.get("purposes", {}).get(pk) or "(say what this page should help people decide)"
@@ -195,8 +241,10 @@ def short_list(root, layout, plan, mode=None, data_class=None, model=None):
     lines += ["", "| KPI | Measure | Compared with |", "| --- | --- | --- |"]
     ks = kpis(layout)
     lines += [f"| {lab} | {m} | {cmp} |" for _, lab, m, cmp in ks] or ["| (no KPI cards) | | |"]
-    lines += ["", "Assumptions (say \"change ...\" to change any):"]
-    lines += [f"- {a}" for a in plan.get("assumptions", [])] or ["- none"]
+    asm = plan.get("assumptions", [])
+    lines += ["", f"<details><summary>Other assumptions ({len(asm)}; say \"change ...\" to change any)</summary>", ""]
+    lines += [f"- {a}" for a in asm] or ["- none"]
+    lines += ["", "</details>"]
     fb = fallbacks(layout)
     if fb:
         lines += ["", "Fallbacks (OK on the plan approves them):"]
@@ -324,7 +372,8 @@ def _first_theme(layout_path):
     return None
 
 
-def show(root, layout=None, purposes=None, assumptions=None, shoot=None, notes=None, measure=None):
+def show(root, layout=None, purposes=None, assumptions=None, shoot=None, notes=None, measure=None, key=None,
+         key_measure=None):
     """Draw the plan picture and write the short list; returns (pngs, list text, hash). `notes` collects plain
     lines about the drawing (a simpler preview, and why)."""
     root = pathlib.Path(root)
@@ -337,9 +386,25 @@ def show(root, layout=None, purposes=None, assumptions=None, shoot=None, notes=N
         plan.setdefault("purposes", {}).update(purposes)
     if assumptions:
         plan["assumptions"] = list(dict.fromkeys(assumptions))     # the whole list each time: no old ones pile up
+    plan["keyChoices"] = key_choices(lay, plan, key, key_measure)  # v1.13: at most 3, the main number first
     save(plan_file(root), plan)
     out = root / PLAN_DIR
     pngs = picture(lf, out, shoot=shoot, notes=notes)
+    if plan["keyChoices"]:                                         # the Key choices box, drawn first
+        kh = out / "key-choices.html"
+        kh.write_text(key_html(plan["keyChoices"]), encoding="utf-8")
+        kp = out / "page-0-key-choices.png"
+        try:
+            if shoot:
+                shoot(kh.read_text(encoding="utf-8"), kp, 1920, 520, "")
+            else:
+                sys.path.insert(0, str(SCRIPTS))
+                import edge_page
+                edge_page.screenshot(kh.read_text(encoding="utf-8"), kp, 1920, 520)
+            pass                                                   # page-0-*: opened first, beside the pages
+        except (SystemExit, RuntimeError, OSError, FileNotFoundError):
+            if notes is not None:
+                notes.append("The Key choices box couldn't be drawn as a picture; it is at the top of the list.")
     faint = contrast(out / "plan.html", measure=measure)
     text = short_list(root, lay, plan)
     if faint:

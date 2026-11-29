@@ -309,6 +309,24 @@ def _main(argv=None):
     cim.add_argument("--no-tests", action="store_true", help="don't run the test suites afterwards")
     csr = cor.add_parser("source", help="mark this folder as the place the core is made")
     csr.add_argument("--here", action="store_true", required=True)
+    ak = sub.add_parser("ask", help="v1.13 the question cap: put, answer, best").add_subparsers(dest="sub",
+                                                                                                required=True)
+    akp = ak.add_parser("put", help="ask a batch: --q <question> --default <answer>, repeated")
+    akp.add_argument("--q", action="append", default=[])
+    akp.add_argument("--default", action="append", default=[])
+    akp.add_argument("--root", default=".")
+    aka = ak.add_parser("answer", help="record the answer to question n")
+    aka.add_argument("n")
+    aka.add_argument("text")
+    aka.add_argument("--root", default=".")
+    akb = ak.add_parser("best", help="'use your best judgement': every open question takes its default")
+    akb.add_argument("--root", default=".")
+    nt = sub.add_parser("notes", help="v1.13 model notes: record a correction, add a note (owner approves)"
+                        ).add_subparsers(dest="sub", required=True)
+    ntc = nt.add_parser("correction", help="record a correction the person made")
+    ntc.add_argument("text")
+    ntc.add_argument("--model")
+    ntc.add_argument("--root", default=".")
     prj = sub.add_parser("projects", help="v1.13 projects area: new, list, reference safety scan").add_subparsers(
         dest="sub", required=True)
     prn = prj.add_parser("new", help="a new report project in the projects area")
@@ -394,6 +412,9 @@ def _main(argv=None):
     sar = sas.add_parser("route", help="v1.13: the route (A own data, B published model, C references, D improve) "
                                        "in one plain line; refuses data in the Reference folder")
     sar.add_argument("--root", default=".")
+    sax = sas.add_parser("context", help="v1.13: what I read before planning (model notes, requirements, references, "
+                                         "the model's descriptions)")
+    sax.add_argument("--root", default=".")
     sai = sas.add_parser("inputs", help="make the Reference folder (never opens File Explorer)")
     sai.add_argument("--root", default=".")
     sac = sas.add_parser("check", help="at the start of every build: what the Model and Reference folders hold, and "
@@ -414,6 +435,9 @@ def _main(argv=None):
     pls_.add_argument("--layout")
     pls_.add_argument("--purpose", action="append", default=[], help="P1=what the page helps people decide")
     pls_.add_argument("--assume", action="append", default=[], help="an assumption shown in the list")
+    pls_.add_argument("--key", action="append", default=[], help="v1.13 key choice: 'Main number: ... | alt; alt' "
+                                                                  "first, at most 3")
+    pls_.add_argument("--key-measure", help="the main number's measure (the known-number check uses it)")
     plp = pls.add_parser("picture", help="draw any layout (a starter, a draft) as one picture per page")
     plp.add_argument("layout")
     plp.add_argument("--out", required=True)
@@ -486,8 +510,9 @@ def _main(argv=None):
     gas = ga.add_subparsers(dest="sub", required=True)
     gp = gas.add_parser("prepare", help="the agent: write the plain summary of what the person approves")
     gp.add_argument("gate", choices=["synth-approve", "map-approve", "model-approve", "bind-live", "bind-local",
-                                     "class-lower", "pack-register"])
+                                     "class-lower", "pack-register", "model-notes"])
     gp.add_argument("--root", default=".")
+    gp.add_argument("--note", help="model-notes: the note to add (the owner approves it)")
     gp.add_argument("--report")
     gp.add_argument("--pack")
     gp.add_argument("--from", dest="from_")
@@ -888,6 +913,10 @@ def _main(argv=None):
         return bind_cmd(args)
     elif c == "start":
         from . import start as SR, status as ST
+        if args.sub == "context":
+            from . import asks as AS
+            print("\n".join(AS.context(args.root)))
+            return 0
         if args.sub == "route":
             from . import projects as PJ, updates as UP
             bad = PJ.scan_lines(args.root)
@@ -927,7 +956,7 @@ def _main(argv=None):
             if args.sub == "show":
                 purposes = dict(x.split("=", 1) for x in args.purpose if "=" in x)
                 notes = []
-                pngs, text, h = PL.show(args.root, args.layout, purposes, args.assume, notes=notes)
+                pngs, text, h = PL.show(args.root, args.layout, purposes, args.assume, notes=notes, key=args.key or None, key_measure=args.key_measure)
                 print(text.rstrip())
                 print(f"drew {len(pngs)} page picture(s)")
                 for n in notes:
@@ -1076,7 +1105,7 @@ def _main(argv=None):
         try:
             if args.sub == "prepare":
                 d = GT.prepare(args.gate, args.root, args.report, args.pack, args.from_, args.workspace, args.model,
-                               args.mid, args.to_class, args.to)
+                               args.mid, args.to_class, args.to, note=args.note)
                 print(d["summary"])
                 print(f"next: I'll open the approval window ({d['task']}): check it, then click Yes or No")
             elif args.sub == "run":
@@ -1181,6 +1210,30 @@ def _main(argv=None):
         except LY_.LayerError as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
+    elif c == "ask":
+        from . import asks as AS
+        try:
+            if args.sub == "put":
+                if len(args.q) != len(args.default):
+                    raise AS.AskError("every question needs a default")
+                for ln in AS.ask(args.root, list(zip(args.q, args.default))):
+                    print(ln)
+            elif args.sub == "answer":
+                AS.answer(args.root, args.n, args.text)
+                print("Got it.")
+            else:
+                took = AS.best(args.root)
+                print(f"Using my best judgement: {len(took)} answer(s) taken from the defaults." if took else
+                      "No open questions.")
+            return 0
+        except AS.AskError as e:
+            print(f"pbik: {e}", file=sys.stderr)
+            return 2
+    elif c == "notes":
+        from . import asks as AS
+        offer = AS.correction(args.root, args.text, args.model)
+        print(offer or "Noted.")
+        return 0
     elif c == "projects":
         from . import projects as PJ
         try:

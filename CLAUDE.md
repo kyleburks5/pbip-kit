@@ -35,6 +35,12 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
 - "setup framework", "set me up", "fix my setup": `pbik --report json setup`; "check my setup": add `--check-only`.
   Run it once, explain the checklist in plain words, ask only its QUESTION (with its default), then rerun with
   `--reports-folder <answer>`. Never install or configure around it.
+- "new project <name>": `pbik projects new <name>`; in a project, `pbik start route` first and say its line.
+- Show, don't ask: read first (`pbik start context`); no question before the plan picture except the route's
+  QUESTION; every question goes through `pbik ask put` (it refuses past the cap of 2, each needs a default, one
+  batch); "use your best judgement": `pbik ask best`. The plan's Key choices: `pbik plan show --key "Main number: ...
+  | alternative; alternative"` first, at most 3. A correction: `pbik notes correction "<text>"`; if it offers, ask,
+  and on yes open the "model-notes" window.
 
 ## Accessibility
 - Alt text, WCAG 2.1 AA contrast in every state, no text below 10pt, tab order in reading order: lessons A-01 to A-05

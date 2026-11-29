@@ -124,7 +124,7 @@ def _desktop_open():
 
 
 def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, model=None, mid=None, to_class=None,
-            to=None, desktop_open=None):
+            to=None, desktop_open=None, note=None):
     """Write .pbik/gates/<gate>.json; returns it."""
     root = pathlib.Path(root).resolve()
     if gate not in SM.GATES:
@@ -209,6 +209,15 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
         text = (f"Point the report back at the synthetic model (it is connected to {st.get('model')} now). Files you "
                 "didn't change while live come back exactly as they were.")
         h = _h({k: v for k, v in st.items() if k != "files"})
+    elif gate == "model-notes":                           # v1.13: a repeated correction, approved by the model's owner
+        from . import asks as AS
+        model = model or (AS.model_names(root) or [None])[0]
+        if not (model and note):
+            raise GateError("say which model and what to add to its notes")
+        args.update(model=model, note=note)
+        text = (f"Add this to the notes for {model}, so every new report on it starts with it:\n\n\"{note}\"\n\n"
+                "Only the model's owner should approve this.")
+        h = _h(model, note)
     elif gate == "class-lower":
         old = DC.data_class(root)
         if not to_class or DC.CLASSES.index(to_class) >= DC.CLASSES.index(old):
@@ -427,7 +436,8 @@ PLAIN_DONE = {"synth-approve": "The model is approved.", "map-approve": "The nam
               "model-approve": "The model changes are approved.",
               "bind-live": "The report is on the live model now (checked).",
               "bind-local": "The report is back on the synthetic model (checked).",
-              "class-lower": "The data class is loosened.", "pack-register": "The model pack is shared."}
+              "class-lower": "The data class is loosened.", "pack-register": "The model pack is shared.",
+              "model-notes": "The note is in the model's notes."}
 
 
 def _result(root, gate, doc):
@@ -628,6 +638,9 @@ def apply(gate, root, a, by):
         BD.local(a["report"], root, out=quiet)
     elif gate == "class-lower":
         DC.set_class(root, a["to_class"], ask=confirm_from_dialog)
+    elif gate == "model-notes":
+        from . import asks as AS
+        AS.add_note(root, a["model"], a["note"], by)
     else:
         from . import packs as PK
         PK.register(root, a["to"], out=quiet, allow_repo=True)

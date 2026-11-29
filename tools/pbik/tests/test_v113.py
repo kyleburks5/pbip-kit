@@ -239,5 +239,65 @@ class ProjectsAndRoutes(unittest.TestCase):
                 GT.prepare("bind-live", u)                     # unknown never goes live
 
 
+from pbikit import asks as AS, plan as PL  # noqa: E402
+
+
+class ShowDontAsk(unittest.TestCase):
+    def test_question_cap_in_code(self):
+        with Env() as e:
+            p = proj(e.root / "p")
+            with self.assertRaises(AS.AskError):
+                AS.ask(p, [("Which total?", "Revenue")], empty=False)     # nothing before the plan picture
+            with self.assertRaises(AS.AskError):
+                AS.ask(p, [("What's this report for?", "")], empty=True)  # every question needs a default
+            lines = AS.ask(p, [("What's this report for?", "A monthly sales check")], empty=True)
+            self.assertIn("if you're not sure: A monthly sales check", lines[0])
+            with self.assertRaises(AS.AskError):
+                AS.ask(p, [("What's this report for?", "x")], empty=True)  # only once
+            (p / "design" / "plan").mkdir(parents=True)
+            (p / "design" / "plan" / "page-1.png").write_bytes(b"x")       # the picture is out
+            with self.assertRaises(AS.AskError):
+                AS.ask(p, [("A?", "a"), ("B?", "b")])                      # past the cap of 2
+            AS.ask(p, [("Which year?", "this year")])
+            with self.assertRaises(AS.AskError):
+                AS.ask(p, [("One more?", "no")])
+            took = AS.best(p)
+            self.assertEqual([q["answer"] for q in took], ["A monthly sales check", "this year"])
+
+    def test_key_choices_box(self):
+        layout = {"pages": {"P1": {"displayName": "Sales"}}, "visuals": [
+            {"id": "P1-V01", "page": "P1", "type": "cardVisual", "name": "rev", "bindings": {"Data": ["[Revenue]"]},
+             "container": {"title": "Revenue"}}]}
+        kc = PL.key_choices(layout, {})
+        self.assertTrue(kc[0]["choice"].startswith("Main number:"))
+        kc = PL.key_choices(layout, {}, ["Main number: Revenue = sales excluding tax | Revenue with tax; Gross sales",
+                                         "Months run January to December"])
+        self.assertEqual(kc[0]["also"], ["Revenue with tax", "Gross sales"])
+        self.assertIn("also available: Revenue with tax, Gross sales", PL.key_lines(kc)[0])
+        with self.assertRaises(PL.PlanError):
+            PL.key_choices(layout, {}, ["Months first", "Main number: x"])            # the main number first
+        with self.assertRaises(PL.PlanError):
+            PL.key_choices(layout, {}, ["Main number: a", "b", "c", "d"])            # at most 3
+        text = PL.short_list(pathlib.Path(tempfile.gettempdir()), layout,
+                             {"keyChoices": kc, "assumptions": ["Colours from the clean preset"]})
+        self.assertLess(text.index("## Key choices"), text.index("Page Sales"), "the box comes first")
+        self.assertIn("<details><summary>Other assumptions (1;", text)
+
+    def test_context_and_repeated_corrections(self):
+        with Env("example") as e:
+            p = proj(e.root / "p")
+            (p / "Example Orders.SemanticModel" / "definition" / "tables").mkdir(parents=True)
+            (p / "Example Orders.SemanticModel" / "definition" / "tables" / "Orders.tmdl").write_text(
+                "table Orders\n\t/// Every order placed, one row each\n\tcolumn Amount\n", encoding="utf-8")
+            ctx = "\n".join(AS.context(p))
+            self.assertIn("Model notes: Example Orders", ctx, "the layer's model notes are read first")
+            self.assertIn("1 table, column or measure description", ctx)
+            self.assertIsNone(AS.correction(p, "Revenue excludes tax", "Example Orders"))
+            self.assertIn("model notes", AS.correction(p, "revenue excludes tax!", "Example Orders"))
+            self.assertIsNone(AS.correction(p, "Revenue excludes tax", "Example Orders"), "offered once")
+            doc = GT.prepare("model-notes", p, model="Example Orders", note="Revenue excludes tax")
+            self.assertIn("Only the model's owner", doc["summary"])
+
+
 if __name__ == "__main__":
     unittest.main()

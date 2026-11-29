@@ -89,6 +89,7 @@ the approved picture: ...". The picture's numbers are examples; never compare th
 | `bind-local` | Back to the synthetic model | points the report back at the made-up model, exactly as it was |
 | `class-lower` | Loosen the data class | allows more (live queries, screenshots) for this project |
 | `pack-register` | Share the model pack | puts this model's approved setup in the team folder |
+| `model-notes` | Add to the model's notes | adds a correction the person keeps making to the model's notes (its owner approves) |
 
 ## Check results
 

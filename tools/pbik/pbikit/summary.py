@@ -16,6 +16,7 @@ GATES = {
     "bind-local": ("Back to the synthetic model", r"pbik bind local"),
     "class-lower": ("Loosen the data class", r"lower the data class"),
     "pack-register": ("Share the model pack", r"register to the team folder"),
+    "model-notes": ("Add to the model's notes", r"notes add"),
 }
 LEVEL = re.compile(r"^\s*(error|warning|note|stale reference|pbik:)\s*", re.I)
 # v1.7 walkthrough fix 13: a result never tells the person to run a command, and never passes on a raw error.
