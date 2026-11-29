@@ -42,8 +42,9 @@ Ask one question: **would this be useful at any company?**
   .pbik/                     local state: core backups, markers (git-ignored)
 ```
 
-`kit.local.json` holds what differs per machine: `layer` (the active layer), `targetDesktop`, `allowPreviewVisuals`
-and `harnessBrowser`. The agent sets them: `pbik layer use <name>`, `pbik machine set <key> <value>`. A key it doesn't
+`kit.local.json` holds what differs per machine: `layer` (the active layer), `targetDesktop`, `allowPreviewVisuals`,
+`harnessBrowser`, and from v1.13 `reportsFolder` (where projects are saved, outside the kit and OneDrive) and
+`coreSource` (where updates come from). The agent sets them: `pbik layer use <name>`, `pbik machine set <key> <value>`. A key it doesn't
 hold still comes from the per-person settings file (where v1.12.3 kept them; `pbik machine move` copies them over),
 then the default. Model pack folders stay in the per-person file, so every project on the machine finds them.
 
@@ -68,6 +69,9 @@ Each one is off unless the active layer provides it: with no layer the kit behav
 | Harness browser | `policy.harnessBrowser`: `chromium` (core), `msedge`, `chrome` | the app-visual harness launches it; this machine's kit.local.json `harnessBrowser` wins |
 | Org-chart layout | `policy.orgChartLayout`: `flextree` (core) or `d3tree` | written into org-chart kit visuals that declare it, unless layout.json sets it |
 | Wireframe extras | `wireframe/extra.css`, `wireframe/extra.html` | drawn into every high-fidelity wireframe |
+| Guide slots (v1.13) | `docs/slots/<slot>.md`: setup-intro, it-ticket, setup-screenshots, setup-after, build-intro, model-notes, build-screenshots, screenshot-policy | `pbik guide setup` / `build` and setup fill them into the guides; `it-ticket` (with `{items}`) is the IT request text setup writes |
+| Real-data screenshots (v1.13) | `policy.dataClassification.realDataScreenshots`: classes | screenshots of real data only for these classes (core: none; made-up data always; not known: never) |
+| Update source (v1.13) | `policy.updateSource`: a git URL | where `update check` and "update framework" find new core releases (kit.local.json `coreSource` wins) |
 | Layer tests | `tests/test_*.py` | run by `tools/run_tests.py` while the layer is active (the core suites run on the core alone) |
 | Bring-home list | `bring-home.md` | `pbik layer show` and doctor count the open items |
 

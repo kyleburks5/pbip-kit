@@ -39,6 +39,7 @@ def set_class(root, cls, ask=None):
     f = project_file(root)
     d = read_project(root)
     d["dataClass"] = cls
+    d.pop("classSource", None)                  # v1.13: a stated class replaces "not known"
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
     return old

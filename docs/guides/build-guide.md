@@ -1,0 +1,85 @@
+# Build guide
+
+How to build a report with the kit, from an empty folder to a published report. You talk to the assistant in plain
+words; it does the work and tells you what happens next. Do the setup guide first.
+
+<!-- slot: build-intro -->
+
+## 1. Create a project
+
+Say: **new project Sales review** (any name). The project gets its own folder in your reports folder with a
+**Reference** folder and a **Model** folder. It keeps its own history: a version is saved after every build and
+every approval.
+
+## 2. Add your model or data (one of these)
+
+| You have | Put it here | What the kit does |
+| --- | --- | --- |
+| Your own Power BI project with its data loaded (saved as a .pbip) | the project folder itself | builds on your real fields, in **privacy mode**: no screenshots, no data values, no queries, and no approval windows |
+| A published model (its saved project, or its model definition) | the **Model** folder | makes a made-up copy of the model to build on, then connects to the real one at the end |
+| Only requirements, pictures or a wireframe | the **Reference** folder | makes a made-up model from your requirements; real data comes later |
+| An existing report to improve (its report folder) | the **Reference** folder | scores it first, then you choose "polish" or "redesign" |
+
+If the data is restricted, or nobody has said how sensitive it is, the kit never uses the real data: it builds on a
+made-up copy and tells you why.
+
+<!-- slot: model-notes -->
+
+## 3. Add references
+
+Pictures, screenshots of other reports, a wireframe, or a short requirements note go in the **Reference** folder.
+Never put data there (spreadsheets, CSV files, exports): the kit refuses them and says which file to move out.
+
+## 4. Start
+
+Say: **start**. The assistant reads everything first and tells you the route in one line. It asks at most two
+questions in the whole build (each with a suggested answer); with an empty project it may ask what the report is for.
+Saying **use your best judgement** takes the suggested answers.
+
+## 5. Check the Key choices
+
+The plan comes as a picture of each page, with a **Key choices** box at the top: at most three things that matter
+most, the main number's definition first, and what else was possible ("also available: ..."). Say **change ...** to
+change any of them, or **OK** to build.
+
+## 6. Approvals
+
+Some steps only you may approve. A window opens in front of your other windows: it says what happens, what's safe,
+and what to check. Click **Yes** or **No**; No changes nothing. You don't type your name: the kit records your
+Windows sign-in. The assistant carries on by itself after you answer.
+
+## 7. Review
+
+After the build, open the report in Power BI Desktop and look. The assistant gives it a polish score and fixes what
+it finds. Say **check my report** any time for a health check.
+
+<!-- slot: build-screenshots -->
+
+## 8. Go live
+
+When the report looks right on made-up data, the assistant connects it to the real model (an approval window). It
+then asks for **one number you already know** from the real data (or say skip). It compares it on your laptop and
+only says "matches" or "about X% off"; the real value appears only in a window on your screen.
+
+<!-- slot: screenshot-policy -->
+
+## 9. Publish
+
+Publish from Power BI Desktop as usual (Home > Publish), to the workspace your team uses.
+
+## If something goes wrong
+
+| Say | What happens |
+| --- | --- |
+| something's wrong | the assistant works out whether it's your setup, the report or the last error, and runs the right fix |
+| what went wrong? | the last thing that failed, in plain words |
+| continue my report | picks up exactly where the last chat stopped |
+| check my report | a health check: slicers, empty visuals, model changes, export rules, Desktop version, theme |
+| show my versions | the saved versions, with times |
+| go back to 14:05 | the report as it was then (close Desktop first) |
+| undo the last build | the report as it was before the last build |
+| fix my setup | setup checked and fixed again |
+| report a problem | one file for support, with no data, names or folder paths |
+
+A fix only counts when its check is green again. After two tries the assistant stops and gives you a problem report
+to send; it never keeps guessing.

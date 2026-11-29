@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" role="img" aria-label="Made-up screenshot: Preview features with three options ticked">
+  <rect width="640" height="300" fill="#F3F4F6"/>
+  <rect x="16" y="16" width="608" height="268" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="36" y="52" font-family="Segoe UI, sans-serif" font-size="18" fill="#1D2733">Preview features (made-up example)</text>
+  <g font-family="Segoe UI, sans-serif" font-size="15" fill="#1D2733">
+    <rect x="36" y="80" width="16" height="16" fill="#038D96"/><text x="62" y="94">Power BI Project (.pbip) save option</text>
+    <rect x="36" y="116" width="16" height="16" fill="#038D96"/><text x="62" y="130">Store reports using enhanced metadata format (PBIR)</text>
+    <rect x="36" y="152" width="16" height="16" fill="#038D96"/><text x="62" y="166">Desktop Bridge</text>
+  </g>
+  <text x="36" y="262" font-family="Segoe UI, sans-serif" font-size="13" fill="#5A6577">Example Co. does not exist: this picture is made up for the example layer.</text>
+</svg>

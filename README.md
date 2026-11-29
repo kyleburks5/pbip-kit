@@ -40,6 +40,8 @@ Use public data only, unless your data owner has cleared it ([docs/it-security.m
 
 | Read | When |
 | --- | --- |
+| [docs/guides/setup-guide.md](docs/guides/setup-guide.md) | You are setting up the kit on your laptop: install a few things, then say "set me up". |
+| [docs/guides/build-guide.md](docs/guides/build-guide.md) | You are building a report: new project, add your model or references, start, Key choices, approvals, go live. |
 | [docs/QUICKSTART.md](docs/QUICKSTART.md) | You want to build a report now: every command, in order, on one page. |
 | [docs/PLAYBOOK.md](docs/PLAYBOOK.md) | You want to know how it works: each command, the visual-method ladder, pbik, themes, patterns, DAX Lib, lessons, Git, updates, troubleshooting and a glossary. |
 | [docs/WORK-SETUP.md](docs/WORK-SETUP.md) | You are on a work laptop with VS Code and GitHub Copilot. |

@@ -436,6 +436,13 @@ def run(root=KIT, check_only=False, reports=None, offline=False, desktop=True, b
                 (main if i.name in MAIN or i.status != GREEN else more).append(i)
     items = main + more
     write_report(items, root)
+    if reports_folder(root) and reports_folder(root).is_dir():   # the guides, with the company's parts, beside reports
+        try:
+            from . import guides as GU
+            for g in ("setup", "build"):
+                GU.write(g, root)
+        except Exception:                        # noqa: BLE001  the guides never fail the setup
+            pass
     out(summary_line(items))
     for i in main:
         out(f"{MARK[i.status]} {i.name}: {i.detail}" + (f"\n          Next: {i.next}" if i.next else ""))

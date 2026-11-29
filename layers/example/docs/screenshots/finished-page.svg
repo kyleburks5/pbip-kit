@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" role="img" aria-label="Made-up screenshot: a report page with three cards, a chart and a footer">
+  <rect width="640" height="360" fill="#EEF1F6"/>
+  <rect x="0" y="0" width="640" height="48" fill="#12343B"/>
+  <text x="16" y="31" font-family="Segoe UI, sans-serif" font-size="18" fill="#FFFFFF">Sales review (made-up data)</text>
+  <g fill="#FFFFFF"><rect x="16" y="64" width="192" height="72" rx="8"/><rect x="224" y="64" width="192" height="72" rx="8"/><rect x="432" y="64" width="192" height="72" rx="8"/></g>
+  <rect x="16" y="152" width="608" height="168" rx="8" fill="#FFFFFF"/>
+  <g fill="#038D96"><rect x="48" y="250" width="40" height="50"/><rect x="120" y="220" width="40" height="80"/><rect x="192" y="200" width="40" height="100"/><rect x="264" y="230" width="40" height="70"/></g>
+  <text x="16" y="345" font-family="Segoe UI, sans-serif" font-size="12" fill="#5A6577">Example Co. internal (made-up example layer)</text>
+</svg>

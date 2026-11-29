@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.12.7
+# Merge notes: v1.5 to v1.13.0
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,52 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.0 (pbik 0.31.0): the pilot flow
+
+**Added**: tools/pbik/pbikit/setup.py (setup framework), projects.py (projects area, reference safety, routes),
+asks.py (start context, question cap, model notes), knownnumber.py, selfhelp.py (log, progress, continue,
+diagnose, health, fix, problem report), versioning.py (saved versions), updates.py (update check, "update
+framework"), guides.py; docs/guides/setup-guide.md and build-guide.md; tools/pbik/tests/test_v113.py (suite
+`v113`); the "Add to the model's notes" window (`model-notes`).
+
+**Changed**: the screenshot guard follows the layer's screenshot policy (real data only for the classes the layer
+lists; core: none) after the class guard, which keeps its own words; privacy mode (route A) refuses screenshots,
+values and queries; no approval windows on route A; going live is refused for restricted or unknown data; the
+approval window reads What happens / What's safe / Check these, with Yes and No (cancel), and records the Windows
+sign-in; every pbik command is logged per project (no data values); a version is saved after every build and
+approval (data caches always left out); the plan gets a Key choices box; /kit-start runs the route first; CLAUDE.md
+has the plain phrases.
+
+**Settings**: kit.local.json `reportsFolder` (the one setup question) and `coreSource`; layer policy
+`dataClassification.realDataScreenshots`, `updateSource`.
+
+**Tests**: every suite and the regression suite, unchanged; the new `v113` suite.
+
+### The work layer: setup screenshots, ticket text and screenshot policy
+
+All three go in the work layer, never in the core (step 2 above made `layers/work/`):
+
+1. **Setup screenshots**: take them on a work laptop (the work Desktop's Preview features page, the company portal
+   page for Python and Git, VS Code's Extensions view with the work extensions). Remove anything personal or
+   internal from them. Save them as `layers/work/docs/screenshots/<name>.png`, and write the slot
+   `layers/work/docs/slots/setup-screenshots.md`: a sentence or two and `![what it shows](../screenshots/<name>.png)`
+   per picture. Do the same for `build-screenshots.md` (a finished work report page, with made-up or public data
+   only).
+2. **Ticket text**: write `layers/work/docs/slots/it-ticket.md` in the work service desk's own words (queue,
+   category, the approved-software reference). Put `{items}` where the list of blocked items should go: setup fills
+   it in and saves the request text for the person. Add `setup-intro.md` for anything a work user must know first
+   (who to ask, which laptop image).
+3. **Screenshot policy**: in `layers/work/layer.json`, set `policy.dataClassification.realDataScreenshots` to the
+   classes the work data policy allows screenshots of (often none: `[]`), and write
+   `layers/work/docs/slots/screenshot-policy.md` saying it in the policy's own words. Restricted data is always
+   guarded, whatever the layer says; a report whose classification isn't known never uses real data.
+4. **Model notes**: one `layers/work/packs/<Model>/model-notes.md` per work model (what it is, its owner, its
+   quirks). Corrections people repeat are offered for these notes; the model's owner approves each in a window.
+5. **Updates**: set `policy.updateSource` to the git URL the work kit takes core releases from, so "update
+   framework" finds them.
+6. Check: `pbik layer check work`, then `pbik guide setup` and `pbik guide build` and read both guides as a new
+   user would; then "set me up" on a work laptop.
 
 ## Known conflicts with a work kit
 

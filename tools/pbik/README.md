@@ -1,4 +1,4 @@
-# pbik 0.30.0
+# pbik 0.31.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -536,6 +536,22 @@ when it is proven that its only unsaved changes are its own reload marks: the ag
 Desktop's state right after the reload (.pbik/desktop.json), there is one Desktop window and it is that one, its state
 now is the same (times aside), and the report files changed only by `pbik build`. Any doubt, or any change by the
 person: it leaves Desktop open, says why, and the agent asks the person to close it.
+
+## The pilot flow (v1.13, docs/guides/)
+
+| Command | Phrase | Module |
+| --- | --- | --- |
+| `setup [--check-only] [--reports-folder P]` | set me up, check my setup, fix my setup | setup.py |
+| `projects new <name> \| list \| scan` | new project | projects.py |
+| `start route`, `start context` | start | projects.py, asks.py |
+| `ask put --q Q --default D \| answer n T \| best` | (the question cap) | asks.py |
+| `notes correction "<text>"`, `gate prepare model-notes --model M --note T` | (repeated corrections) | asks.py |
+| `plan show --key "Main number: ... \| alt; alt"` | (Key choices) | plan.py |
+| `live known <number \| skip>` | (the known-number check) | knownnumber.py |
+| `continue`, `log`, `diagnose`, `went-wrong`, `health`, `fix <what>`, `problem-report` | continue my report, something's wrong, what went wrong?, check my report, report a problem | selfhelp.py |
+| `versions [back <n \| time> \| undo-build \| save]` | show my versions, go back to 14:05, undo the last build | versioning.py |
+| `update check \| apply` | update framework | updates.py |
+| `guide setup \| build` | (the guides with the layer's parts) | guides.py |
 
 ## Chat-only use (docs/design/phase1-usability.md)
 

@@ -210,6 +210,11 @@ class ProjectsAndRoutes(unittest.TestCase):
                 r = PJ.detect_route(x)
                 self.assertEqual(r["route"], "B", "never real data")
                 self.assertIn(why, r["line"])
+            u = proj(e.root / "u", "restricted", unknown=True)
+            own_pbip(u)
+            self.assertEqual(PJ.detect_route(u)["route"], "B")
+            DC.set_class(u, "public", ask=lambda prompt: "PUBLIC")       # someone states it (a window, in the app)
+            self.assertEqual((PJ.declared_class(u), PJ.detect_route(u)["route"]), ("public", "A"))
             d = proj(e.root / "d")
             (d / "Reference" / "Old.Report" / "definition").mkdir(parents=True)
             (d / "Reference" / "Old.Report" / "definition.pbir").write_text("{}", encoding="utf-8")
@@ -449,6 +454,33 @@ class SelfHelpAndHistory(unittest.TestCase):
             self.assertFalse(rows["Slicers"][0])
             self.assertEqual(rows["Blank visuals"], (False, "1 visual(s) show nothing"))
             self.assertTrue(rows["Base theme"][0])
+
+
+from pbikit import guides as GU  # noqa: E402
+
+
+class Guides(unittest.TestCase):
+    def test_core_guides_plain_and_slots_filled_by_the_layer(self):
+        for name in ("setup", "build"):
+            with Env():
+                text, pics = GU.render(name, KIT)
+            self.assertNotIn("<!-- slot", text, "an unfilled slot is left out")
+            for jargon in ("TMDL", "contract", "bind map", "pbik "):
+                self.assertNotIn(jargon, text, f"{name}: no kit jargon")
+            self.assertNotRegex(text, r"\s--[a-z]", f"{name}: no command flags")
+            self.assertEqual(pics, [])
+        with Env("example") as e:
+            text, pics = GU.render("setup", KIT)
+            self.assertIn("Example Co. service portal", text, "the layer's ticket text")
+            self.assertIn("images/preview-features.svg", text)
+            self.assertEqual([p.name for p in pics], ["preview-features.svg"])
+            f = GU.write("build", KIT, dest=e.root / "Guides")
+            self.assertTrue((e.root / "Guides" / "images" / "finished-page.svg").exists())
+            self.assertIn("public", f.read_text(encoding="utf-8"), "the layer's screenshot policy")
+        for phrase in ("set me up", "new project", "Key choices", "something's wrong", "report a problem",
+                       "go back to", "one number you already know"):
+            self.assertIn(phrase, (KIT / "docs" / "guides" / "build-guide.md").read_text(encoding="utf-8") +
+                          (KIT / "docs" / "guides" / "setup-guide.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

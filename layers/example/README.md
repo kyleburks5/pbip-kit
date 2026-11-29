@@ -24,5 +24,7 @@ docs/architecture/core-and-layers.md.
 | Themes | themes/presets/example-brand.json | `/theme` and gen_tokens.py offer the preset `example-brand` |
 | Templates | templates/cardVisual.example-card.json | `pbik build` finds the template; a layer template named like a core one wins |
 | Wireframe extras | wireframe/extra.css, extra.html | drawn into every high-fidelity wireframe (here: a "made-up layer" footer) |
+| Guide slots | docs/slots/ (it-ticket, setup-screenshots, build-screenshots, screenshot-policy, model-notes) and made-up pictures in docs/screenshots/ | filled into the setup and build guides; the IT request text setup writes |
+| Real-data screenshots | `policy.dataClassification.realDataScreenshots: ["public"]` | screenshots of real data only for public reports |
 | Layer tests | tests/test_example_layer.py | run by tools/run_tests.py only while this layer is active |
 | Bring-home list | bring-home.md | general improvements to take back to the core; doctor counts the open ones |

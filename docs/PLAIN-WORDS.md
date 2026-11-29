@@ -101,3 +101,20 @@ the approved picture: ...". The picture's numbers are examples; never compare th
 | planned measure | "a measure we planned that the live model doesn't have; I'll keep it inside the report" |
 | KPI card rule | "the KPI cards aren't evenly sized or aligned; I'll fix the layout" |
 | data files removed | "your Model folder held data; I deleted it before reading anything. Always drop a copy, never your only file." |
+
+## v1.13 (the pilot flow)
+
+| Thing | Say |
+| --- | --- |
+| setup checklist | "green: ready; yellow: works, with one next step; red: needs you or IT (the request text is ready)" |
+| reports folder | "where your reports are saved" (never a path unless they ask) |
+| route A | "your own Power BI project with its data: privacy mode, so no screenshots, no data values and no queries" |
+| route B | "a made-up copy of your published model; the real data comes at the end" |
+| route C | "a made-up model from your requirements; real data later" |
+| route D | "improving your existing report: I score it first, then you choose polish or redesign" |
+| restricted / not known | "I won't use the real data: it's restricted (or nobody has said how sensitive it is)" |
+| Key choices | "the three things that matter most, the main number first, and what else was possible" |
+| known-number check | "one number you already know; I only say whether it matches" |
+| versions | "a saved version after every build and approval; say 'go back to 14:05'" |
+| problem report | "one file for support, with no data, names or folder paths" |
+

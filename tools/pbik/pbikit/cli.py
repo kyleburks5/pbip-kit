@@ -377,6 +377,8 @@ def _main(argv=None):
     up.add_parser("check", help="is a newer kit release out?")
     upa = up.add_parser("apply", help="update the kit: the core import, what's new, the setup check")
     upa.add_argument("--to", help="a release version (default: the newest)")
+    gd = sub.add_parser("guide", help="v1.13 write the setup or build guide, the layer's parts filled in")
+    gd.add_argument("which", choices=["setup", "build"])
     lv = sub.add_parser("live", help="v1.13 the known-number check at go-live").add_subparsers(dest="sub",
                                                                                                required=True)
     lvk = lv.add_parser("known", help="compare one number the person knows (or 'skip'); only the verdict is printed")
@@ -1346,6 +1348,11 @@ def _main(argv=None):
             print(UP.check()[1])
             return 0
         return UP.apply(to=args.to)
+    elif c == "guide":
+        from . import guides as GU
+        f = GU.write(args.which)
+        print(f"The {args.which} guide is ready: {f.name}, in the Guides folder of your reports folder.")
+        return 0
     elif c == "live":
         from . import knownnumber as KN
         try:
