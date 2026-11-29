@@ -38,7 +38,8 @@ SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests
           ("walkthrough", "tools/pbik/tests/test_walkthrough.py"), ("udf", "tools/pbik/tests/test_udf.py"),
           ("patterns", "tools/patterns/test_patterns.py"),
           ("wireframe", "design/scripts/test_wireframe.py"), ("design", "design/scripts/test_design.py"),
-          ("layers", "tools/pbik/tests/test_layers.py"), ("kit", "tools/tests/test_kit.py")]
+          ("layers", "tools/pbik/tests/test_layers.py"), ("v113", "tools/pbik/tests/test_v113.py"),
+          ("kit", "tools/tests/test_kit.py")]
 
 
 def layer_suites(root=KIT):
@@ -82,7 +83,11 @@ RELATED = [("tools/run_tests.py", ALL),
            ("tools/pbik/pbikit/dataclass_.py", ["synth", "bind", "layout"]),
            ("tools/pbik/pbikit/kpicards.py", ["layout", "pbik"]),
            ("tools/pbik/pbikit/layers.py", ["layers", "kit"]), ("tools/pbik/pbikit/core.py", ["layers", "kit"]),
-           ("tools/pbik/tests/test_layers.py", ["layers"]),
+           ("tools/pbik/tests/test_layers.py", ["layers"]), ("tools/pbik/tests/test_v113.py", ["v113"]),
+           ("tools/pbik/pbikit/setup.py", ["v113"]), ("tools/pbik/pbikit/updates.py", ["v113"]),
+           ("tools/pbik/pbikit/projects.py", ["v113"]), ("tools/pbik/pbikit/selfhelp.py", ["v113"]),
+           ("tools/pbik/pbikit/asks.py", ["v113"]), ("tools/pbik/pbikit/knownnumber.py", ["v113"]),
+           ("tools/pbik/pbikit/versioning.py", ["v113"]), ("docs/guides/*", ["v113", "kit"]),
            ("layers/*", ["layers", "kit"] + [n for n, _ in SUITES if n.startswith("layer:")]),
            ("core-manifest.json", ["kit"]), ("tools/pbik/pbikit/harvestclean.py", ["harvest", "pbik"]),
            ("tools/pbik/tests/test_harvestclean.py", ["harvest"]), ("tools/pbik/pbikit/namenew.py", ["pbik"]),

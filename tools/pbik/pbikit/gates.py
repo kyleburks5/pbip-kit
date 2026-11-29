@@ -129,6 +129,13 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
     root = pathlib.Path(root).resolve()
     if gate not in SM.GATES:
         raise GateError(f"unknown gate {gate!r}")
+    from . import projects as PJ                # v1.13: route A has no windows; restricted or unknown never goes live
+    if PJ.privacy_mode(root) and gate in ("synth-approve", "map-approve", "model-approve", "bind-live", "bind-local"):
+        raise GateError("no approval window is needed: this report is built on your own Power BI project and data")
+    if gate == "bind-live" and DC.read_project(root).get("dataClass") == "restricted" or \
+            gate == "bind-live" and DC.read_project(root).get("classSource") == "unknown":
+        raise GateError("this report stays on made-up data: its data is restricted or its classification isn't "
+                        "known, so I won't connect it to the real model")
     args = {k: v for k, v in dict(report=report, pack=pack, from_=from_, workspace=workspace, model=model, mid=mid,
                                   to_class=to_class, to=to).items() if v}
     details = ""

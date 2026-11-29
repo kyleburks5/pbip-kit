@@ -1,0 +1,243 @@
+"""v1.13 pilot-minimum: setup framework, projects and routes, show-don't-ask, plain approvals and the known-number
+check, self-help, history and updates. Each rule that matters is enforced in code and tested here."""
+import json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
+
+KIT = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(KIT / "tools" / "pbik"))
+
+from pbikit import layers as LY, setup as SU, updates as UP  # noqa: E402
+
+DOCTOR = """PASS  Python                     3.10.1
+PASS  pip                        21.2.4
+WARN  jsonschema                 not installed
+      fallback: python -m pip install --user jsonschema (pbik validate skips the schema checks)
+FAIL  Git                        git is not on PATH
+      ask IT: Git for Windows (git-scm.com or the Company Portal): the kit commits after each step
+WARN  Desktop Bridge             no Desktop open with the bridge
+      fallback: manual reload in the /build click list: File > Close without saving
+PASS  Power BI Desktop           2.160.1151.0 (Store)
+PASS  Kit folder                 C:\\kits\\pbip-kit
+"""
+
+
+class Env:
+    def __init__(self, layer="none"):
+        self.layer = layer
+
+    def __enter__(self):
+        self.home = pathlib.Path(tempfile.mkdtemp(prefix="pbik_home_"))
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix="pbik_root_"))
+        self.p = mock.patch.dict(os.environ, {"PBIK_HOME": str(self.home), "PBIK_LOCAL": str(self.home / "kit.local.json"),
+                                              "PBIK_LAYER": self.layer})
+        self.p.start()
+        return self
+
+    def __exit__(self, *a):
+        self.p.stop()
+        shutil.rmtree(self.home, ignore_errors=True)
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+class SetupFramework(unittest.TestCase):
+    def test_doctor_lines_become_a_plain_checklist(self):
+        items = {i.name: i for i in SU.from_doctor(SU.parse_doctor(DOCTOR))}
+        self.assertEqual(items["Python"].status, SU.GREEN)
+        self.assertEqual(items["Report file checker"].status, SU.YELLOW)
+        self.assertEqual(items["Git (saves versions)"].status, SU.RED)
+        for i in items.values():
+            for word in ("python -m", "pbik ", ".ps1", "/build", "doctor"):
+                self.assertNotIn(word, i.next, f"{i.name}: plain next step, no commands")
+        self.assertTrue(all(i.next for i in items.values() if i.status != SU.GREEN), "one next step per non-green")
+
+    def run_setup(self, e, **kw):
+        lines = []
+        code, items, q = SU.run(e.root, doctor=lambda: SU.parse_doctor(DOCTOR), desktop=False, build=False,
+                                out=lines.append, **kw)
+        return code, {i.name: i for i in items}, q, "\n".join(lines)
+
+    def test_one_question_where_reports_go_then_none(self):
+        with Env() as e:
+            code, items, q, text = self.run_setup(e, check_only=True)
+            self.assertIn("Where should I save your reports", q)
+            self.assertIn("outside OneDrive", q)
+            self.assertEqual(text.count("QUESTION:"), 1, "one question only")
+            folder = e.root / "reports"
+            code, items, q, text = self.run_setup(e, check_only=False, reports=str(folder),
+                                                  runner=lambda *a, **k: (0, "ok"))
+            self.assertIsNone(q)
+            self.assertTrue(folder.is_dir())
+            self.assertEqual(items["Where reports are saved"].status, SU.GREEN)
+            bad = e.root / "OneDrive - Example Co" / "reports"
+            self.assertEqual(SU.run(e.root, reports=str(bad), doctor=lambda: [], build=False, out=lambda x: None)[0], 2)
+
+    def test_report_file_request_text_and_safe_rerun(self):
+        with Env("example") as e:
+            code, items, q, text = self.run_setup(e, check_only=True)
+            self.assertEqual(code, 1, "a red item")
+            rep = (e.root / ".pbik" / "setup-report.md").read_text(encoding="utf-8")
+            self.assertIn("Git (saves versions)", rep)
+            req = (e.root / ".pbik" / "it-request.md").read_text(encoding="utf-8")
+            self.assertIn("Example Co.", req, "the layer's ticket text")
+            self.assertIn("Git", req)
+            again = self.run_setup(e, check_only=True)
+            self.assertEqual(again[0], code)
+            self.assertEqual(json.loads((e.root / ".pbik" / "setup-report.json").read_text(encoding="utf-8"))["summary"],
+                             SU.summary_line(list(again[1].values())))
+
+    def test_installs_without_admin_and_a_block_turns_red(self):
+        with Env() as e:
+            calls = []
+
+            def runner(cmd, **kw):
+                calls.append(cmd)
+                return 1, "ERROR: ProxyError: Cannot connect to proxy (407 Proxy Authentication Required)"
+            code, items, q, text = self.run_setup(e, runner=runner)
+            pip = [c for c in calls if "pip" in c]
+            self.assertTrue(pip and "--user" in pip[0], "Python packages for this user only")
+            self.assertEqual(items["Report file checker"].status, SU.RED)
+            self.assertIn("won't work around", items["Report file checker"].next)
+
+    def test_build_test_makes_and_deletes_a_tiny_report(self):
+        before = set(pathlib.Path(tempfile.gettempdir()).glob("pbik-setup-test-*"))
+        ok, detail, opened = SU.build_test(KIT, desktop=False)
+        self.assertTrue(ok, detail)
+        self.assertEqual(set(pathlib.Path(tempfile.gettempdir()).glob("pbik-setup-test-*")), before, "deleted")
+
+
+class UpdateCheck(unittest.TestCase):
+    def test_newer_release_offered(self):
+        out = "a\trefs/tags/v1.12.7\nb\trefs/tags/v1.13.0\nc\trefs/tags/v1.13.0^{}\nd\trefs/tags/pre-x\n"
+
+        def runner(cmd, **kw):
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+        with Env() as e:
+            LY.set_local("coreSource", "https://example.com/kit.git")
+            with mock.patch.object(UP.CO, "is_source", return_value=False), \
+                    mock.patch.object(UP, "current", return_value="1.12.7"):
+                v, line = UP.check(KIT, runner=runner)
+                self.assertEqual(v, "1.13.0")
+                self.assertIn("update framework", line)
+            with mock.patch.object(UP.CO, "is_source", return_value=False), \
+                    mock.patch.object(UP, "current", return_value="1.13.0"):
+                self.assertIsNone(UP.check(KIT, runner=runner)[0])
+            with mock.patch.object(UP.CO, "is_source", return_value=False):
+                fail = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 128, "", "fatal")   # noqa: E731
+                self.assertIn("couldn't check", UP.check(KIT, runner=fail)[1])
+
+    def test_never_mid_build(self):
+        with Env() as e:
+            (e.root / ".pbik").mkdir()
+            (e.root / ".pbik" / "building").write_text("x", encoding="utf-8")
+            lines = []
+            with mock.patch.object(UP.CO, "is_source", return_value=False):
+                self.assertEqual(UP.apply(e.root, out=lines.append), 1)
+            self.assertIn("a build is running", lines[0])
+
+
+from pbikit import projects as PJ, dataclass_ as DC, gates as GT  # noqa: E402
+
+
+def proj(root, cls="internal", unknown=False):
+    root = pathlib.Path(root)
+    for d in ("design/specs", "Reference", "Model"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    doc = {"dataClass": cls, **({"classSource": "unknown"} if unknown else {})}
+    (root / "design" / "specs" / "project.json").write_text(json.dumps(doc), encoding="utf-8")
+    return root
+
+
+def own_pbip(root, synthetic=False):
+    (root / "Mine.pbip").write_text("{}", encoding="utf-8")
+    sm = root / "Mine.SemanticModel"
+    (sm / ".pbi").mkdir(parents=True)
+    (sm / ".pbi" / "cache.abf").write_bytes(b"\0data")
+    (sm / "definition").mkdir()
+    (sm / "definition" / "model.tmdl").write_text("model Model\n", encoding="utf-8")
+
+
+class ProjectsAndRoutes(unittest.TestCase):
+    def test_new_project_in_the_projects_area(self):
+        with Env() as e:
+            with self.assertRaises(PJ.ProjectError):
+                PJ.new("Sales", out=lambda x: None)          # setup's question first
+            LY.set_local("reportsFolder", str(e.root / "reports"))
+            p = PJ.new("Sales review", out=lambda x: None)
+            self.assertEqual(p.parent, e.root / "reports")
+            self.assertTrue((p / "Reference").is_dir() and (p / ".git").is_dir())
+            self.assertIsNone(PJ.declared_class(p), "not known until someone says")
+            self.assertEqual(DC.data_class(p), "restricted", "guarded as restricted meanwhile")
+            self.assertEqual(PJ.find("sales REVIEW"), p)
+            self.assertEqual(PJ.listing(), [p])
+
+    def test_reference_safety(self):
+        with Env() as e:
+            p = proj(e.root)
+            ref = p / "Reference"
+            (ref / "wireframe.html").write_text("<html><body>Sales</body></html>", encoding="utf-8")
+            self.assertEqual(PJ.scan(p), [])
+            (ref / "rows.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+            (ref / "notes.txt").write_text("\n".join(f"{i},North,{i * 7},2026-01-0{i % 9 + 1}" for i in range(30)),
+                                           encoding="utf-8")
+            (ref / "people.md").write_text("ann@example.com bob@example.com cy@example.com", encoding="utf-8")
+            (ref / "Old.SemanticModel" / ".pbi").mkdir(parents=True)
+            (ref / "Old.SemanticModel" / ".pbi" / "cache.abf").write_bytes(b"\0")
+            found = dict(PJ.scan(p))
+            self.assertEqual(found["Reference/rows.csv"], "a data file")
+            self.assertIn("rows of data", found["Reference/notes.txt"])
+            self.assertIn("email", found["Reference/people.md"])
+            self.assertIn("data cache", found["Reference/Old.SemanticModel/.pbi"])
+            self.assertNotIn("wireframe", " ".join(found))
+            text = " ".join(PJ.scan_lines(p))
+            for jargon in ("TMDL", "contract", "bind"):
+                self.assertNotIn(jargon, text)
+
+    def test_routes(self):
+        with Env() as e:
+            p = proj(e.root / "c")
+            self.assertEqual(PJ.detect_route(p)["route"], "C")
+            self.assertTrue(PJ.detect_route(p)["empty"], "the one question for an empty project")
+            (p / "Model" / "Sales.tmdl").write_text("createOrReplace\n  database x\n", encoding="utf-8")
+            self.assertEqual(PJ.detect_route(p)["route"], "B")
+            a = proj(e.root / "a", "internal")
+            own_pbip(a)
+            r = PJ.detect_route(a)
+            self.assertEqual((r["route"], r["privacy"]), ("A", True))
+            self.assertIn("Privacy mode is on", r["line"])
+            for cls, unknown, why in (("restricted", False, "restricted data"), ("restricted", True, "isn't known")):
+                x = proj(e.root / f"x{unknown}", cls, unknown)
+                own_pbip(x)
+                r = PJ.detect_route(x)
+                self.assertEqual(r["route"], "B", "never real data")
+                self.assertIn(why, r["line"])
+            d = proj(e.root / "d")
+            (d / "Reference" / "Old.Report" / "definition").mkdir(parents=True)
+            (d / "Reference" / "Old.Report" / "definition.pbir").write_text("{}", encoding="utf-8")
+            self.assertEqual(PJ.detect_route(d)["route"], "D")
+
+    def test_privacy_mode_and_screenshot_policy_in_code(self):
+        with Env() as e:
+            a = proj(e.root / "a", "internal")
+            own_pbip(a)
+            PJ.record_route(a, PJ.detect_route(a))
+            for action in ("dax", "screenshot"):
+                self.assertIn("privacy mode", DC.guard(a, action))
+            with self.assertRaises(GT.GateError):
+                GT.prepare("bind-live", a)                     # no windows on route A
+            c = proj(e.root / "c", "public")
+            self.assertIsNone(DC.guard(c, "screenshot"), "made-up data: yes")
+            (c / ".pbik" / "bind").mkdir(parents=True)
+            (c / ".pbik" / "bind" / "state.json").write_text(json.dumps({"mode": "live", "model": "M"}), encoding="utf-8")
+            self.assertIn("real data", DC.guard(c, "screenshot"), "core: no real-data screenshots")
+        with Env("example") as e:
+            c = proj(e.root / "c", "public")
+            (c / ".pbik" / "bind").mkdir(parents=True)
+            (c / ".pbik" / "bind" / "state.json").write_text(json.dumps({"mode": "live", "model": "M"}), encoding="utf-8")
+            self.assertIsNone(DC.guard(c, "screenshot"), "the layer allows public real data")
+            u = proj(e.root / "u", "restricted", unknown=True)
+            with self.assertRaises(GT.GateError):
+                GT.prepare("bind-live", u)                     # unknown never goes live
+
+
+if __name__ == "__main__":
+    unittest.main()

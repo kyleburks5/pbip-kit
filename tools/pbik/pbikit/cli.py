@@ -34,6 +34,10 @@ def find_project(name, start=None):
     p = pathlib.Path(name)
     if p.is_dir():
         return p.resolve()
+    from . import projects as PJ                     # v1.13: the projects area (kit.local.json reportsFolder)
+    found = PJ.find(name)
+    if found:
+        return found.resolve()
     here = pathlib.Path(start or ".").resolve()
     kit = pathlib.Path(__file__).resolve().parents[3]
     for base in [here, *here.parents, kit]:
@@ -305,6 +309,21 @@ def _main(argv=None):
     cim.add_argument("--no-tests", action="store_true", help="don't run the test suites afterwards")
     csr = cor.add_parser("source", help="mark this folder as the place the core is made")
     csr.add_argument("--here", action="store_true", required=True)
+    prj = sub.add_parser("projects", help="v1.13 projects area: new, list, reference safety scan").add_subparsers(
+        dest="sub", required=True)
+    prn = prj.add_parser("new", help="a new report project in the projects area")
+    prn.add_argument("name")
+    prn.add_argument("--class", dest="cls", choices=["public", "internal", "restricted"])
+    prj.add_parser("list", help="the projects, the last one used first")
+    prs = prj.add_parser("scan", help="refuse data caches, data files and real-looking data in references")
+    prs.add_argument("folder", nargs="?", default=".")
+    stp = sub.add_parser("setup", help="v1.13 setup framework: every check, installs, a build test, the checklist")
+    stp.add_argument("--check-only", action="store_true", help="check only, install nothing ('check my setup')")
+    stp.add_argument("--reports-folder", help="where reports are saved (the one setup question)")
+    stp.add_argument("--offline", action="store_true", help="skip the network checks")
+    stp.add_argument("--no-desktop", action="store_true", help="don't open the test report in Desktop")
+    stp.add_argument("--no-build-test", action="store_true", help="skip the throwaway build test")
+    stp.add_argument("--no-update-check", action="store_true", help="don't look for a newer kit")
     sy = sub.add_parser("synth", help="synthetic model: contract, approval, slice, generate, verify")
     sys_ = sy.add_subparsers(dest="sub", required=True)
     syc = sys_.add_parser("contract", help="contract.json from a TMDL folder or a createOrReplace script")
@@ -372,6 +391,9 @@ def _main(argv=None):
     sas = sa.add_subparsers(dest="sub", required=True)
     sad = sas.add_parser("detect", help="what is in the inputs folder, and the path the kit takes")
     sad.add_argument("--root", default=".")
+    sar = sas.add_parser("route", help="v1.13: the route (A own data, B published model, C references, D improve) "
+                                       "in one plain line; refuses data in the Reference folder")
+    sar.add_argument("--root", default=".")
     sai = sas.add_parser("inputs", help="make the Reference folder (never opens File Explorer)")
     sai.add_argument("--root", default=".")
     sac = sas.add_parser("check", help="at the start of every build: what the Model and Reference folders hold, and "
@@ -866,6 +888,21 @@ def _main(argv=None):
         return bind_cmd(args)
     elif c == "start":
         from . import start as SR, status as ST
+        if args.sub == "route":
+            from . import projects as PJ, updates as UP
+            bad = PJ.scan_lines(args.root)
+            if bad:
+                print("\n".join(bad))
+                return 1
+            r = PJ.detect_route(args.root)
+            PJ.record_route(args.root, r)
+            print(r["line"])
+            if r["empty"]:
+                print("QUESTION: What's this report for? (one sentence is plenty)")
+            v, line = UP.check()
+            if v:
+                print(line)
+            return 0
         if args.sub == "detect":
             d = SR.detect(args.root)
             for ln in SR.say(d):
@@ -1144,6 +1181,34 @@ def _main(argv=None):
         except LY_.LayerError as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
+    elif c == "projects":
+        from . import projects as PJ
+        try:
+            if args.sub == "new":
+                PJ.new(args.name, args.cls)
+                return 0
+            if args.sub == "list":
+                ps = PJ.listing()
+                print("\n".join(p.name for p in ps) if ps else "no projects yet: say 'new project <name>'")
+                return 0
+            lines = PJ.scan_lines(args.folder)
+            print("\n".join(lines) if lines else "The Reference folder is safe: no data in it.")
+            return 1 if lines else 0
+        except Exception as e:                      # noqa: BLE001  plain words for every refusal
+            from . import projectinit as PI
+            if isinstance(e, (PJ.ProjectError, PI.InitError)):
+                print(f"pbik: {e}", file=sys.stderr)
+                return 2
+            raise
+    elif c == "setup":
+        from . import setup as SU
+        upd = None
+        if not args.no_update_check:
+            from . import updates as UP
+            upd = UP.update_item()
+        code, _items, _q = SU.run(check_only=args.check_only, reports=args.reports_folder, offline=args.offline,
+                                  desktop=not args.no_desktop, build=not args.no_build_test, update=upd)
+        return code
     elif c == "core":
         from . import core as CO
         try:

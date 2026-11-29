@@ -62,6 +62,18 @@ def synthetic_models(root):
 
 def guard(root, action):
     """None when `action` (dax, screenshot) may run, else the reason it may not."""
+    from . import projects as PJ                # v1.13: privacy mode (route A) and the screenshot policy
+    if PJ.privacy_mode(root):
+        return (f"privacy mode: this report is built on your own data, so no {action} "
+                "(no screenshots, no data values, no queries)")
+    why = _class_guard(root, action)            # the class guard first (its own words), then the screenshot policy
+    if why or action != "screenshot":
+        return why
+    ok, why = PJ.screenshots_allowed(root)
+    return None if ok else why
+
+
+def _class_guard(root, action):
     from . import layers as LY                  # v1.12.6: a layer may guard more classes, and names restricted data
     cls = data_class(root)
     hits = LY.restricted_matches(root) if cls != "restricted" else []

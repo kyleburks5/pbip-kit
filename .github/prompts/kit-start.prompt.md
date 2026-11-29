@@ -24,8 +24,17 @@ there. In a fresh copy of the kit, make this folder the project: `pbik project s
 the person said otherwise; the folder's name unless they gave one) and say its lines: the project's name and its two
 folders, Model and Reference. Once the Reference folder holds something, `pbik project name` gives the report a
 sensible name (the wireframe's title, the requirements' heading or the model's name, never just the folder's): say it
-in the plan list and use it for the build; the person can change it (`--set`). In the master kit, say its line (copy the kit to a new folder, open that, ask there)
-and stop: never build in the master kit. No projects subfolder, no second folder, no chat switch.
+in the plan list and use it for the build; the person can change it (`--set`). In the kit itself (v1.13): "new project <name>" is `pbik projects new <name>` (in the projects area chosen at setup;
+"set me up" first if it isn't chosen), then work in it with `pbik --in <name> ...` in the same chat; never build in
+the kit folder itself.
+
+## 0b. The route (v1.13, before anything else in a project)
+`pbik start route`: say its one line as it is. It refuses data in the Reference folder (pass its lines on and stop
+until the files are moved). Its QUESTION ("What's this report for?", only for an empty project) is the one question
+allowed before the plan picture. Route A (their own project with its data): no approval windows, no screenshots, no
+data values, no queries; adding a measure to their model is one line in the chat, not a window; skip the model
+intake. Route B: the made-up copy of their model, live later. Route C: made-up model from the requirements. Route D:
+`pbik score` first, then ask "polish or redesign?" with polish as the default.
 
 ## 1. Start (stage "start")
 1. `pbik start check`, at the start of every build: one line for each folder, what it holds and what is missing,

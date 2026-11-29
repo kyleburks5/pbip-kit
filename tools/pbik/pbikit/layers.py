@@ -34,12 +34,14 @@ KIT = pathlib.Path(__file__).resolve().parents[3]
 LAYERS = "layers"
 EXAMPLE = "example"
 LOCAL_NAME = "kit.local.json"
-LOCAL_KEYS = {"layer": None, "targetDesktop": "latest", "allowPreviewVisuals": False, "harnessBrowser": "chromium"}
+LOCAL_KEYS = {"layer": None, "targetDesktop": "latest", "allowPreviewVisuals": False, "harnessBrowser": "chromium",
+              "reportsFolder": None, "coreSource": None}       # v1.13: where reports are saved, where updates come from
 HARNESS_BROWSERS = ("chromium", "msedge", "chrome")
 ORG_LAYOUTS = ("flextree", "d3tree")
 GATE_CODES = ("screen-control", "always")
 DEFAULT_KEYS = ("honestData", "routes", "customVisuals", "catalog", "dataClass")
-POLICY_KEYS = ("approvalWindow", "dataClassification", "restrictedData", "harnessBrowser", "orgChartLayout")
+POLICY_KEYS = ("approvalWindow", "dataClassification", "restrictedData", "harnessBrowser", "orgChartLayout",
+               "updateSource")                       # v1.13: where a company kit's core updates come from
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 # files `pbik layer sync` writes (git-ignored; never core files, never edited by hand)
 GEN_RULES = pathlib.Path(".claude") / "rules" / "layer"
@@ -292,6 +294,14 @@ def wireframe_extras(root=None):
         if f and f.exists():
             out[k] = f.read_text(encoding="utf-8")
     return out
+
+
+def slot(name, root=None):
+    """v1.13: a layer's text for a named slot in the core's guides and messages (layers/<name>/docs/slots/<slot>.md:
+    setup-screenshots, it-ticket, build-screenshots, screenshot-policy, model-notes ...), or None."""
+    d = folder("docs/slots", root)
+    f = d / f"{name}.md" if d else None
+    return f.read_text(encoding="utf-8").replace("\r\n", "\n").strip() if f and f.exists() else None
 
 
 def lesson_files(name=None, root=None):

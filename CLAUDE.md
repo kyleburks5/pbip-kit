@@ -31,6 +31,11 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
   .claude/rules or .claude/commands, run `python tools/copilot/sync.py` (tests and doctor.ps1 check it).
 - Plugin versions are pinned (auto-update off). At the start of each session, compare the installed plugin versions (~/.claude/plugins/installed_plugins.json) with VERSIONS.md. If they differ, add a row to the changelog in VERSIONS.md with the date, the plugin, the old and new version, and a note to run /smoke (one card, one button slicer, one table) before building anything large.
 
+## Plain phrases (v1.13; docs/guides/)
+- "setup framework", "set me up", "fix my setup": `pbik --report json setup`; "check my setup": add `--check-only`.
+  Run it once, explain the checklist in plain words, ask only its QUESTION (with its default), then rerun with
+  `--reports-folder <answer>`. Never install or configure around it.
+
 ## Accessibility
 - Alt text, WCAG 2.1 AA contrast in every state, no text below 10pt, tab order in reading order: lessons A-01 to A-05
   (docs/lessons/accessibility.md), all warned on by `pbik validate`. Fix in layout.json, or note the exception by ID.
