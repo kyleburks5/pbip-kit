@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.1
+# Merge notes: v1.5 to v1.13.2
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,62 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.2 (pbik 0.33.0): fixes learned at work
+
+Fixes the work kit found, rebuilt generally in the core (no work content). The work templates, patterns and lessons
+are a separate later batch.
+
+**Added**: tools/pbik/pbikit/references.py (`pbik references`: references cleaned, never refused),
+request.py (`pbik start request`: a plain-words request is enough), personal.py (what looks like personal data);
+tools/hooks/agent_hook.py and agent_hook.cmd (the safety checks for every agent session type),
+guard_user_files.py (never move a person's files); .github/hooks/pbik-guards.json (VS Code Copilot);
+`pbik script`, `pbik desktop port` and `desktop --pid`, `pbik tools ready`, `project init --copy`, intake
+`--leave-data`; tools/pbik/tests/test_v1132.py (suite `v1132`).
+
+**Changed**:
+- Safety: any agent's or editor's terminal is an agent's (VS Code, Copilot, Cursor ...), empty input is "no", and no
+  test reads the terminal (PBIK_NO_PROMPT, empty stdin); the approval code can't be switched off by any variable while
+  screen control is on or the layer asks for it always; a push to a remote not listed as internal (kit.local.json
+  `internalRemotes`, layer `policy.internalRemotes`) is blocked if it carries a company layer, in any mode; after going
+  live on guarded data the project is locked (no queries, audits or screenshots) until a person switches back;
+  an unclassified project refuses every step with one plain question; model intake lists data files and asks, never
+  deletes them; layer `policy.warningNames` (e.g. `*Member*`, `*PMPM*`) shows matching field names in the window when
+  a model is classed internal; a layer may add export-check allow-list entries in layers/<name>/export_allow.txt (each
+  with its reason; listed in every gate output; still the maintainer's yes).
+- Restricted data designs on made-up data only but CAN go live through the person-only windows; "never goes live"
+  wording removed.
+- Desktop: 2.155.756.0 is in tools/pbik/desktop-observed.json (base theme Fluent2-CY26SU05, its schema caps, the theme
+  file's size and checksums; the file is the one Desktop ships, content-checked); every recorded theme has its
+  checksums; the custom theme's stamp follows the base theme's; the build says when a made-up model opened by hand
+  needs one Refresh.
+- App visuals: the installed Node is used when the kit's own isn't there (or kit.local.json `node: "installed"`, IT-
+  managed), and then nothing is downloaded; project.json `routes.customVisual: "auto"` turns the route on when ready;
+  doctor and "set me up" say "App visuals: ready (installed Node X)" or the exact reason; the harness uses the
+  installed Edge or Chrome when Playwright's Chromium isn't there, keeps reference screenshots per browser, skips
+  (never fails) with no browser, and times out.
+- Projects: new projects are linked (only their own files; pbik, scripts, templates and Desktop scripts come from the
+  installed kit; `.pbik/kit.json` records the kit, its layer and target Desktop); copied projects get the machine's
+  kit.local.json; every approved model is kept per model in ~/.pbik/packs; option-table labels that look personal
+  are refused; going live inlines planned measures first.
+- Tools: run-dax.ps1 finds Desktop itself (no port), always asks pbik first and checks the open model is the made-up
+  one when it must be; temp files in ~/.pbik/tmp (never a session's own TEMP); a lesson search before adding one
+  (`tools/lessons.py search`); kit tests fail on merge markers and on Python files that warn when loaded (the bad
+  escape in the new-project message is fixed); core tests run as if no layer is active.
+- Quality: KPI rows hold the same number of cards; a card much taller than its text, and a label very small next to
+  its value, are flagged; the wireframe draws line shapes as lines and the navigator's outline and underline, and
+  matches selectors whatever their spacing.
+- Rules: temp folders, two Desktops, the screenshot fallback and HTML Content in .claude/rules/pbik.md; four open
+  Desktop questions with test steps in design/known-gaps.md (Q-1 to Q-4); never move a person's files (CLAUDE.md).
+
+**Settings at work**: kit.local.json `"node": "installed"` (the IT-managed Node), `"internalRemotes": ["<the work
+git host>/*"]` (or the layer's `policy.internalRemotes`), and the layer's `policy.warningNames`. VS Code reads the
+hooks from .github/hooks (`chat.hookFilesLocations` in .vscode/settings.json).
+
+**Copilot**: `python tools/copilot/sync.py` (CLAUDE.md, start.md, wrapup.md and the rules changed).
+
+**Tests**: every suite and the regression suite; the new `v1132` suite (its full app-visual route test runs only where
+Node and the route's packages are installed).
 
 ## v1.13.1 (pbik 0.32.0): fixes from the Desktop checklist
 
