@@ -65,14 +65,17 @@ def render(svg, out, scale=4, timeout=None):
     if out.exists():
         out.unlink()                      # so the wait sees this render, not an earlier file
     d = pathlib.Path(tempfile.mkdtemp(prefix="svg_to_png-"))
-    try:
+    try:                                  # v1.13.2: a render times out instead of hanging
         page = d / "svg.html"
         page.write_text(f'<html><body style="margin:0;background:transparent">{big}</body></html>', encoding="utf-8")
         subprocess.run([EDGE, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                         f"--user-data-dir={d / 'profile'}", "--default-background-color=00000000",
                         f"--window-size={pw},{ph}", f"--screenshot={out}", page.as_uri()],
-                       check=True, capture_output=True)
+                       check=True, capture_output=True, timeout=(WAIT if timeout is None else timeout) + 30)
         wait_for_png(out, timeout)        # Edge 156 returns first and writes later; the page stays until then
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"Edge didn't finish rendering {out.name} in time and was stopped (set EDGE_WAIT to wait "
+                         "longer)")
     finally:
         shutil.rmtree(d, ignore_errors=True)     # Edge may still hold its profile files for a moment
     return out

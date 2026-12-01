@@ -61,7 +61,7 @@ def new(name, cls=None, root=KIT, out=print):
         f.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
         ST.update(target, dataClass="not known yet")
         PI.git(target, "commit", "-qam", "data classification not known yet")
-    out(f"Your project {target.name} is ready, in {base.name}\{target.name}. Put pictures, wireframes or "
+    out(f"Your project {target.name} is ready, in {base.name}{chr(92)}{target.name}. Put pictures, wireframes or "
         "requirements in its Reference folder, a model's definition in its Model folder, or save your own Power BI "
         f"project (with its data) straight into the {target.name} folder, beside Model and Reference. Or just tell me "
         "what the report is for. Then say 'start'.")

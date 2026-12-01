@@ -542,5 +542,60 @@ class G3Projects(unittest.TestCase):
         self.assertIn("moved = prepare(report", body)
 
 
+# ====================================================================== Group 4: tools and tests
+class G4Tools(unittest.TestCase):
+    def test_port_from_the_running_desktop(self):
+        """18 and 19: fails at once when Desktop is closed; two Desktops by process id."""
+        from pbikit import slicerfit as SF
+        with self.assertRaises(RuntimeError) as cm:
+            SF.require_port(None, running=lambda: False)
+        self.assertIn("isn't running", str(cm.exception))
+        self.assertEqual(SF.require_port(None, running=lambda: True, ports=lambda pid: [51000, 52000]), 51000)
+        self.assertEqual(SF.require_port(None, running=lambda: True, pid=7, ports=lambda pid: [52000]), 52000)
+        with self.assertRaises(RuntimeError):
+            SF.require_port(None, running=lambda: True, pid=7, ports=lambda pid: [])
+
+    def test_temp_files_in_the_kits_own_folder(self):
+        from pbikit import slicerfit as SF
+        with Env() as e:
+            self.assertEqual(SF.kit_temp(), e.home / "tmp")
+
+    def test_renders_time_out(self):
+        """20."""
+        av = (KIT / "tools" / "pbik" / "pbikit" / "appvisual.py").read_text(encoding="utf-8")
+        self.assertIn("except subprocess.TimeoutExpired", av)
+        svg = (KIT / "design" / "scripts" / "svg_to_png.py").read_text(encoding="utf-8")
+        self.assertIn("timeout=(WAIT if timeout is None else timeout) + 30", svg)
+
+    def test_harness_browser_auto_and_skip(self):
+        """21."""
+        from pbikit import apptools as AT
+        with Env():
+            with mock.patch.dict(os.environ, {"PBIK_FAKE_BROWSERS": "msedge"}):
+                self.assertEqual(AT.harness_channel(), ("msedge", "msedge"))
+            with mock.patch.dict(os.environ, {"PBIK_FAKE_BROWSERS": "chromium,chrome"}):
+                self.assertEqual(AT.harness_channel(), (None, "chromium"))
+            with mock.patch.dict(os.environ, {"PBIK_FAKE_BROWSERS": ""}):
+                self.assertEqual(AT.harness_channel(), (None, None))
+        av = (KIT / "tools" / "pbik" / "pbikit" / "appvisual.py").read_text(encoding="utf-8")
+        self.assertIn("gold / browser / sc_path.stem", av, "reference screenshots per browser")
+        self.assertIn("Harness skipped", av)
+
+    def test_lesson_search(self):
+        """23."""
+        sys.path.insert(0, str(KIT / "tools"))
+        import lessons as LS
+        hits = LS.search("short button slicers need custom padding")
+        self.assertTrue(hits and hits[0][1]["id"] == "S-01", hits[:2])
+
+    def test_core_tests_ignore_the_machines_layer(self):
+        """25."""
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for k in ("PBIK_HOME", "PBIK_LOCAL", "PBIK_LAYER"):
+                os.environ.pop(k, None)
+            self.assertIsNone(LY.active(), "a core test run on its own: no layer")
+            self.assertIn("pbik-core-test-no-local", str(LY.local_file()))
+
+
 if __name__ == "__main__":
     unittest.main()

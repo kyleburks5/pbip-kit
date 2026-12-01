@@ -74,7 +74,17 @@ def _write(f, d):
 
 
 # ---------------------------------------------------------------- kit.local.json (this machine's choices)
+def _core_test():
+    """v1.13.2: a core test run on its own (not through tools/run_tests.py, which sets PBIK_HOME and PBIK_LAYER): this
+    machine's kit.local.json and layer never change its result."""
+    from .dataclass_ import under_test
+    return under_test() and not os.environ.get("PBIK_HOME") and not os.environ.get("PBIK_LOCAL")
+
+
 def local_file(root=None):
+    if _core_test():
+        import tempfile
+        return pathlib.Path(tempfile.gettempdir()) / "pbik-core-test-no-local" / LOCAL_NAME
     if os.environ.get("PBIK_LOCAL"):
         return pathlib.Path(os.environ["PBIK_LOCAL"])
     if os.environ.get("PBIK_HOME"):
@@ -153,6 +163,8 @@ def available(root=None):
 def active(root=None):
     """The active layer's name, or None (the core alone)."""
     env = os.environ.get("PBIK_LAYER")
+    if env is None and _core_test():
+        return None                               # v1.13.2: core tests run as if no layer is active
     name = env if env is not None else local_settings(root).get("layer")
     if not name or str(name).lower() == "none":
         return None

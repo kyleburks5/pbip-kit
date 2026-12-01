@@ -6,7 +6,9 @@
     python tools/lessons.py similar          pairs of lessons that share most of their words (duplicates or contradictions?)
     python tools/lessons.py stale            lessons naming files that don't exist, and kit scripts nothing mentions
     python tools/lessons.py changelog [--days N]   VERSIONS.md changelog rows older than N days (default 30)
-    python tools/lessons.py find WORD ...    lessons whose text holds every word (look before adding a new one)
+    python tools/lessons.py find WORD ...    lessons whose text holds every word
+    python tools/lessons.py search "TEXT"    v1.13.2: the lessons closest to a draft lesson (core and layers), best first:
+                                             run it before adding a lesson, and update the closest one instead
 
 A lesson in docs/lessons/<topic>.md is a `## <ID> <name>` section with four fields, one bullet each:
     - **Rule:** what to do, in one or two sentences.
@@ -169,6 +171,23 @@ def similar(lessons, threshold=0.5):
     return out
 
 
+def search(text, lessons=None, most=5, floor=0.12):
+    """v1.13.2: [(score, lesson)] closest to a draft lesson's text (its Rule and Why), best first: word overlap with
+    each lesson's name, Rule and Why, plus a bonus for the same topic words in the name."""
+    if lessons is None:
+        lessons = all_lessons()[0] + layer_lessons()[0]
+    want = words(text)
+    out = []
+    for x in lessons:
+        have = words(" ".join([x["name"], x.get("Rule", ""), x.get("Why", "")]))
+        if not want or not have:
+            continue
+        score = len(want & have) / len(want | have) + 0.5 * len(want & words(x["name"])) / max(1, len(words(x["name"])))
+        if score >= floor:
+            out.append((round(score, 2), x))
+    return sorted(out, key=lambda t: -t[0])[:most]
+
+
 def budgets():
     """[(what, file, lines, budget)] for CLAUDE.md, every lesson file and every pattern entry."""
     out = [("CLAUDE.md", ROOT / "CLAUDE.md", BUDGETS["CLAUDE.md"])]
@@ -303,6 +322,8 @@ def main(argv=None):
         sub.add_parser(c)
     cl = sub.add_parser("changelog")
     cl.add_argument("--days", type=int, default=30)
+    se = sub.add_parser("search")
+    se.add_argument("text", nargs="+", help="the draft lesson (its rule, in your words)")
     fd = sub.add_parser("find")
     fd.add_argument("words", nargs="+")
     a = ap.parse_args(argv)
@@ -344,6 +365,14 @@ def main(argv=None):
     if a.cmd == "changelog":
         rows = changelog_rows(a.days)
         print("\n".join(rows) if rows else f"no changelog rows older than {a.days} days")
+        return 0
+    if a.cmd == "search":
+        hits = search(" ".join(a.text))
+        for score, x in hits:
+            print(f"{score:.2f}  {x['id']} ({x['file']}): {x['name']}")
+        print("Update the closest lesson instead of adding a new one." if hits and hits[0][0] >= 0.35 else
+              "No close lesson: a new one is fine (one in, one out)." if not hits else
+              "Nothing very close: check the top one, then add a new lesson if it's really new.")
         return 0
     if a.cmd == "find":
         ws = [w.lower() for w in a.words]

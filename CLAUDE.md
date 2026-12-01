@@ -107,8 +107,9 @@ row-level access isn't cleared): /model recommends one and records it in design/
 modes, their provisional thresholds and what every mode keeps are in docs/lessons/audit-modes.md.
 
 ## Lessons
-When a fix works, propose a lesson where docs/lessons/README.md places it (a check first; here only if it applies to
-every session; one in, one out) and wait for approval. Lessons are Rule / Why / Enforced by / Source with an ID, in
+When a fix works, search first (`python tools/lessons.py search "<draft rule>"`), then propose a lesson where
+docs/lessons/README.md places it (a check first; here only if it applies to every session; one in, one out) and wait
+for approval. Lessons are Rule / Why / Enforced by / Source with an ID, in
 docs/lessons/<topic>.md (dax, build, cards, slicers, charts, accessibility, audit-modes), each with an index; update a
 lesson rather than add a duplicate, and never put a PROJECT-ONLY lesson in the kit. `python tools/lessons.py check`
 (in the tests) enforces the format and the budgets. `/tidy` merges, retires and flags, never deletes.

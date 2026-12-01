@@ -14,7 +14,7 @@ Reads design/specs/audit.json (written by /plan from brd.md; the same file drive
   svg:             evaluates the SVG measure and FORMAT ( value, format ); the formatted number must appear in the
                    SVG's visible text (a % in the text is decoded from %25).
 Output: a markdown table to stdout (paste into design/reviews/), the run time of each query block, exit 1 on a mismatch.
-Usage: python design/scripts/audit_numbers.py --port <port> [--define <defs.dax>]
+Usage: python design/scripts/audit_numbers.py [--port <port>] [--define <defs.dax>]
 """
 import argparse, json, pathlib, sys, time
 
@@ -37,7 +37,7 @@ def num(x):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, required=True)
+    ap.add_argument("--port", type=int, default=0, help="the open Desktop model's port (default: found)")
     ap.add_argument("--define", help="file of MEASURE definitions to run query-scoped")
     a = ap.parse_args()
     f = ROOT / "design" / "specs" / "audit.json"

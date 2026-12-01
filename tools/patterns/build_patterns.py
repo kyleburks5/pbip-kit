@@ -17,7 +17,7 @@ Then: open pbip-patterns in Desktop, review, save; `pbik templates harvest` turn
 design/templates/ (README "Patterns page").
 
 Paths: --src defaults to %PBIP_REP8%, else the Rep 8 fixture (tools/fixtures/rep8); --dest to %PBIP_PATTERNS%, else
-..\pbip-patterns beside the kit. The `sources` in patterns.json are relative to the kit root (the fixtures); point
+../pbip-patterns beside the kit. The `sources` in patterns.json are relative to the kit root (the fixtures); point
 them at your own Rep folders to build from those.
 """
 import argparse, copy, json, os, pathlib, re, shutil, subprocess, sys

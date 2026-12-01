@@ -894,7 +894,9 @@ class KitV12Tests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         ps = (KIT / ".claude" / "scripts" / "run-dax.ps1").read_text(encoding="utf-8")
-        self.assertIn("[Parameter(Mandatory)][int]$Port", ps, "no hard-coded default port")
+        self.assertIn("[int]$Port = 0", ps, "no hard-coded default port: 0 means pbik finds the open Desktop")
+        self.assertIn("desktop', 'port'", ps.replace('"', "'"), "v1.13.2: the port comes from the running Desktop")
+        self.assertIn("TMSCHEMA_ANNOTATIONS", ps, "v1.13.2: checks the open model is the made-up one")
 
 
 class FidelityTests(unittest.TestCase):

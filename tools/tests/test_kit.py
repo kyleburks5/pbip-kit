@@ -100,6 +100,47 @@ class PatternPageTests(unittest.TestCase):
             self.assertIn("Style preset", text, f.name)
 
 
+class SourceHygieneTests(unittest.TestCase):
+    """v1.13.2: no leftover merge markers in any kit file, and no Python file that warns when it is loaded (a bad
+    escape in a message printed a warning on every command run in a project)."""
+
+    def tracked(self):
+        r = subprocess.run(["git", "ls-files", "-z"], cwd=KIT, capture_output=True, text=True, encoding="utf-8")
+        return [f for f in r.stdout.split("\0") if f] if r.returncode == 0 else             [p.relative_to(KIT).as_posix() for p in KIT.rglob("*") if p.is_file() and ".git" not in p.parts]
+
+    def test_no_merge_conflict_markers(self):
+        import re
+        start, end = re.compile(r"^<{7}( |$)", re.M), re.compile(r"^>{7}( |$)", re.M)
+        bad = []
+        for f in self.tracked():
+            p = KIT / f
+            try:
+                data = p.read_bytes()
+            except OSError:
+                continue
+            if b"\0" in data[:4096]:
+                continue
+            text = data.decode("utf-8", errors="replace")
+            if start.search(text) or end.search(text):
+                bad.append(f)
+        self.assertEqual(bad, [], "leftover merge conflict markers")
+
+    def test_python_files_load_without_warnings(self):
+        import warnings
+        bad = []
+        for f in self.tracked():
+            if not f.endswith(".py"):
+                continue
+            src = (KIT / f).read_text(encoding="utf-8", errors="replace")
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                try:
+                    compile(src, f, "exec")
+                except (SyntaxError, SyntaxWarning, DeprecationWarning) as e:
+                    bad.append(f"{f}: {e}")
+        self.assertEqual(bad, [])
+
+
 class FastTestModeTests(unittest.TestCase):
     """Batch 3 item 16: run_tests.py runs only the related suites in a project; --all / --regression run everything."""
 

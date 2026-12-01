@@ -137,6 +137,73 @@ def _read_port(f):
     return int(text) if text.isdigit() else None
 
 
+def _pids(image):
+    """PIDs of the running processes with this image name (Windows; [] elsewhere or when tasklist fails)."""
+    if os.name != "nt":
+        return []
+    try:
+        r = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"], capture_output=True,
+                           text=True, errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [int(m.group(1)) for m in re.finditer(r'^"[^"]+","(\d+)"', r.stdout or "", re.M)]
+
+
+def listening_ports(pids):
+    """{pid: [ports]} the given processes listen on (netstat: fast, and never probes a closed Desktop's port file)."""
+    if not pids or os.name != "nt":
+        return {}
+    try:
+        r = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, errors="replace",
+                           timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out = {}
+    for m in re.finditer(r"^\s*TCP\s+(?:127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d+)\s+\S+\s+LISTENING\s+(\d+)",
+                         r.stdout or "", re.M):
+        pid = int(m.group(2))
+        if pid in pids:
+            out.setdefault(pid, [])
+            if int(m.group(1)) not in out[pid]:
+                out[pid].append(int(m.group(1)))
+    return out
+
+
+def _parent_of(pids):
+    """{child pid: parent pid} through CIM (only when two Desktops are open and a process id was given)."""
+    ps = shutil.which("powershell") or shutil.which("pwsh")
+    if not ps or not pids:
+        return {}
+    flt = " or ".join(f"ProcessId={p}" for p in pids)
+    try:
+        r = subprocess.run([ps, "-NoProfile", "-Command",
+                            f"Get-CimInstance Win32_Process -Filter '{flt}' | ForEach-Object {{ \"$($_.ProcessId) "
+                            f"$($_.ParentProcessId)\" }}"], capture_output=True, text=True, errors="replace",
+                           timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return {int(a): int(b) for a, b in re.findall(r"^(\d+) (\d+)", r.stdout or "", re.M)}
+
+
+def desktop_ports(pid=None):
+    """v1.13.2: the ports of the open Desktop models, newest first, from the running Analysis Services processes
+    (msmdsrv.exe) themselves: no port file is probed, so a closed Desktop fails at once. `pid`: the PBIDesktop.exe
+    (or msmdsrv.exe) process id, when two Desktops are open. None when this can't be read here (not Windows)."""
+    if os.name != "nt":
+        return None
+    servers = _pids("msmdsrv.exe")
+    ports = listening_ports(servers)
+    if pid:
+        pid = int(pid)
+        if pid in ports:
+            return ports[pid]
+        parents = _parent_of(list(ports))
+        return [p for child, ps_ in ports.items() if parents.get(child) == pid for p in ps_]
+    live = [p for ps_ in ports.values() for p in ps_]
+    by_file = [_read_port(f) for f in _port_files()]
+    return sorted(live, key=lambda p: by_file.index(p) if p in by_file else len(by_file))
+
+
 def discover_port(roots=None, answers=port_answers):
     """Port of the newest Desktop Analysis Services workspace that answers, or None. Port files left by a closed
     Desktop (nothing listens on them any more) are skipped."""
@@ -147,15 +214,21 @@ def discover_port(roots=None, answers=port_answers):
     return None
 
 
-def require_port(port=None, roots=None, answers=port_answers, running=desktop_running):
-    """The port to query: the given one if it answers, else the newest live workspace. Raises RuntimeError
-    ("Open the report in Desktop first") when Desktop isn't running or no workspace answers."""
+def require_port(port=None, roots=None, answers=port_answers, running=desktop_running, pid=None, ports=None):
+    """The port to query: the given one if it answers, else the open Desktop's (v1.13.2: read from the running
+    processes, newest first; `pid` picks one of two open Desktops). Raises RuntimeError ("Open the report in Desktop
+    first") at once when Desktop isn't running or no workspace answers."""
     if running() is False:
         raise RuntimeError(f"{DESKTOP_FIRST}: Power BI Desktop isn't running")
     if port not in (None, "auto"):
         if answers(int(port)):
             return int(port)
         raise RuntimeError(f"{DESKTOP_FIRST}: nothing answers on port {port} (Desktop closed or reopened?)")
+    live = (ports or desktop_ports)(pid) if roots is None else None
+    if live:
+        return live[0]
+    if live is not None and pid:
+        raise RuntimeError(f"{DESKTOP_FIRST}: no open Desktop model belongs to process {pid}")
     found = discover_port(roots, answers)
     if not found:
         raise RuntimeError(f"{DESKTOP_FIRST}: no open Desktop model answers (only port files of a closed Desktop)")

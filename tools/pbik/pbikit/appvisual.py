@@ -331,6 +331,9 @@ def scenario_theme(sc, sc_path, project="."):
     return t
 
 
+HARNESS_TIMEOUT = int(os.environ.get("PBIK_HARNESS_TIMEOUT", "600"))
+
+
 def test(name, scenario=None, out=None, record=False, project=".", update_golden=False):
     k = kind(name, project)
     if not k:
@@ -357,8 +360,13 @@ def test(name, scenario=None, out=None, record=False, project=".", update_golden
         sc["data"]["rowsFile"] = str((sc_path.parent / sc["data"]["rowsFile"]).resolve())
     if record:
         sc["record"] = True
+    channel, browser = AT.harness_channel()       # v1.13.2: auto: the installed browser when Chromium isn't there
+    if not browser:
+        print(f"Harness skipped: there is no browser on this laptop for screenshots ({name}); nothing failed")
+        return 0
     gold = (src_dir(name, project) / "test" / "golden" if k == "custom"
-            else spec_file(name, project).parent / "golden" / name) / sc_path.stem
+            else spec_file(name, project).parent / "golden" / name)
+    gold = (gold / sc_path.stem) if browser == "chromium" else (gold / browser / sc_path.stem)   # per browser
     sc["goldenDir"] = str(gold)
     sc["updateGolden"] = bool(update_golden)
     out = pathlib.Path(out) if out else root(project) / "_snapshots" / "visuals" / name / sc_path.stem
@@ -367,8 +375,14 @@ def test(name, scenario=None, out=None, record=False, project=".", update_golden
     tmp.write_text(json.dumps(sc, indent=1), encoding="utf-8")
     e = AT.env()
     e["PBIK_TOOLS_DIR"] = str(AT.tools_dir())
-    r = subprocess.run(AT.command("node", str(HARNESS / "run.mjs"), str(tmp), str(out)), env=e, capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=1800)
+    try:
+        r = subprocess.run(AT.command("node", str(HARNESS / "run.mjs"), str(tmp), str(out)), env=e,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=HARNESS_TIMEOUT)
+    except subprocess.TimeoutExpired:               # v1.13.2: a render times out instead of hanging
+        tmp.unlink(missing_ok=True)
+        print(f"error: the harness took longer than {HARNESS_TIMEOUT // 60} minutes and was stopped")
+        return 2
     tmp.unlink(missing_ok=True)
     text = (r.stdout + r.stderr).strip()
     ran = any(ln.startswith(("PASS", "FAIL")) for ln in text.splitlines())

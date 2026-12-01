@@ -90,7 +90,7 @@ def queries(measures, states, extra, defs=""):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, required=True)
+    ap.add_argument("--port", type=int, default=0, help="the open Desktop model's port (default: found)")
     ap.add_argument("--define", help="file of MEASURE definitions to run query-scoped")
     a = ap.parse_args()
     ms = svg_measures()
@@ -119,3 +119,4 @@ if __name__ == "__main__":
     print(f"{'--define definitions' if a.define else 'Model'}: {len(ms)} SVG measures, {ok} well-formed, {bad} broken, "
           f"{blank} blank (blank = nothing to draw; check the empty case shows something sensible)")
     sys.exit(1 if bad else 0)
+
