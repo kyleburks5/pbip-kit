@@ -64,6 +64,48 @@ def rows_of(cards):
     return [sorted(r, key=lambda c: c["box"][0]) for r in rows]
 
 
+PT_PX = 96 / 72
+VALUE_PT, LABEL_PT = 28.0, 12.0        # cardVisual defaults when neither the visual nor its template sets them
+LABEL_RATIO = 4.0                      # v1.13.2: a label under a quarter of its value's size reads as a footnote
+EMPTY_RATIO = 2.4                      # v1.13.2: a card over 2.4x the height its text needs is mostly empty
+
+
+def font_pt(d, key):
+    """The literal fontSize (pt) of a cardVisual object (value, label, referenceLabel...), or None."""
+    v = _lit((d.get("visual") or {}).get("objects") or {}, key, "fontSize")
+    try:
+        return float(str(v).rstrip("D").rstrip("L")) if v is not None else None
+    except ValueError:
+        return None
+
+
+def shown(d, key, default=True):
+    v = _lit((d.get("visual") or {}).get("objects") or {}, key, "show")
+    return default if v is None else str(v).lower() == "true"
+
+
+def card_text_checks(page, c):
+    """v1.13.2: a label very small next to its value, and a card much taller than its text needs."""
+    out = []
+    d = c["d"]
+    if ((d.get("visual") or {}).get("visualType") != "cardVisual" or
+            any(k in (d.get("visual") or {}).get("objects", {}) for k in ("image",))):
+        return out                               # an image card (SVG or UDF): its own drawing
+    vpt = font_pt(d, "value") or VALUE_PT
+    lpt = font_pt(d, "label") or LABEL_PT
+    if shown(d, "label") and vpt / lpt > LABEL_RATIO:
+        out.append(f"{page}/{c['folder']}: the label ({lpt:g}pt) is very small next to its value ({vpt:g}pt): make it "
+                   f"at least {vpt / LABEL_RATIO:.0f}pt, or the value smaller, so the card reads as one number with "
+                   "its name")
+    rpt = font_pt(d, "referenceLabel") or (LABEL_PT if shown(d, "referenceLabel", False) else 0)
+    need = 16 + vpt * PT_PX * 1.25 + (lpt * PT_PX * 1.4 if shown(d, "label") else 0) + rpt * PT_PX * 1.4 * 2
+    h = c["box"][3]
+    if h > need * EMPTY_RATIO and h - need > 80:
+        out.append(f"{page}/{c['folder']}: the card is {h:g}px tall but its text needs about {need:.0f}px: most of "
+                   "it is empty space; make it shorter, or give it a second line (a comparison, a reference label)")
+    return out
+
+
 def check_page(page, visuals, page_w, margin=32, layout=None):
     """Warnings for one page. visuals: [(folder, visual.json dict)]."""
     out = []
@@ -113,6 +155,19 @@ def check_page(page, visuals, page_w, margin=32, layout=None):
             out.append(f"{page}/{pf}: cards on this panel sit at different insets "
                        f"({', '.join(f'{k} {v:g}' for k, v in ins.items())}); keep one padding on every side (C-10 panel)")
     content_l, content_r = margin, page_w - margin
+    for c in cards:
+        out += card_text_checks(page, c)
+    rows = [r for r in rows_of(cards) if not all((c.get("on") or {}).get("panelStyle") for c in r)]
+    counts = [len(r) for r in rows]
+    if len(set(counts)) > 1 and len(rows) > 1:          # v1.13.2: even rows: the same count in every KPI row
+        out.append(f"{page}: KPI rows hold {', '.join(map(str, counts))} cards: give every row the same number, each "
+                   "spanning the full width (C-10)")
+    for row in rows:
+        if len(row) == 1 and len(rows) > 1 and not row[0].get("on"):
+            left, right = row[0]["box"][0], row[0]["box"][0] + row[0]["box"][2]
+            if not (near(left, margin) and near(right, page_w - margin)):
+                out.append(f"{page}: a KPI row at y {row[0]['box'][1]:g} has one card that doesn't span the full "
+                           f"width ({left:g}-{right:g}) (C-10)")
     for row in rows_of(cards):
         if len(row) < 2 or all((c.get("on") or {}).get("panelStyle") for c in row):
             continue                            # one card per panel style panel: panels, not a KPI row

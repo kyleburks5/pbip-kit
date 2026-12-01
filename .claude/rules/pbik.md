@@ -91,3 +91,17 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   name, `'control.tileRadius'`) took no clicks, and a template's leftover `syncGroup` tied slicers on different
   fields together; the button-slicer template is now a clean harvest of one made in Desktop (no formatting), pbik
   build resolves or rejects token names, and validate flags both.
+- Temp files (v1.13.2, work laptop): an agent's shell may have its own per-session TEMP that PowerShell, Desktop and
+  later sessions can't see (and that is cleared when the session ends). pbik writes query files and other temp files
+  in the kit's own temp folder (`~/.pbik/tmp`, PBIK_TEMP; `pbikit.slicerfit.kit_temp()`), never `tempfile.gettempdir()`.
+- Two Desktops open (v1.13.2): the bridge and the DAX runner can't guess which one: `pbik desktop --pid <id> ...`
+  (the PBIDesktop.exe id from Task Manager > Details), `pbik desktop port --pid <id>`, run-dax.ps1 `-ProcessId <id>`.
+  The port comes from the running Analysis Services process, never from a port file (a closed Desktop leaves one).
+- Screenshot fallback (v1.13.2): page-exact screenshots need the bridge's capture v2 (`--region`). When it isn't
+  there (an older Desktop, or the bridge is off), capture v1 gives the visible canvas with the Filters strip, and
+  without any bridge the person takes one PNG per page by hand (see "When the Desktop Bridge is missing"); either
+  way review.md says "not page-exact" and the fidelity check is skipped.
+- HTML Content (v1.13.2, from the kit's own build rules, still "verify in Desktop"): it is a custom visual (ladder
+  step 4: the IT check and the fallback register first); its measure returns HTML as Text; pbik turns on
+  `compatibility.legacyRendering`; under 43px tall it shows nothing (build and validate warn); a page exported to PDF
+  or PowerPoint draws only certified visuals, so it needs a fallback there.

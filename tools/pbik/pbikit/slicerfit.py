@@ -235,6 +235,17 @@ def require_port(port=None, roots=None, answers=port_answers, running=desktop_ru
     return found
 
 
+def kit_temp():
+    """v1.13.2: the kit's own temp folder (PBIK_TEMP, else <PBIK_HOME or ~/.pbik>/tmp), never the per-session temp
+    folder an agent's shell may have (Claude Code and others give each session its own TEMP, which PowerShell and
+    Desktop started elsewhere can't see, and which is cleared when the session ends)."""
+    base = os.environ.get("PBIK_TEMP") or os.path.join(os.environ.get("PBIK_HOME") or
+                                                       os.path.join(os.path.expanduser("~"), ".pbik"), "tmp")
+    p = pathlib.Path(base)
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
 def find_run_dax(*starts):
     for s in [*starts, pathlib.Path.cwd()]:
         p = pathlib.Path(s).resolve()
@@ -251,7 +262,7 @@ def dax_values(table, column, port, script):
     ps = shutil.which("powershell") or shutil.which("pwsh")
     if not ps or not script:
         raise RuntimeError("PowerShell or .claude/scripts/run-dax.ps1 not found")
-    q = pathlib.Path(tempfile.gettempdir()) / "pbik_slicer_items.dax"
+    q = kit_temp() / "pbik_slicer_items.dax"
     t, c = table.replace("'", "''"), column.replace("]", "]]")
     # SELECTCOLUMNS, not VALUES: a field parameter's display column is part of a composite key
     q.write_text(f"EVALUATE DISTINCT ( SELECTCOLUMNS ( '{t}', \"v\", '{t}'[{c}] ) )\n", encoding="utf-8")

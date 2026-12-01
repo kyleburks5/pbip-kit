@@ -710,6 +710,8 @@ def _main(argv=None):
     tlr.add_argument("args", nargs=argparse.REMAINDER)
     dk = sub.add_parser("desktop", help="Power BI Desktop through .claude/scripts/pbi-bridge.ps1")
     dk.add_argument("--bridge", help="path to pbi-bridge.ps1 (default: found above the current folder)")
+    dk.add_argument("--pid", type=int, help="v1.13.2: the PBIDesktop.exe process id when two Desktops are open "
+                                            "(Task Manager > Details)")
     ds = dk.add_subparsers(dest="sub", required=True)
     st = ds.add_parser("state")
     st.add_argument("--fail-if-dirty", action="store_true", help="exit 4 when Desktop has unsaved changes")
@@ -732,6 +734,9 @@ def _main(argv=None):
     dbt = ds.add_parser("basetheme", help="every report's base theme against the target Desktop: exit 1 if one is "
                                           "newer (cards draw blank)")
     dbt.add_argument("--root", default=".")
+    dpo = ds.add_parser("port", help="the open Desktop model's port (no port needed; fails at once when Desktop is "
+                                     "closed); --pid picks one of two open Desktops")
+    dpo.add_argument("--pid", type=int, help="the PBIDesktop.exe process id (Task Manager > Details)")
     sh = ds.add_parser("screenshot")
     sh.add_argument("--page", required=True, help="page name (id), or display name with --report")
     sh.add_argument("--out", required=True)
@@ -1530,6 +1535,17 @@ def _main(argv=None):
         except (BT.BaseThemeError, ValueError) as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
+    if c == "desktop" and getattr(args, "pid", None) and args.sub != "port":
+        import os
+        os.environ["PBIK_DESKTOP_PID"] = str(args.pid)
+    if c == "desktop" and args.sub == "port":
+        from . import slicerfit as SF
+        try:
+            print(SF.require_port(None, pid=args.pid))
+            return 0
+        except RuntimeError as e:
+            print(f"pbik: {e}", file=sys.stderr)
+            return 3
     elif c == "desktop":
         from . import desktop as D
         if args.sub == "state":

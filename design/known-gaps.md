@@ -192,3 +192,15 @@ From the six Desktop-saved bookmarks in Rep 5 (`definition/bookmarks/*.bookmark.
   ExportToTmdlFolder). This caught all three bugs above in Rep 4.
 - **Calculated columns written to the TMDL on disk have no values** until a Calculate-only recalculation after
   Desktop reopens.
+
+## Open Desktop questions (v1.13.2, from the work laptop): each with its test steps
+
+Made-up data only (the kit sample, or a /smoke report). Record each answer here with the Desktop version and date,
+then turn it into a check or a lesson (`python tools/lessons.py search` first).
+
+| # | Question | Test steps | Answer |
+| --- | --- | --- | --- |
+| Q-1 | Does the new card (cardVisual) use its own padding, or the theme's? | 1. Build /smoke's card. 2. In Desktop, Format > Visual > Callout value > Padding: set 24 on the card. 3. Save, close, reopen. 4. Is the padding still 24, and does the theme's card padding change it? Note what visual.json saved. | open |
+| Q-2 | Does a tinted card (a light fill of the accent colour, 90% transparent) keep AA contrast and draw the same in 2.155 and 2.160? | 1. Build a card with `container.fill` the accent token and transparency 90. 2. Open in 2.155 (work) and 2.160 (home). 3. Screenshot both; check the value text against the tinted fill (`design/scripts/check_contrast.py`). | open |
+| Q-3 | Does a card value wrap onto two lines when the card is narrow, or clip? | 1. Build a card 200px wide with a long text measure ("North-East Region"). 2. Turn word wrap on and off (Callout value > Word wrap). 3. Note at what width it wraps or clips, per Desktop version. | open |
+| Q-4 | Do reference labels show without a value (the callout value hidden)? | 1. Build a card with two reference labels. 2. Hide the callout value (Callout value > off). 3. Do the labels still show, and where? 4. Save and check what visual.json kept (C-04 is the case with no detail). | open |

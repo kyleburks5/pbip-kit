@@ -352,7 +352,7 @@ def port_query(report, port):
         ps = sh.which("powershell") or sh.which("pwsh")
         if not ps or not script:
             raise BindError("PowerShell or .claude/scripts/run-dax.ps1 not found")
-        q = pathlib.Path(tempfile.gettempdir()) / "pbik_bind_prepare.dax"
+        q = SF.kit_temp() / "pbik_bind_prepare.dax"
         q.write_text(dax, encoding="utf-8")
         r = subprocess.run([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-File", str(q),
                             "-Port", str(SF.require_port(port))], capture_output=True, text=True, encoding="utf-8",

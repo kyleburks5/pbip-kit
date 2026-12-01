@@ -86,7 +86,8 @@ def _query(root, port):
         script = SF.find_run_dax(rep if rep else pathlib.Path(root))
         if not script:
             raise KnownError("the query script isn't in this kit")
-        f = pathlib.Path(tempfile.gettempdir()) / "pbik_known.dax"
+        from .slicerfit import kit_temp
+        f = kit_temp() / "pbik_known.dax"
         f.write_text(dax, encoding="utf-8")
         r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-File",
                             str(f), "-Port", str(SF.require_port(port))], capture_output=True, text=True,

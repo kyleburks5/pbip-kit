@@ -411,7 +411,7 @@ def queries(layout, model):
 # ---------------------------------------------------------------- run and shape
 def run(dax, port, script=None):
     script = script or ROOT / ".claude" / "scripts" / "run-dax.ps1"
-    q = pathlib.Path(tempfile.gettempdir()) / "pbik_wireframe_query.dax"
+    q = _kit_temp() / "pbik_wireframe_query.dax"
     q.write_text(dax, encoding="utf-8")
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-File", str(q),
                         "-Port", str(port)], capture_output=True, text=True, encoding="utf-8")
@@ -586,6 +586,15 @@ def main(argv=None):
     p.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print("\n".join(out["privacy"]) + f"\nwrote {p}")
     return 0
+
+def _kit_temp():
+    """v1.13.2: the kit's own temp folder, never an agent session's own TEMP (pbikit.slicerfit.kit_temp)."""
+    import os as _os
+    base = _os.environ.get("PBIK_TEMP") or _os.path.join(_os.environ.get("PBIK_HOME") or
+                                                         _os.path.join(_os.path.expanduser("~"), ".pbik"), "tmp")
+    p = pathlib.Path(base)
+    p.mkdir(parents=True, exist_ok=True)
+    return p
 
 
 if __name__ == "__main__":

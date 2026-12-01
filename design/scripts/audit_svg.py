@@ -39,10 +39,11 @@ def svg_measures():
 
 
 def run_dax(query, port):
-    q = pathlib.Path(tempfile.gettempdir()) / "pbip_audit.dax"
+    q = _kit_temp() / "pbip_audit.dax"
     q.write_text(query, encoding="utf-8")
     out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                          str(ROOT / ".claude" / "scripts" / "run-dax.ps1"), "-File", str(q), "-Port", str(port)],
+                          str(ROOT / ".claude" / "scripts" / "run-dax.ps1"), "-File", str(q),
+                          *(["-Port", str(port)] if port else [])],
                          capture_output=True, text=True, encoding="utf-8").stdout
     if out.startswith("ERROR"):
         sys.exit(out)
@@ -86,6 +87,15 @@ def queries(measures, states, extra, defs=""):
                 args = ", ".join([f"[{name}]"] + list(flt) + list(ctx))
                 rows.append(f'ROW ( "k", "{label.replace(chr(34), chr(39))}", "v", CALCULATE ( {args} ) )')
     return (f"DEFINE\n{defs}\n" if defs else "") + "EVALUATE UNION (\n" + ",\n".join(rows) + "\n)\n"
+
+def _kit_temp():
+    """v1.13.2: the kit's own temp folder, never an agent session's own TEMP (pbikit.slicerfit.kit_temp)."""
+    import os as _os
+    base = _os.environ.get("PBIK_TEMP") or _os.path.join(_os.environ.get("PBIK_HOME") or
+                                                         _os.path.join(_os.path.expanduser("~"), ".pbik"), "tmp")
+    p = pathlib.Path(base)
+    p.mkdir(parents=True, exist_ok=True)
+    return p
 
 
 if __name__ == "__main__":

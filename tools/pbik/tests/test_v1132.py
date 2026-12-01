@@ -597,5 +597,55 @@ class G4Tools(unittest.TestCase):
             self.assertIn("pbik-core-test-no-local", str(LY.local_file()))
 
 
+# ====================================================================== Group 5: quality and Desktop facts
+class G5Quality(unittest.TestCase):
+    def card(self, folder, x, y, w, h, value=None, label=None):
+        objs = {"layout": [{"properties": {"backgroundShow": {"expr": {"Literal": {"Value": "true"}}}}}]}
+        if value:
+            objs["value"] = [{"properties": {"fontSize": {"expr": {"Literal": {"Value": f"{value}D"}}}}}]
+        if label:
+            objs["label"] = [{"properties": {"fontSize": {"expr": {"Literal": {"Value": f"{label}D"}}}}}]
+        return (folder, {"position": {"x": x, "y": y, "width": w, "height": h, "z": 1},
+                         "visual": {"visualType": "cardVisual", "objects": objs}})
+
+    def test_kpi_card_checks(self):
+        """26."""
+        from pbikit import kpicards as KC
+        vis = [self.card(f"P1-V0{i}_kpi", 32 + i * 472, 100, 448, 120) for i in range(4)] + \
+              [self.card(f"P1-V1{i}_kpi", 32 + i * 627, 260, 603, 120) for i in range(3)]
+        out = KC.check_page("Overview", vis, 1920)
+        self.assertTrue(any("hold 4, 3 cards" in w for w in out), out)
+        tall = KC.check_page("O", [self.card("P1-V01_kpi", 32, 100, 1856, 420)], 1920)
+        self.assertTrue(any("empty space" in w for w in tall), tall)
+        tiny = KC.check_page("O", [self.card("P1-V01_kpi", 32, 100, 1856, 140, value=44, label=8)], 1920)
+        self.assertTrue(any("very small next to its value" in w for w in tiny), tiny)
+        fine = KC.check_page("O", [self.card("P1-V01_kpi", 32, 100, 1856, 120, value=28, label=12)], 1920)
+        self.assertEqual([w for w in fine if "empty" in w or "small" in w], [])
+
+    def test_wireframe_lines_navigator_and_selectors(self):
+        """27."""
+        sys.path.insert(0, str(KIT / "design" / "scripts"))
+        import gen_wireframe_hf as W
+        v = {"props": {'accentBar.width@{"id":"selected"}': 6}}
+        self.assertEqual(W.prop(v, "accentBar.width", '{"id": "selected"}'), 6, "selectors match whatever spacing")
+        self.assertEqual(W.tpl_value({"template": "shape.rule"}, "shape", "tileShape"), "line")
+        self.assertEqual(W.tpl_value({"template": "bookmarkNavigator.tabs-underline"}, "accentBar", "position",
+                                     "default"), "Bottom")
+        src = (KIT / "design" / "scripts" / "gen_wireframe_hf.py").read_text(encoding="utf-8")
+        self.assertIn("wf-line", src)
+        self.assertIn("wf-underline", src)
+
+    def test_desktop_facts_and_open_questions(self):
+        """28 and 29."""
+        rules = (KIT / ".claude" / "rules" / "pbik.md").read_text(encoding="utf-8")
+        for fact in ("per-session TEMP", "Two Desktops open", "Screenshot fallback", "HTML Content"):
+            self.assertIn(fact, rules)
+        gaps = (KIT / "design" / "known-gaps.md").read_text(encoding="utf-8")
+        for q in ("Q-1", "Q-2", "Q-3", "Q-4"):
+            self.assertIn(f"| {q} |", gaps)
+        for words in ("own padding", "tinted card", "wrap", "reference labels"):
+            self.assertIn(words, gaps.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

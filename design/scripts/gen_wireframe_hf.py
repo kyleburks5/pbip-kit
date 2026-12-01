@@ -220,10 +220,68 @@ def visual_wide(sel):
     return d == {"id": "default"}
 
 
+_TPL = {}
+
+
+def tpl_value(v, obj, p_, state=None):
+    """v1.13.2: a literal from the visual's template (design/templates/<template>.json, the project's or the kit's):
+    objects[obj] under selector id `state` (None: the visual-wide entry), plain (quotes and D/L suffixes kept off)."""
+    name = v.get("template") or v.get("type")
+    if not name:
+        return None
+    if name not in _TPL:
+        doc = None
+        for base in (ROOT / "design" / "templates", pathlib.Path(__file__).resolve().parents[1] / "templates"):
+            f = base / f"{name}.json"
+            if f.exists():
+                try:
+                    doc = json.loads(f.read_text(encoding="utf-8"))
+                except ValueError:
+                    doc = None
+                break
+        _TPL[name] = ((doc or {}).get("visual") or {}).get("objects") or {}
+    for e in _TPL[name].get(obj, []):
+        sid = (e.get("selector") or {}).get("id")
+        if (state is None and sid in (None, "default")) or (state is not None and sid == state):
+            p = (e.get("properties") or {}).get(p_)
+            if p is None:
+                continue
+            lit = ((p.get("expr") or (p.get("solid") or {}).get("color", {}).get("expr") or {}).get("Literal") or {})
+            val = lit.get("Value")
+            if val is None:
+                return None
+            val = str(val)
+            if val.startswith("'") and val.endswith("'"):
+                return val[1:-1]
+            return val.rstrip("DL") if re.fullmatch(r"-?[\d.]+[DL]", val) else val
+    return None
+
+
+def canon_sel(sel):
+    """v1.13.2: a selector in one spelling, whatever its spacing or key order ('{"id": "x"}' == '{"id":"x"}')."""
+    s = str(sel or "").strip()
+    if s.startswith("{"):
+        try:
+            return json.dumps(json.loads(s), sort_keys=True, separators=(",", ":"))
+        except ValueError:
+            return re.sub(r"\s+", "", s)
+    return s
+
+
+def _canon_props(pr):
+    out = {}
+    for k, val in (pr or {}).items():
+        base, at, sel = str(k).partition("@")
+        out[f"{base}@{canon_sel(sel)}" if at else base] = val
+    return out
+
+
 def prop(v, key, *sels):
     """A props value for object.property under any of the selectors ('' = none, 'default', '{json}', ...); without
-    selectors, the visual-wide value (no selector, 'default', or Desktop's {"id": "default"})."""
-    pr = v.get("props") or {}
+    selectors, the visual-wide value (no selector, 'default', or Desktop's {"id": "default"}). Selectors match
+    whatever their spacing (v1.13.2)."""
+    pr = _canon_props(v.get("props"))
+    sels = tuple(canon_sel(s) if s else s for s in sels)
     for sel in sels or DEFAULT_SELS:
         k = key if sel == "" else f"{key}@{sel}"
         if k in pr:
@@ -563,6 +621,15 @@ def spec_for(R, v, layout, member_of):
         s["shape"] = {"fill": R.colour(st.get("fill", prop(v, "fill.fillColor")), R.C.get("card", "#FFFFFF")),
                       "alpha": 1 - (R.number(tr, "glass", 0) if isinstance(tr, str) else tr) / 100,
                       "outline": R.colour(st.get("outline")), "radius": R.number(st.get("radius", 0), "container", 0)}
+        kind = prop(v, "shape.tileShape") or tpl_value(v, "shape", "tileShape")       # v1.13.2: a line is a line
+        if str(kind).strip("'").lower() == "line":
+            s["shape"]["line"] = {"color": R.colour(st.get("outline") or prop(v, "outline.lineColor") or
+                                                    tpl_value(v, "outline", "lineColor") or st.get("fill"),
+                                                    R.C.get("border", "#C8C6C4")),
+                                  "width": R.number(prop(v, "outline.weight") or tpl_value(v, "outline", "weight"),
+                                                    default=1) or 1,
+                                  "angle": R.number(prop(v, "rotation.shapeAngle") or
+                                                    tpl_value(v, "rotation", "shapeAngle"), default=0) or 0}
     if t == "actionButton":
         fam, wt = R.font(prop(v, "text.fontFamily"))
         label = prop(v, "text.text") or (v["text"] if isinstance(v.get("text"), str) else
@@ -583,7 +650,26 @@ def spec_for(R, v, layout, member_of):
     if t in ("pageNavigator", "bookmarkNavigator"):
         nv = v.get("navigator") or {}
         cols, trs = nv.get("colors", {}), nv.get("transparency", {})
+        under, outl = {}, {}                              # v1.13.2: the template's (or props') outline and underline
+        for state in ("default", "hover", "selected"):
+            sel = '{"id": "' + state + '"}'
+            gv = lambda obj, p_: prop(v, f"{obj}.{p_}", sel) if prop(v, f"{obj}.{p_}", sel) is not None else \
+                tpl_value(v, obj, p_, state)                # noqa: E731
+            show = gv("accentBar", "show")
+            show = show if show is not None else tpl_value(v, "accentBar", "show", "default")
+            tr_ = gv("accentBar", "transparency")
+            if str(show).lower() == "true" and (tr_ is None or float(str(tr_).rstrip("D")) < 100):
+                under[state] = {"color": R.colour(gv("accentBar", "color"), R.C.get("primary", "#118DFF")),
+                                "width": R.number(gv("accentBar", "width"), default=3) or 3,
+                                "position": str(gv("accentBar", "position") or
+                                                tpl_value(v, "accentBar", "position", "default") or "Bottom").strip("'")}
+            w_ = gv("outline", "weight")
+            otr = gv("outline", "transparency")
+            if w_ is not None and float(str(w_).rstrip("D")) > 0 and (otr is None or float(str(otr).rstrip("D")) < 100):
+                outl[state] = {"color": R.colour(gv("outline", "lineColor"), R.C.get("border", "#DDDDDD")),
+                               "width": R.number(w_, default=1) or 1}
         s["nav"] = {"pages": [p.get("displayName", k) for k, p in layout.get("pages", {}).items() if not p.get("hidden")],
+                    "underline": under, "outlines": outl,
                     "fill": R.colour(nv.get("fill", "card"), "#FFFFFF"),
                     "outline": R.colour(nv.get("outline", "border"), "#DDDDDD"),
                     "radius": R.number(nv.get("radius", "control.radius"), "container", 4),
@@ -1433,7 +1519,10 @@ R.pageNavigator = (s, el, w, h) => {
   const n = s.nav; el.style.flexDirection = 'row'; el.style.gap = '8px';
   el.insertAdjacentHTML('beforeend', n.pages.map(p => { const st = n.states[p === n.current ? 'selected' : 'default'];
     const fill = st.alpha > 0 ? n.fill : 'transparent';
-    return `<div data-goto="${esc(p)}" style="flex:1;display:flex;align-items:center;justify-content:center;border-radius:${n.radius}px;background:${fill};opacity:1;color:${st.color};font-size:${n.size}px;border:${p === n.current ? '1px solid ' + n.outline : '0'};cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p)}</div>`; }).join(''));
+    const state = p === n.current ? 'selected' : 'default', ol = (n.outlines || {})[state], ul = (n.underline || {})[state];
+    const border = ol ? `${ol.width}px solid ${ol.color}` : (p === n.current && !n.underline ? '1px solid ' + n.outline : '0');
+    const bar = ul ? `box-shadow:inset 0 ${ul.position === 'Top' ? ul.width : -ul.width}px 0 ${ul.color};` : '';
+    return `<div data-goto="${esc(p)}" class="wf-tab${ul ? ' wf-underline' : ''}" style="flex:1;display:flex;align-items:center;justify-content:center;border-radius:${ul ? 0 : n.radius}px;background:${fill};opacity:1;color:${st.color};font-size:${n.size}px;border:${border};${bar}cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p)}</div>`; }).join(''));
   if (!n.bookmarks) el.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => show(S.pages.findIndex(p => p.name === b.dataset.goto)));
 };
 R.bookmarkNavigator = R.pageNavigator;
@@ -1448,7 +1537,13 @@ R.textbox = (s, el) => {
   el.insertAdjacentHTML('beforeend', (s.text || []).map(p => `<div style="text-align:${p.align};line-height:1.25">${p.runs.map(r =>
     `<span style="font-family:'${r.family}';font-weight:${r.weight};font-size:${r.size}px;color:${r.color}">${esc(r.text)}</span>`).join('')}</div>`).join(''));
 };
-R.shape = (s, el) => { const sh = s.shape; el.style.background = hexA(sh.fill, sh.alpha); el.style.borderRadius = sh.radius + 'px'; if (sh.outline) el.style.border = `1px solid ${sh.outline}`; };
+R.shape = (s, el, w, h) => { const sh = s.shape;
+  if (sh.line) {   // v1.13.2: a line shape is drawn as a line (Desktop draws its outline along the box's middle)
+    const L = sh.line, vert = Math.abs(((L.angle % 180) + 180) % 180 - 90) < 1;
+    el.style.background = 'transparent'; el.style.position = el.style.position || 'absolute';
+    el.insertAdjacentHTML('beforeend', `<div class="wf-line" style="position:absolute;background:${L.color};${vert ? `left:50%;top:0;bottom:0;width:${L.width}px;transform:translateX(-50%)` : `top:50%;left:0;right:0;height:${L.width}px;transform:translateY(-50%)`}"></div>`);
+    return; }
+  el.style.background = hexA(sh.fill, sh.alpha); el.style.borderRadius = sh.radius + 'px'; if (sh.outline) el.style.border = `1px solid ${sh.outline}`; };
 R.basicShape = R.shape;
 // static images (image visuals, page and container backgrounds): the files embedded once each in S.images
 function imgCss(el, im) { Object.assign(el.style, {backgroundImage: `url("${S.images[im.src]}")`, backgroundSize: im.scaling || '100% 100%',

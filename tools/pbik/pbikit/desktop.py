@@ -54,8 +54,10 @@ def just_opened(root=".", within=None):
 
 
 def _call(ps, script, action, args):
-    r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-File", str(script), action, *args],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    pid = os.environ.get("PBIK_DESKTOP_PID")     # v1.13.2: two Desktops open: the one to talk to
+    extra = ["-ProcessId", str(int(pid))] if pid and pid.isdigit() else []
+    r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-File", str(script), action, *args, *extra],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
     return r.returncode, r.stdout or "", (r.stdout or "") + (r.stderr or "")
 
 
