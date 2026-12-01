@@ -1832,6 +1832,12 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
     routes = proj_doc.get("routes") or {}
     no_deneb = no_custom_visuals or routes.get("deneb") is False
     no_kit = no_custom_visuals or routes.get("customVisual") is False
+    if not no_kit and routes.get("customVisual") == "auto":     # v1.13.2: on by itself when the tools are ready
+        from . import apptools as AT_
+        ok_, why_ = AT_.ready()
+        no_kit = not ok_
+        if not quiet:
+            print(why_ + ("" if ok_ else ": building each kit visual's fallback"))
     if not quiet and not no_custom_visuals and (no_deneb or no_kit):
         print("project.json routes: " + ", ".join(n for n, off in (("Deneb", no_deneb), ("kit visuals", no_kit)) if off)
               + " off: building their fallbacks")

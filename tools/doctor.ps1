@@ -284,8 +284,13 @@ if ($py) {
         $name = if ($t.item.Length -gt 26) { $t.item.Substring(0, 26) } else { $t.item }
         if ($t.status -eq 'installed') { Report 'PASS' $name "$($t.have) ($($t.licence))" }
         elseif ($t.status -eq 'recorded') { Report 'PASS' $name "$($t.want) pinned, not installed yet (later round)" }
+        elseif ($t.status -eq 'not needed') { Report 'PASS' $name 'not needed on this laptop (nothing is downloaded)' }
         else { Report 'WARN' $name "$($t.status) (wanted $($t.want))" "the agent runs: python tools\pbik\pbik.py $($t.fix -replace '^pbik ', ''); without it the kit custom-visual route is off and pbik builds the fallback" }
     }
+    # v1.13.2: one line for the whole route: ready (and with which Node), or the exact reason it is off
+    $ready = (& python (Join-Path $root 'tools\pbik\pbik.py') tools ready 2>$null) -join ' '
+    if ($LASTEXITCODE -eq 0) { Report 'PASS' 'App visuals' ($ready -replace '^App visuals: ', '') }
+    else { Report 'WARN' 'App visuals' ($ready -replace '^App visuals: ', '') 'the kit custom-visual route stays off until this is fixed; pbik builds each fallback' }
 }
 
 # ---------------------------------------------------------------- Git

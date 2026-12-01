@@ -177,19 +177,28 @@ def check_reports_folder(root=KIT):
 
 
 def check_harness_browser(root=KIT):
-    hb = LY.harness_browser(root)
-    if hb == "chromium":
-        from . import apptools as AT
-        ok = bool(AT.chromium_path())
-        return Item(GREEN if ok else YELLOW, "Test browser", "the kit's own Chromium" + ("" if ok else ": not installed"),
-                    "" if ok else "Say 'fix my setup' (installed with the kit visual tools).", "software")
-    exe = {"msedge": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-                      r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"],
-           "chrome": [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                      os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe")]}[hb]
-    ok = any(pathlib.Path(x).exists() for x in exe)
-    return Item(GREEN if ok else YELLOW, "Test browser", f"{hb}" + ("" if ok else " isn't installed"),
-                "" if ok else "Install it, or say 'fix my setup' to use the kit's own browser.", "software")
+    """v1.13.2: auto: the configured browser, else Playwright's Chromium, else the installed Edge or Chrome."""
+    from . import apptools as AT
+    ch, label = AT.harness_channel()
+    want = LY.harness_browser(root)
+    if not label:
+        return Item(YELLOW, "Test browser", "no browser for the visual screenshots",
+                    "Screenshot tests are skipped until one is there: Edge or Chrome is enough.", "software")
+    name = {"chromium": "the kit's own Chromium", "msedge": "the installed Edge", "chrome": "the installed Chrome"}[label]
+    return Item(GREEN, "Test browser", name + ("" if label == want else f" ({want} isn't here)"), group="software")
+
+
+def check_app_visuals():
+    """v1.13.2: "App visuals: ready (installed Node X)" or the exact reason they're off."""
+    from . import apptools as AT
+    try:
+        ok, line = AT.ready()
+    except Exception as e:                       # noqa: BLE001
+        ok, line = False, f"App visuals: off: they can't be checked here ({e})"
+    detail = line.split(": ", 1)[1]
+    return Item(GREEN if ok else YELLOW, "App visuals", detail,
+                "" if ok else ("Ask IT for Node.js 20 or newer (the kit then uses it; nothing is downloaded)."
+                               if "no Node.js" in line else "Say 'fix my setup'."), "software")
 
 
 def check_layer(root=KIT):
@@ -480,7 +489,8 @@ def run(root=KIT, check_only=False, reports=None, offline=False, desktop=True, b
         LY.set_local("reportsFolder", str(p.resolve()), root)
         LY.set_person("reportsFolder", str(p.resolve()))      # v1.13.1: projects see it too
     items = from_doctor(doctor() if doctor else run_doctor(root, offline))
-    items += [check_reports_folder(root), check_harness_browser(root), check_layer(root), check_vscode()]
+    items += [check_reports_folder(root), check_harness_browser(root), check_app_visuals(), check_layer(root),
+                  check_vscode()]
     if not check_only:
         done = install(items, root, out, runner)
         for what, ok, text in done:
@@ -489,7 +499,8 @@ def run(root=KIT, check_only=False, reports=None, offline=False, desktop=True, b
             out("Nothing here needed fixing that I can fix myself; the yellow items below each say what to do.")
         if done:                                  # re-check what was installed: green only if the check says so
             items = from_doctor(doctor() if doctor else run_doctor(root, offline))
-            items += [check_reports_folder(root), check_harness_browser(root), check_layer(root), check_vscode()]
+            items += [check_reports_folder(root), check_harness_browser(root), check_app_visuals(), check_layer(root),
+                  check_vscode()]
         for what, ok, text in done:
             if not ok and BLOCKED.search(text or ""):
                 for i in items:

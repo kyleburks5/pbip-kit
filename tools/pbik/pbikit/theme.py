@@ -61,10 +61,10 @@ def apply(report_path, theme_file, quiet=False, project=None):
     old = tc.get("customTheme", {}).get("name")
     base = tc.get("baseTheme", {})
     custom = {"name": name, "type": "RegisteredResources"}
-    if base.get("reportVersionAtImport"):
-        custom["reportVersionAtImport"] = base["reportVersionAtImport"]
     prev = tc.get("customTheme", {})
-    if prev.get("name") == name and prev.get("reportVersionAtImport"):
+    if base.get("reportVersionAtImport"):         # v1.13.2: always the base theme's stamp (the target Desktop's): a
+        custom["reportVersionAtImport"] = dict(base["reportVersionAtImport"])   # 2.160 stamp drew cards blank on 2.155
+    elif prev.get("name") == name and prev.get("reportVersionAtImport"):
         custom["reportVersionAtImport"] = prev["reportVersionAtImport"]
     tc["customTheme"] = {k: custom[k] for k in ("name", "reportVersionAtImport", "type") if k in custom}
     if old and old != name:                         # unlist the previous custom theme; its file stays on disk

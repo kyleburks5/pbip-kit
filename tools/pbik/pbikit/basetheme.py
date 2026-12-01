@@ -114,6 +114,33 @@ def theme_file(name):
     return SKELETON / f"{name}.json"
 
 
+def content_sha256(path):
+    """A checksum of a theme file's JSON content, whatever its line ends and indentation (Desktop re-indents a base
+    theme when it saves a report; git may change line ends)."""
+    import hashlib
+    data = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))
+    return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                          .encode("utf-8")).hexdigest()
+
+
+def file_facts(path):
+    """v1.13.2: {name, size, sha256, contentSha256} of a theme file as Desktop ships or saves it."""
+    import hashlib
+    p = pathlib.Path(path)
+    raw = p.read_bytes()
+    return {"name": p.name, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+            "contentSha256": content_sha256(p)}
+
+
+def check_theme_file(entry, src):
+    """The kit's copy of a recorded base theme must be the file Desktop wrote (its content checksum), else stop."""
+    want = (entry.get("themeFile") or {}).get("contentSha256")
+    if want and content_sha256(src) != want:
+        raise BaseThemeError(f"{pathlib.Path(src).name} isn't the file Desktop {entry['desktop']} wrote (its content "
+                             "checksum differs): restore it with 'update framework', or record it again with "
+                             "`pbik desktop observe`")
+
+
 # ---------------------------------------------------------------- reports
 def report_theme(defn):
     """(name, report.json dict) of a report's base theme."""
@@ -132,13 +159,25 @@ def apply(folder, entry, quiet=False):
     src = theme_file(new)
     if not src.exists():
         raise BaseThemeError(f"{src.name} is missing from tools/pbik/skeleton (record it with `pbik desktop observe`)")
+    check_theme_file(entry, src)
     if old == new:
+        ct = (d.get("themeCollection") or {}).get("customTheme")
+        if isinstance(ct, dict) and ct.get("name") and \
+                ct.get("reportVersionAtImport") != entry["reportVersionAtImport"]:
+            ct["reportVersionAtImport"] = dict(entry["reportVersionAtImport"])   # v1.13.2: an older stamp to match
+            save(defn / "report.json", d)
+            if not quiet:
+                print(f"custom theme stamp set to Desktop {entry['desktop']}'s (as the base theme)")
+            return True
         return False
     tc = d.setdefault("themeCollection", {})
     bt = tc.setdefault("baseTheme", {"type": "SharedResources"})
     bt["name"] = new
     bt["reportVersionAtImport"] = dict(entry["reportVersionAtImport"])
     bt.setdefault("type", "SharedResources")
+    ct = tc.get("customTheme")                     # v1.13.2: the custom theme's stamp follows the base theme's
+    if isinstance(ct, dict) and ct.get("name"):
+        ct["reportVersionAtImport"] = dict(entry["reportVersionAtImport"])
     for pk in d.get("resourcePackages", []):
         if pk.get("type") == "SharedResources":
             for it in pk.get("items", []):
@@ -204,6 +243,7 @@ def observe(report, desktop, released=None, path=None, note=None):
                 schemas[k] = ver
     entry = {"desktop": v, "released": released or name_month(name), "baseTheme": name,
              "reportVersionAtImport": dict(bt.get("reportVersionAtImport") or {}), "schemas": schemas,
+             "themeFile": file_facts(src),
              "source": note or f"{folder.name}, made and saved in Desktop {v}"}
     obs = load_observed(path)
     obs.setdefault("_note", "What each Power BI Desktop release wrote, read from a report that Desktop made and saved "

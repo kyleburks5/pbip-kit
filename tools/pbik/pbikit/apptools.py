@@ -8,6 +8,13 @@ tools folder outside the repo (%USERPROFILE%\\.pbik-tools, or the PBIK_TOOLS fol
 Downloads are checked against the sha256 in lock.json (Node's from nodejs.org's SHASUMS256.txt); an empty sha256 is
 filled on the first download (`--record`) and checked from then on. Nothing is written into the repo except the lock
 files, and only with `--record`.
+
+v1.13.2, the installed Node: where Node.js is already installed (IT-managed, e.g. C:/Program Files/nodejs, or the
+person's own) and the kit's portable Node isn't there, the whole route uses the installed Node and the npm packages
+already on this laptop, and nothing is ever downloaded: Node comes from PATH (or PBIK_NODE), the packages from the kit
+tools folder, PBIK_NODE_MODULES, the global npm folder or the npm cache (`npm ci --offline`), and the harness uses the
+installed Edge or Chrome when Playwright's own Chromium isn't there. `ready()` says "App visuals: ready (installed
+Node X)" or the exact reason they're off; the custom-visual route set to "auto" turns on by itself when it is ready.
 """
 import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, urllib.request, zipfile
 
@@ -30,28 +37,175 @@ def tools_dir():
     return p
 
 
-def node_home():
+def kit_node_home():
     v = lock()["node"]["version"]
     return tools_dir() / f"node-v{v}-win-x64"
 
 
+def kit_node_exe():
+    return kit_node_home() / ("node.exe" if os.name == "nt" else "bin/node")
+
+
+# ---------------------------------------------------------------- v1.13.2: the installed Node (IT-managed or own)
+MANAGED_ROOTS = ("program files", "programdata", "program files (x86)")
+
+
+def installed_node():
+    """The Node.js installed on this laptop outside the kit tools folder: PBIK_NODE (a node.exe), else `node` on PATH.
+    None when there is none."""
+    import shutil as sh
+    p = os.environ.get("PBIK_NODE") or sh.which("node")
+    if not p:
+        return None
+    p = pathlib.Path(p)
+    if p.is_dir():
+        p = p / ("node.exe" if os.name == "nt" else "node")
+    if not p.exists():
+        return None
+    try:
+        if tools_dir() in p.resolve().parents:
+            return None                                 # the kit's own portable Node is not "installed"
+    except (OSError, SystemExit):
+        pass
+    return p
+
+
+def _machine(key):
+    try:
+        from .layers import local_settings
+        return local_settings().get(key)
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+def it_managed(exe=None):
+    """True when the installed Node is IT-managed: the machine says so (kit.local.json node "installed"), or
+    PBIK_NODE_MANAGED=1. A Node under Program Files is only shown as "installed for everyone"."""
+    if os.environ.get("PBIK_NODE_MANAGED") == "1" or _machine("node") == "installed":
+        return bool(exe or installed_node())
+    return False
+
+
+def node_source():
+    """"kit" (the kit's pinned portable Node), "installed" (the laptop's own), or None. The installed Node is used when
+    the machine says so (IT-managed) or the kit's own Node isn't there: Node is never downloaded while one is
+    installed."""
+    if it_managed() or not kit_node_exe().exists():
+        return "installed" if installed_node() else None
+    return "kit"
+
+
+def no_downloads():
+    """Nothing may be downloaded: the route uses the installed Node (its packages come from this laptop), the machine
+    says so (kit.local.json noDownloads), or PBIK_NO_DOWNLOADS=1 (tests)."""
+    if os.environ.get("PBIK_NO_DOWNLOADS") == "1" or _machine("noDownloads"):
+        return True
+    return node_source() == "installed"
+
+
 def node_exe():
-    return node_home() / "node.exe"
+    src = node_source()
+    if src == "installed":
+        return installed_node()
+    return kit_node_exe()
+
+
+def node_home():
+    return node_exe().parent
+
+
+def node_version(exe=None):
+    exe = exe or node_exe()
+    try:
+        r = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=30)
+        return (r.stdout or "").strip().lstrip("v") or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def npm_cli():
+    """npm's own script beside the Node in use (Windows layout: <node dir>/node_modules/npm/bin/npm-cli.js)."""
+    for d in (node_home() / "node_modules" / "npm", node_home().parent / "lib" / "node_modules" / "npm"):
+        f = d / "bin" / "npm-cli.js"
+        if f.exists():
+            return f
+    return node_home() / "node_modules" / "npm" / "bin" / "npm-cli.js"
+
+
+REQUIRED = "powerbi-visuals-tools"
+
+
+def module_dirs():
+    """Where the route's npm packages may already be: the kit tools folder, PBIK_NODE_MODULES, the global npm folder
+    (%APPDATA%\\npm\\node_modules) and the installed Node's own folder."""
+    out = [tools_dir() / "node_modules"]
+    if os.environ.get("PBIK_NODE_MODULES"):
+        out.insert(0, pathlib.Path(os.environ["PBIK_NODE_MODULES"]))
+    if node_source() == "installed":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            out.append(pathlib.Path(appdata) / "npm" / "node_modules")
+        out.append(node_home() / "node_modules")
+    return out
+
+
+def modules_dir():
+    """The node_modules folder that holds the route's packages (the first with powerbi-visuals-tools), else the kit
+    tools folder's."""
+    for d in module_dirs():
+        if (d / REQUIRED / "package.json").exists():
+            return d
+    return tools_dir() / "node_modules"
 
 
 def env():
     e = dict(os.environ)
-    e["PATH"] = str(node_home()) + os.pathsep + str(tools_dir() / "node_modules" / ".bin") + os.pathsep + e.get("PATH", "")
+    e["PATH"] = str(node_home()) + os.pathsep + str(modules_dir() / ".bin") + os.pathsep + e.get("PATH", "")
     e["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers_dir())
     e["NPM_CONFIG_UPDATE_NOTIFIER"] = "false"
     e["NPM_CONFIG_FUND"] = "false"
-    from .layers import harness_browser         # v1.12.6: kit.local.json or the layer; chromium is Playwright's own
-    hb = harness_browser()
-    if hb != "chromium":
-        e["PBIK_HARNESS_CHANNEL"] = hb
+    e["PBIK_NODE_MODULES"] = str(modules_dir())
+    if no_downloads():
+        e["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
+        e["NPM_CONFIG_OFFLINE"] = "true"
+    ch, _ = harness_channel()
+    if ch:
+        e["PBIK_HARNESS_CHANNEL"] = ch
     else:
         e.pop("PBIK_HARNESS_CHANNEL", None)
     return e
+
+
+BROWSER_EXES = {"msedge": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                           r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"],
+                "chrome": [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                           r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"]}
+
+
+def browser_installed(name):
+    if os.environ.get("PBIK_FAKE_BROWSERS") is not None:          # tests: a comma list, or empty for none
+        return name in os.environ["PBIK_FAKE_BROWSERS"].split(",")
+    return any(pathlib.Path(os.path.expandvars(x)).exists() for x in BROWSER_EXES.get(name, []))
+
+
+def harness_channel():
+    """(channel, label) for the harness browser, v1.13.2 "auto": the configured one (kit.local.json or the layer) when
+    it is there, else Playwright's own Chromium, else the installed Edge, else Chrome. (None, None) when this laptop
+    has no browser the harness can use (screenshot tests are then skipped, never failed)."""
+    from .layers import harness_browser
+    want = harness_browser()
+    order = [want] + [b for b in ("chromium", "msedge", "chrome") if b != want]
+    for b in order:
+        if b == "chromium":
+            if os.environ.get("PBIK_FAKE_BROWSERS") is not None:
+                if "chromium" in os.environ["PBIK_FAKE_BROWSERS"].split(","):
+                    return None, "chromium"
+                continue
+            if chromium_path():
+                return None, "chromium"
+        elif browser_installed(b):
+            return b, b
+    return None, None
 
 
 BINS = {"pbiviz": "powerbi-visuals-tools/bin/pbiviz.js", "eslint": "eslint/bin/eslint.js",
@@ -59,14 +213,14 @@ BINS = {"pbiviz": "powerbi-visuals-tools/bin/pbiviz.js", "eslint": "eslint/bin/e
 
 
 def command(tool, *args):
-    """argv for a kit tool run with the kit's Node (no PATH lookups, no .cmd shims)."""
+    """argv for a kit tool run with the Node in use (the kit's, or the installed one: v1.13.2), no .cmd shims."""
     node = str(node_exe())
     if tool == "node":
         return [node, *args]
     if tool == "npm":
-        return [node, str(node_home() / "node_modules" / "npm" / "bin" / "npm-cli.js"), *args]
+        return [node, str(npm_cli()), *args]
     if tool in BINS:
-        return [node, str(tools_dir() / "node_modules" / BINS[tool]), *args]
+        return [node, str(modules_dir() / BINS[tool]), *args]
     raise SystemExit(f"pbik: no kit tool called {tool!r} (node, npm, {', '.join(BINS)})")
 
 
@@ -85,7 +239,14 @@ def sha256(path):
     return h.hexdigest()
 
 
+class NoDownloads(SystemExit):
+    pass
+
+
 def download(url, name):
+    if no_downloads():                           # v1.13.2: an IT-managed Node: never a download
+        raise NoDownloads(f"pbik: nothing is downloaded on this laptop (Node is managed by IT, or downloads are off), "
+                          f"so {name} wasn't fetched; the installed Node and packages are used instead")
     d = tools_dir() / "downloads"
     d.mkdir(parents=True, exist_ok=True)
     out = d / name
@@ -137,7 +298,9 @@ def extract(zpath, dest, strip_top=True):
 # ------------------------------------------------------------------------------------------------ install
 def install_node(L, record):
     n = L["node"]
-    if node_exe().exists() and run("node", "--version")[1].strip() == "v" + n["version"]:
+    if node_source() == "installed":             # v1.13.2: the installed Node is used, never a download
+        return f"Node.js: using the installed Node {node_version() or '?'} ({node_exe()}); nothing downloaded"
+    if kit_node_exe().exists() and run("node", "--version")[1].strip() == "v" + n["version"]:
         return f"Node.js {n['version']}: already installed"
     z = download(n["url"], pathlib.Path(n["url"]).name)
     verified(z, n["sha256"], "Node.js", record, lambda s: n.__setitem__("sha256", s))
@@ -147,6 +310,18 @@ def install_node(L, record):
 
 def install_npm(L, record):
     t = tools_dir()
+    if (modules_dir() / REQUIRED / "package.json").exists() and modules_dir() != t / "node_modules":
+        return f"npm packages: using the ones already installed in {modules_dir()} (nothing downloaded)"
+    if no_downloads():                           # v1.13.2: only npm's own cache on this laptop, never the registry
+        t.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(PIN / "package.json", t / "package.json")
+        shutil.copy2(PIN / "package-lock.json", t / "package-lock.json")
+        code, out = run("npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", timeout=1800)
+        if code != 0:
+            raise SystemExit("pbik: the npm packages aren't on this laptop yet and nothing may be downloaded: ask IT "
+                             "to install the packages in tools/appvisuals/package.json (or put them in npm's cache), "
+                             "or set PBIK_NODE_MODULES to a folder that already has them")
+        return "npm packages: installed from this laptop's npm cache (offline, nothing downloaded)"
     shutil.copy2(PIN / "package.json", t / "package.json")
     have_lock = (PIN / "package-lock.json").exists()
     if have_lock and not record:
@@ -167,6 +342,8 @@ def install_npm(L, record):
 
 
 def install_sources(L, record):
+    if no_downloads():
+        return "Microsoft visuals: not needed (reference copies only; nothing downloaded on this laptop)"
     done = []
     for key, s in L["sources"].items():
         dest = tools_dir() / "sources" / f"{key}-{s['commit'][:7]}"
@@ -187,6 +364,8 @@ def install_sources(L, record):
 
 
 def install_deneb(L, record):
+    if no_downloads():
+        return "Deneb .pbiviz: not needed (reports use the certified Deneb from AppSource; nothing downloaded)"
     d = L["deneb"]
     z = download(d["url"], pathlib.Path(d["url"]).name)
     verified(z, d["sha256"], "Deneb", record, lambda s: d.__setitem__("sha256", s))
@@ -199,6 +378,10 @@ def install_deneb(L, record):
 def install_playwright(L, record):
     if chromium_path():
         return f"Playwright Chromium {L['playwright']['chromium']}: reused (already installed)"
+    ch, label = harness_channel()
+    if no_downloads() or ch:                     # v1.13.2: the installed Edge or Chrome, never a download
+        return (f"Test browser: using the installed {label} (nothing downloaded)" if label else
+                "Test browser: none installed and nothing may be downloaded; screenshot tests are skipped")
     code, out = run("playwright", "install", "chromium", timeout=1800)
     if code != 0:
         raise SystemExit("pbik: the Chromium download failed:\n" + out[-1500:])
@@ -215,6 +398,9 @@ def install(only=None, record=False):
             raise SystemExit(f"pbik: no install step called {k!r} ({', '.join(ITEMS)})")
         if k != "node" and not node_exe().exists():
             print(install_node(L, record))
+        if no_downloads() and k == "node" and node_source() != "installed":
+            raise SystemExit("pbik: there is no Node.js on this laptop and nothing may be downloaded: ask IT for "
+                             "Node.js 20 or newer")
         print(steps[k](L, record))
         if record:
             save_lock(L)
@@ -255,7 +441,7 @@ def mb(n):
 
 
 def pkg_version(name):
-    f = tools_dir() / "node_modules" / name / "package.json"
+    f = modules_dir() / name / "package.json"
     try:
         return json.loads(f.read_text(encoding="utf-8"))["version"]
     except (OSError, ValueError, KeyError):
@@ -283,22 +469,32 @@ def rows(probe=True):
 
     nv = L["node"]["version"]
     have = None
-    if node_exe().exists():
-        code, o = run("node", "--version") if probe else (0, nv)
-        have = o.strip().lstrip("v") if code == 0 else "?"
-    add("Node.js LTS (portable zip)", "runs the visual build tools", nv, have, "MIT", node_home(), sz_(node_home()),
-        have == nv, "pbik tools install --only node")
-    npm_ok = node_exe().exists() and (t / "node_modules").exists()
+    installed = node_source() == "installed"
+    if installed:                                 # v1.13.2: the installed Node is what runs the route
+        have = node_version() or "?"
+        major = int(have.split(".")[0]) if have.split(".")[0].isdigit() else 0
+        add(f"Node.js (installed{', managed by IT' if it_managed() else ''})", "runs the visual build tools", have,
+            have, "MIT", node_home(), 0, major >= 20, "ask IT for Node.js 20 or newer")
+    else:
+        if node_exe().exists():
+            code, o = run("node", "--version") if probe else (0, nv)
+            have = o.strip().lstrip("v") if code == 0 else "?"
+        add("Node.js LTS (portable zip)", "runs the visual build tools", nv, have, "MIT", node_home(),
+            sz_(node_home()), have == nv, "pbik tools install --only node")
+    mods = modules_dir()
+    npm_ok = node_exe().exists() and mods.exists()
 
     def npm_item(item, purpose, pkgs, lic, test=None):
         hv = [pkg_version(p) for p in pkgs]
         have_s = "/".join(v or "-" for v in hv) if any(hv) else None
         want_s = "/".join(wanted(p) for p in pkgs)
+        if installed and all(hv):
+            want_s = have_s                       # the installed packages are what the route uses
         works = False
         if npm_ok and all(hv):
             works = True if (test is None or not deep) else test()
-        add(item, purpose, want_s, have_s, lic, t / "node_modules" / pkgs[0],
-            sum(sz_(t / "node_modules" / p) for p in pkgs), works, "pbik tools install --only npm")
+        add(item, purpose, want_s, have_s, lic, mods / pkgs[0],
+            sum(sz_(mods / p) for p in pkgs), works, "pbik tools install --only npm")
 
     def ok(tool, *a, expect=""):
         try:
@@ -331,8 +527,13 @@ def rows(probe=True):
     npm_item("Three.js", "3D scenes (WebGL), orbit camera, picking", ["three", "@types/three"], "MIT",
              lambda: ok("node", "--input-type=module", "-e", "import * as T from 'three';console.log(T.REVISION)", expect="187"))
 
+    offline = no_downloads()
     for key, s in L["sources"].items():
         d = t / "sources" / f"{key}-{s['commit'][:7]}"
+        if offline and not d.exists():          # reference copies only: not needed on a no-download laptop
+            out.append(dict(item=f"Microsoft visual: {s['repo'].split('/')[1]}", purpose=s["use"], want="",
+                            have="", licence="MIT", where="", size="", works=True, status="not needed", fix=""))
+            continue
         lic = (d / "LICENSE").read_text(encoding="utf-8", errors="replace") if (d / "LICENSE").exists() else ""
         add(f"Microsoft visual: {s['repo'].split('/')[1]}", s["use"], s["commit"][:7],
             s["commit"][:7] if d.exists() else None, "MIT", d, sz_(d), "MIT License" in lic,
@@ -340,17 +541,53 @@ def rows(probe=True):
 
     dn = L["deneb"]
     f = t / "deneb" / pathlib.Path(dn["url"]).name
-    good = f.exists() and (not deep or not dn["sha256"] or sha256(f) == dn["sha256"])
-    add("Deneb .pbiviz", "Vega-Lite route (offline copy)", dn["version"], dn["version"] if f.exists() else None, "MIT",
-        f, sz_(f), good, "pbik tools install --only deneb")
+    if offline and not f.exists():
+        out.append(dict(item="Deneb .pbiviz", purpose="Vega-Lite route (offline copy)", want="", have="",
+                        licence="MIT", where="", size="", works=True, status="not needed", fix=""))
+        dn = None
+    if dn:
+        good = f.exists() and (not deep or not dn["sha256"] or sha256(f) == dn["sha256"])
+        add("Deneb .pbiviz", "Vega-Lite route (offline copy)", dn["version"], dn["version"] if f.exists() else None,
+            "MIT", f, sz_(f), good, "pbik tools install --only deneb")
 
     pv = pkg_version("playwright")
     cp = chromium_path()
-    add("Playwright + Chromium", "harness screenshots and recordings", f"{wanted('playwright')} / chromium "
-        f"{L['playwright']['chromium']}", f"{pv} / chromium {L['playwright']['chromium']}" if pv and cp else
-        (f"{pv} / no chromium" if pv else None), "Apache-2.0", cp.parent if cp else env()["PLAYWRIGHT_BROWSERS_PATH"],
-        sz_(cp.parent) if cp else 0, bool(pv and cp), "pbik tools install --only npm,playwright")
+    ch, label = harness_channel()
+    if not cp and ch:                             # v1.13.2: the installed browser (auto)
+        want_ = f"{pv or wanted('playwright')} / {label}"
+        add("Playwright + installed browser", "harness screenshots and recordings", want_,
+            want_ if pv else None, "Apache-2.0", label, 0, bool(pv), "pbik tools install --only npm")
+    else:
+        want_pw = pv if installed and pv else wanted("playwright")
+        add("Playwright + Chromium", "harness screenshots and recordings", f"{want_pw} / chromium "
+            f"{L['playwright']['chromium']}", f"{pv} / chromium {L['playwright']['chromium']}" if pv and cp else
+            (f"{pv} / no chromium" if pv else None), "Apache-2.0", cp.parent if cp else env()["PLAYWRIGHT_BROWSERS_PATH"],
+            sz_(cp.parent) if cp else 0, bool(pv and cp), "pbik tools install --only npm,playwright")
     return out
+
+
+READY_STATUSES = ("installed", "recorded", "not needed")
+
+
+def ready(probe=False):
+    """v1.13.2: (True, "App visuals: ready (installed Node X)") or (False, "App visuals: off: <the exact reason>")."""
+    try:
+        src = node_source()
+        if not src:
+            return False, ("App visuals: off: there is no Node.js on this laptop"
+                           + (" and nothing may be downloaded (ask IT for Node.js 20 or newer)" if no_downloads()
+                              else " (say 'fix my setup': the kit installs its own, or ask IT for Node.js 20+)"))
+        bad = [x for x in rows(probe=probe) if x["status"] not in READY_STATUSES and
+               not x["item"].startswith(("Playwright",))]
+    except (OSError, SystemExit, ValueError) as e:
+        return False, f"App visuals: off: the tools can't be checked here ({e})"
+    if bad:
+        x = bad[0]
+        why = f"{x['item']} is {x['status']}" + (f" (wanted {x['want']}, found {x['have']})" if x["have"] else "")
+        return False, f"App visuals: off: {why}" + (f"; and {len(bad) - 1} more" if len(bad) > 1 else "")
+    v = node_version() if src == "installed" else lock()["node"]["version"]
+    return True, (f"App visuals: ready (installed Node {v})" if src == "installed" else
+                  f"App visuals: ready (the kit's Node {v})")
 
 
 def check(as_json=False):
@@ -359,20 +596,21 @@ def check(as_json=False):
         print(json.dumps(r, indent=1))
     else:
         for x in r:
-            if x["status"] in ("installed", "recorded"):
-                print(f"{x['item']}: {x['status']} ({x['have'] or x['want']})")
+            if x["status"] in READY_STATUSES:
+                print(f"{x['item']}: {x['status']}" + (f" ({x['have'] or x['want']})" if x['have'] or x['want'] else ""))
             else:
                 print(f"warning: {x['item']}: {x['status']}; fix: `{x['fix']}`")
-        bad = [x for x in r if x["status"] not in ("installed", "recorded")]
+        bad = [x for x in r if x["status"] not in READY_STATUSES]
         print(f"App-visual tools: {len(r) - len(bad)} of {len(r)} ready" + ("" if not bad else
               f", {len(bad)} to install"))
-    return 0 if all(x["status"] in ("installed", "recorded") for x in r) else 1
+        print(ready()[1])
+    return 0 if all(x["status"] in READY_STATUSES for x in r) else 1
 
 
 def summary_line():
     """For `pbik status`: one plain line, or None when every item is ready."""
     try:
-        bad = [x["item"] for x in rows(probe=False) if x["status"] not in ("installed", "recorded")]
+        bad = [x["item"] for x in rows(probe=False) if x["status"] not in READY_STATUSES]
     except (OSError, SystemExit, ValueError):
         return "The app-visual tools can't be checked here."
     return None if not bad else f"App-visual tools not ready: {', '.join(bad)} (I can install them)."

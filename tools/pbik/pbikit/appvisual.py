@@ -192,7 +192,7 @@ def _junction(dst):
     link = dst / "node_modules"
     if link.exists():
         return
-    target = AT.tools_dir() / "node_modules"
+    target = AT.modules_dir()                    # v1.13.2: the installed packages, wherever they are
     r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, text=True)
     if r.returncode != 0:
         raise VisualError("couldn't link the shared packages into the build folder: " + (r.stdout + r.stderr).strip())
@@ -203,7 +203,7 @@ def _fonts(dst):
            "// Authors, https://github.com/rsms/inter), from @fontsource/inter, as base64. Registered from memory.",
            "export const FONTS: Array<{ family: string; weight: string; data: string }> = ["]
     for fam, w, f in FONT_FILES:
-        p = AT.tools_dir() / "node_modules" / "@fontsource" / "inter" / "files" / f
+        p = AT.modules_dir() / "@fontsource" / "inter" / "files" / f
         if p.exists():
             out.append(f'    {{ family: "{fam}", weight: "{w}", data: "{base64.b64encode(p.read_bytes()).decode()}" }},')
     out.append("];")
@@ -230,8 +230,9 @@ def build(name, project="."):
         return build_deneb(name, project)
     if k != "custom":
         raise VisualError(f"there is no visual called {name} (make one with `pbik visual new {name}`)")
-    if AT.summary_line():
-        raise VisualError("the app-visual tools aren't ready (`pbik tools install`)")
+    ok, why = AT.ready()                         # v1.13.2: the installed Node counts; the exact reason when off
+    if not ok:
+        raise VisualError(why.replace("App visuals: off: ", "the app-visual tools aren't ready: "))
     src, dst = src_dir(name, project), build_dir(name, project)
     _sync(src, dst)
     _junction(dst)
@@ -530,7 +531,7 @@ LICENCE_NOTES = {
 
 
 def _licence(pkg):
-    f = AT.tools_dir() / "node_modules" / pkg / "package.json"
+    f = AT.modules_dir() / pkg / "package.json"
     try:
         d = json.loads(f.read_text(encoding="utf-8"))
         return d.get("version", ""), d.get("license") or str(d.get("licenses", ""))

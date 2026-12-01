@@ -699,6 +699,7 @@ def _main(argv=None):
     tls = tl.add_subparsers(dest="sub", required=True)
     tlc = tls.add_parser("check", help="each item: installed / missing / wrong version, and the fix")
     tlc.add_argument("--json", action="store_true")
+    tls.add_parser("ready", help="one line: 'App visuals: ready (installed Node X)' or the exact reason they're off")
     tli = tls.add_parser("install", help="install the pinned items (no admin rights)")
     tli.add_argument("--only", help="comma list: node,npm,sources,deneb,playwright")
     tli.add_argument("--record", action="store_true", help="(the maintainer) record new checksums and the lockfile")
@@ -789,6 +790,9 @@ def _main(argv=None):
         D_.mark_built(".", args.report if pathlib.Path(args.report, "definition").is_dir() else report_folder(args.report))                   # the agent's own change, for desktop close (D1)
         from . import status as ST_
         ST_.mark(".", "theme", "build")                 # the theme is applied with every build (v1.7 live fix 6)
+        said_open = D_.refresh_note(".", name_)        # v1.13.2: a made-up model opened by hand needs one Refresh
+        if said_open:
+            print(said_open)
     elif c == "udf":
         return udf_cmd(args)
     elif c == "visual":
@@ -819,6 +823,10 @@ def _main(argv=None):
         from . import apptools as AT
         if args.sub == "check":
             return AT.check(args.json)
+        if args.sub == "ready":
+            ok, line = AT.ready()
+            print(line)
+            return 0 if ok else 1
         if args.sub == "install":
             return AT.install([x.strip() for x in args.only.split(",")] if args.only else None, args.record)
         code, out = AT.run(args.tool, *args.args, cwd=".", capture=False)

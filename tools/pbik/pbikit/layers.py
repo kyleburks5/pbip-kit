@@ -35,7 +35,9 @@ LAYERS = "layers"
 EXAMPLE = "example"
 LOCAL_NAME = "kit.local.json"
 LOCAL_KEYS = {"layer": None, "targetDesktop": "latest", "allowPreviewVisuals": False, "harnessBrowser": "chromium",
-              "reportsFolder": None, "coreSource": None}       # v1.13: where reports are saved, where updates come from
+              "reportsFolder": None, "coreSource": None,       # v1.13: where reports are saved, where updates come from
+              "node": None, "noDownloads": False,             # v1.13.2: "installed" = IT-managed Node; no downloads
+              "internalRemotes": None}                        # v1.13.2: git remotes company layers may go to
 HARNESS_BROWSERS = ("chromium", "msedge", "chrome")
 ORG_LAYOUTS = ("flextree", "d3tree")
 GATE_CODES = ("screen-control", "always")

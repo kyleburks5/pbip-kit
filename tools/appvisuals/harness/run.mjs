@@ -11,7 +11,9 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tools = process.env.PBIK_TOOLS_DIR;
 if (!tools) throw new Error("PBIK_TOOLS_DIR is not set (run through `pbik visual test`)");
-const req = createRequire(path.join(tools, "package.json"));
+// v1.13.2: the packages may be the laptop's own (the installed Node's), not the kit tools folder's
+const mods = process.env.PBIK_NODE_MODULES || path.join(tools, "node_modules");
+const req = createRequire(path.join(path.dirname(mods), "package.json"));
 const { chromium } = req("playwright");
 // v1.12.6: the harness browser (pbik machine set harnessBrowser, or the layer): Playwright's own Chromium unless set
 const channel = process.env.PBIK_HARNESS_CHANNEL ? { channel: process.env.PBIK_HARNESS_CHANNEL } : {};
@@ -102,7 +104,7 @@ async function runOnce(record) {
 
   if (sc.kind === "deneb") {
     for (const f of ["vega/build/vega.min.js", "vega-lite/build/vega-lite.min.js", "vega-embed/build/vega-embed.min.js"]) {
-      await page.addScriptTag({ path: path.join(tools, "node_modules", f) });
+      await page.addScriptTag({ path: path.join(mods, f) });
     }
     const spec = typeof sc.spec === "string" ? JSON.parse(fs.readFileSync(abs(sc.spec), "utf8")) : sc.spec;
     await page.evaluate(cfg => window.harness.loadDeneb(cfg), { data, theme, viewport, spec, deneb: sc.deneb || {}, highContrast: sc.highContrast });

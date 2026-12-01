@@ -367,6 +367,22 @@ def calculate(root, pbip, runner=None, port=None):
     return "Recalculated the made-up model (no data source is read)." if "calculated" in (r.stdout or "") else None
 
 
+REFRESH_NOTE = ("If you open the report yourself, click Refresh once in Power BI Desktop (Home > Refresh): the "
+                "made-up numbers are worked out inside Desktop and read no data source. When I open it for you, I do "
+                "this myself.")
+
+
+def refresh_note(root, name):
+    """v1.13.2: the build says Refresh is needed when the made-up model hasn't been calculated in Desktop yet (no
+    .pbi/cache.abf beside it): Desktop doesn't calculate a model's tables when a person opens the project by hand, so
+    it would show no values. None when it isn't the kit's made-up model, or it was calculated already."""
+    from . import dataclass_ as DC
+    sm = pathlib.Path(root) / f"{name}.SemanticModel"
+    if not DC.is_synthetic(sm) or (sm / ".pbi" / "cache.abf").exists():
+        return None
+    return REFRESH_NOTE
+
+
 def wait_dirty(bridge=None, tries=10, pause=1.5, read_state=None):
     """After the kit's own recalculation: wait until Desktop reports it as unsaved (it does a moment later), so the
     state remembered next is the one a later close compares with."""

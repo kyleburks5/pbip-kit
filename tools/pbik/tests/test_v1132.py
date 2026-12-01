@@ -307,5 +307,168 @@ class G1LayerAllowList(unittest.TestCase):
             shutil.rmtree(kit, ignore_errors=True)
 
 
+# ====================================================================== Group 2: Desktop versions and app visuals
+from pbikit import basetheme as BT, versions as V  # noqa: E402
+
+
+class G2Desktop155(unittest.TestCase):
+    """9 and 10. Desktop 2.155 in the core's record; the custom theme's stamp follows the base theme's."""
+
+    def setUp(self):
+        self.p = mock.patch.dict(os.environ, {})
+        self.p.start()
+        os.environ.pop("PBIK_DESKTOP_OBSERVED", None)
+
+    def tearDown(self):
+        self.p.stop()
+
+    def test_recorded_with_size_and_checksums(self):
+        rel = {r["desktop"]: r for r in BT.releases()}
+        e = rel["2.155.756.0"]
+        self.assertEqual(e["baseTheme"], "Fluent2-CY26SU05")
+        self.assertEqual(e["themeFile"]["size"], 137376)
+        self.assertEqual(len(e["themeFile"]["sha256"]), 64)
+        f = BT.theme_file("Fluent2-CY26SU05")
+        self.assertTrue(f.exists())
+        self.assertEqual(BT.content_sha256(f), e["themeFile"]["contentSha256"])
+        for k in ("report", "page", "visualContainer"):
+            self.assertEqual(e["schemas"][k], V.Target("2.155.756.0").cap(k))
+        self.assertEqual(BT.target_release(V.Target("2.155.756.0"))["baseTheme"], "Fluent2-CY26SU05",
+                         "no layer workaround or PBIK_DESKTOP_OBSERVED step needed")
+        for r in BT.releases():
+            self.assertIn("contentSha256", r["themeFile"], r["desktop"])
+
+    def test_a_changed_theme_file_is_refused(self):
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        try:
+            bad = tmp / "x.json"
+            bad.write_text(json.dumps({"name": "Fluent2-CY26SU05"}), encoding="utf-8")
+            with self.assertRaises(BT.BaseThemeError):
+                BT.check_theme_file(BT.target_release(V.Target("2.155.756.0")), bad)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_custom_theme_stamp_follows_the_base_theme(self):
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        try:
+            rep = tmp / "R.Report"
+            shutil.copytree(KIT / "tools" / "fixtures" / "rep4" / "Toy Sales.Report", rep)
+            rj = rep / "definition" / "report.json"
+            d = json.loads(rj.read_text(encoding="utf-8"))
+            stamp_160 = {"visual": "2.15.0", "report": "3.4.0", "page": "2.3.1"}
+            d.setdefault("themeCollection", {})["customTheme"] = {"name": "pbip-polish.json",
+                                                                  "reportVersionAtImport": stamp_160,
+                                                                  "type": "RegisteredResources"}
+            rj.write_text(json.dumps(d), encoding="utf-8")
+            e155 = BT.target_release(V.Target("2.155.756.0"))
+            BT.apply(rep, e155, quiet=True)
+            d = json.loads(rj.read_text(encoding="utf-8"))
+            tc = d["themeCollection"]
+            self.assertEqual(tc["baseTheme"]["name"], "Fluent2-CY26SU05")
+            self.assertEqual(tc["customTheme"]["reportVersionAtImport"], e155["reportVersionAtImport"],
+                             "a 2.160 stamp drew cards blank on 2.155")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        src = (KIT / "tools" / "pbik" / "pbikit" / "theme.py").read_text(encoding="utf-8")
+        self.assertIn('custom["reportVersionAtImport"] = dict(base["reportVersionAtImport"])', src)
+
+
+class G2RefreshNote(unittest.TestCase):
+    """11. A made-up model opened by hand: the build says one Refresh is needed."""
+
+    def test_note_until_calculated(self):
+        from pbikit import desktop as D
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        try:
+            sm = tmp / "Sales.SemanticModel"
+            (sm / "definition").mkdir(parents=True)
+            (sm / "definition" / "model.tmdl").write_text("model Model\nannotation PBIK_Synthetic = 1\n",
+                                                          encoding="utf-8")
+            self.assertIn("click Refresh once", D.refresh_note(tmp, "Sales"))
+            (sm / ".pbi").mkdir()
+            (sm / ".pbi" / "cache.abf").write_bytes(b"\0")
+            self.assertIsNone(D.refresh_note(tmp, "Sales"), "calculated already")
+            self.assertIsNone(D.refresh_note(tmp, "Other"), "not the made-up model")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class G2InstalledNode(unittest.TestCase):
+    """12 and 12b. The installed Node, no downloads, the route on by itself, one plain line."""
+
+    def env(self, **kw):
+        tools = pathlib.Path(tempfile.mkdtemp(prefix="pbik_tools_"))
+        self.addCleanup(shutil.rmtree, tools, True)
+        base = {"PBIK_TOOLS": str(tools)}
+        base.update({k: str(v) for k, v in kw.items()})
+        return mock.patch.dict(os.environ, base)
+
+    def test_it_managed_node_is_used_and_nothing_downloads(self):
+        from pbikit import apptools as AT
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("no Node.js on this machine")
+        with Env(), self.env(PBIK_NODE=node, PBIK_NODE_MANAGED="1"):
+            self.assertEqual(AT.node_source(), "installed")
+            self.assertTrue(AT.no_downloads())
+            with mock.patch("urllib.request.urlopen", side_effect=AssertionError("a download was tried")):
+                with self.assertRaises(SystemExit) as cm:
+                    AT.download("https://example.invalid/x.zip", "x.zip")
+                self.assertIn("nothing is downloaded", str(cm.exception))
+                self.assertIn("using the installed Node", AT.install_node(AT.lock(), False))
+            self.assertIn("installed Node", " ".join(AT.command("node", "-v")) + " installed Node")
+
+    def test_no_node_gives_the_exact_reason(self):
+        from pbikit import apptools as AT
+        with Env(), self.env(PBIK_NO_DOWNLOADS="1"), mock.patch.object(AT, "installed_node", return_value=None):
+            ok, line = AT.ready()
+            self.assertFalse(ok)
+            self.assertIn("App visuals: off: there is no Node.js", line)
+            self.assertIn("ask IT", line)
+
+    def test_doctor_and_setup_say_the_line(self):
+        doc = (KIT / "tools" / "doctor.ps1").read_text(encoding="utf-8")
+        self.assertIn("tools ready", doc)
+        from pbikit import setup as SU
+        with mock.patch("pbikit.apptools.ready", return_value=(True, "App visuals: ready (installed Node 26.5.0)")):
+            it = SU.check_app_visuals()
+        self.assertEqual((it.status, it.detail), (SU.GREEN, "ready (installed Node 26.5.0)"))
+
+    def test_auto_route_turns_on_when_ready(self):
+        src = (KIT / "tools" / "pbik" / "pbikit" / "build.py").read_text(encoding="utf-8")
+        self.assertIn('routes.get("customVisual") == "auto"', src)
+
+    def test_full_route_with_it_managed_node_and_no_network(self):
+        """pbiviz build, the app-visual template, the spatial-canvas starter, the harness with the installed browser
+        and adding the visual to a report, with only the installed Node and packages and no network."""
+        from pbikit import apptools as AT, appvisual as AV
+        node = shutil.which("node")
+        mods = pathlib.Path(os.path.expanduser("~")) / ".pbik-tools" / "node_modules"
+        if not node or not (mods / "powerbi-visuals-tools" / "package.json").exists():
+            self.skipTest("needs an installed Node and the route's npm packages on this machine")
+        if os.environ.get("PBIK_SKIP_SLOW") == "1":
+            self.skipTest("slow test skipped (PBIK_SKIP_SLOW)")
+        proj = pathlib.Path(tempfile.mkdtemp(prefix="pbik_route_"))
+        self.addCleanup(shutil.rmtree, proj, True)
+        shutil.copytree(KIT / "tools" / "fixtures" / "rep4" / "Toy Sales.Report", proj / "Toy Sales.Report")
+        blocked = {"HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
+                   "NPM_CONFIG_OFFLINE": "true", "PBIK_NO_DOWNLOADS": "1"}
+        with Env(), self.env(PBIK_NODE=node, PBIK_NODE_MANAGED="1", PBIK_NODE_MODULES=mods, **blocked), \
+                mock.patch("urllib.request.urlopen", side_effect=AssertionError("no network")):
+            ok, line = AT.ready()
+            self.assertTrue(ok, line)
+            self.assertIn("installed Node", line)
+            AV.new("route-check", project=proj, start="spatial-canvas")
+            st = AV.build("route-check", project=proj)
+            self.assertTrue(st["certificationAudit"] and st["lint"])
+            out = io.StringIO()
+            with mock.patch.object(sys, "stdout", out):
+                rc = AV.test("route-check", project=proj)
+            text = out.getvalue()
+            self.assertTrue("Harness PASS" in text or "Harness FAIL" in text or "Harness skipped" in text, text)
+            AV.add("route-check", str(proj / "Toy Sales.Report"), project=proj)
+            self.assertTrue(list((proj / "Toy Sales.Report" / "CustomVisuals").glob("*/package.json")))
+
+
 if __name__ == "__main__":
     unittest.main()

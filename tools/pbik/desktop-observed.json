@@ -2,6 +2,31 @@
   "_note": "What each Power BI Desktop release wrote, read from a report that Desktop made and saved (`pbik desktop observe`; pbikit/basetheme.py). Never edited from memory.",
   "releases": [
     {
+      "desktop": "2.155.756.0",
+      "released": "2026-06",
+      "baseTheme": "Fluent2-CY26SU05",
+      "reportVersionAtImport": {
+        "visual": "2.10.0",
+        "report": "3.3.0",
+        "page": "2.3.1"
+      },
+      "schemas": {
+        "report": "3.3.0",
+        "page": "2.1.0",
+        "visualContainer": "2.10.0",
+        "pagesMetadata": "1.1.0",
+        "versionMetadata": "1.0.0"
+      },
+      "themeFile": {
+        "name": "Fluent2-CY26SU05.json",
+        "size": 137376,
+        "sha256": "1d01dd0a631548af06313324df1090569667b867930b231c4e24d096ae499411",
+        "contentSha256": "b807a9459b7fa1acad70c63726fae72521761dd0e69e10c4ae00f7e9b1c7823f"
+      },
+      "source": "v1.13.2: the work laptop's Desktop 2.155.756.0 (June 2026, IT-managed) writes base theme Fluent2-CY26SU05 (found at work; the work layer carried it until now). The theme file is the one Power BI Desktop ships (bin/WebView2Resources/minerva/sharedresources/BaseThemes/Fluent2-CY26SU05.json in Desktop 2.160.1151.0; the shipped Fluent2-CY26SU11 has the same content as the one Desktop saved into NovReference), recorded as shipped with its size and checksums. Schemas: the newest each kind Desktop 2.155 supports (schema-support.json, Microsoft's CHANGELOGs). reportVersionAtImport: visual and report from those caps, page as every recorded release; confirm with `pbik desktop observe` on a report saved in 2.155 (work-laptop checklist).",
+      "confirmed": false
+    },
+    {
       "desktop": "2.159.883.0",
       "released": "2026-10",
       "baseTheme": "Fluent2-CY26SU09",
@@ -13,7 +38,13 @@
       "schemas": {
         "report": "3.3.0"
       },
-      "source": "tools/fixtures/rep4 (Toy Sales), saved in Desktop 2.159.883.0 in October 2026; the base theme pbik has written since v1.7"
+      "source": "tools/fixtures/rep4 (Toy Sales), saved in Desktop 2.159.883.0 in October 2026; the base theme pbik has written since v1.7",
+      "themeFile": {
+        "name": "Fluent2-CY26SU09.json",
+        "size": 95200,
+        "sha256": "0b02ce4ea283632b0f26551ffecd7fb7e0f5e904320d7fb002f7e73520c04095",
+        "contentSha256": "ca8093154ab49589329e3a2903f41d3157dd40ac565fe8dbe77784b290f21b7c"
+      }
     },
     {
       "desktop": "2.160.1151.0",
@@ -31,7 +62,13 @@
         "report": "3.4.0",
         "versionMetadata": "1.0.0"
       },
-      "source": "reference/desktop-nov-2026/NovReference (NovReference): made and saved by hand in Desktop 2.160.1151.0 (Microsoft Store, November 2026) on made-up data, 2026-11-28"
+      "source": "reference/desktop-nov-2026/NovReference (NovReference): made and saved by hand in Desktop 2.160.1151.0 (Microsoft Store, November 2026) on made-up data, 2026-11-28",
+      "themeFile": {
+        "name": "Fluent2-CY26SU11.json",
+        "size": 95482,
+        "sha256": "a77b1f1bec35c5bcd6f44be42b32d172b464827c15bc9f28d7cc30a8917a6a2d",
+        "contentSha256": "4025c43039d1b06ec87bdf01dd07cb4e6f6d582c8baae3da99f5536e61543062"
+      }
     }
   ]
 }
