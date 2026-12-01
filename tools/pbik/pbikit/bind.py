@@ -500,6 +500,10 @@ def live(report, by, workspace=None, model=None, mid=None, from_=None, root=None
     if not approved(ctx.contract):
         raise BindError("the contract isn't approved: a person runs `pbik synth approve --by`")
     pre_live_checks(ctx, out)
+    moved = prepare(report, ctx.root, out=lambda *a: None)   # v1.13.2: planned measures inlined first, always
+    if moved:
+        out(f"moved {len(moved)} report-only measure(s) into the report first: {', '.join(moved)}")
+        ctx = Context(report, root)
     res = check(report, ctx.root, ctx)
     for x in res.notes:
         out(f"note  {x}")

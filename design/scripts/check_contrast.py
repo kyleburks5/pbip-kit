@@ -16,7 +16,7 @@ both.
 import argparse, json, pathlib, re, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
+ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or HERE.parents[1])  # v1.13.2: a linked project (pbik script)
 sys.path.insert(0, str(HERE))
 
 JS = r"""<script>window.addEventListener('load', function () { Promise.resolve(window.pageReady0).catch(function () {}).then(function () { setTimeout(function () {

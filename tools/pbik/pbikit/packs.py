@@ -12,7 +12,7 @@ A pack is <packs>/<model>/{pack.json, v<N>/{contract.json, generate.json, bind-m
 drift.json}. Packs live outside the kit and every git repository (register refuses otherwise; `--allow-repo` lets a
 repository that isn't the kit's or the project's hold one) and are never committed (a .gitignore of "*" is written).
 """
-import datetime, json, pathlib, shutil, subprocess, tempfile
+import datetime, json, os, pathlib, shutil, subprocess, tempfile
 
 from . import dataclass_ as DC, names as N
 from .synth import ContractError, apply_rules, approved, build_contract, content_hash, read_json, specs, write_json
@@ -299,6 +299,33 @@ def add_pack_folder(path, team=False):
     return folders
 
 
+def personal_folder():
+    """v1.13.2: this person's own approved models (outside every project and repository): every approval is kept
+    here per model, so a second report on the same model starts from the approved description."""
+    import os
+    return pathlib.Path(os.environ.get("PBIK_HOME") or pathlib.Path.home() / ".pbik") / "packs"
+
+
+def remember(project, out=print):  # noqa: C901
+    """Keep the project's approved contract in the personal pack folder (a new version only when it changed).
+    Returns (pack, version) or None."""
+    from .dataclass_ import under_test
+    if under_test() and not os.environ.get("PBIK_REMEMBER_PACKS"):
+        return None                              # tests share one home: only the test that asks for it keeps packs
+    c = read_json(specs(project) / "contract.json")
+    if not c or not approved(c):
+        return None
+    to = personal_folder()
+    info = read_json(to / c["model"] / "pack.json")
+    if info and info.get("versions") and info["versions"][-1].get("contractHash") == content_hash(c):
+        return to / c["model"], info["current"]
+    to.mkdir(parents=True, exist_ok=True)
+    try:
+        return register(project, to, out=out)
+    except PackError:
+        return None
+
+
 def pack_folders(root):
     """[(path, team?)] from project.json `packFolders` (strings, or {"path", "team"}), then the person's own
     settings (`pbik model packs --add-folder`); team folders first."""
@@ -313,6 +340,9 @@ def pack_folders(root):
     lp = pack_folder()
     if lp and str(lp.resolve()) not in seen:
         out.append((lp, True))
+    mine = personal_folder()                     # v1.13.2: the approved models kept automatically
+    if mine.is_dir() and str(mine.resolve()) not in seen:
+        out.append((mine, False))
     return sorted(out, key=lambda x: not x[1])
 
 

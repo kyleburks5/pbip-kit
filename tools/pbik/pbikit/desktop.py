@@ -13,7 +13,7 @@ DIRTY_KEYS = ("isdirty", "dirty", "hasunsavedchanges", "unsavedchanges", "unsave
 
 def find_bridge(start=None):
     p = pathlib.Path(start or os.getcwd()).resolve()
-    for d in [p, *p.parents]:
+    for d in [p, *p.parents, pathlib.Path(__file__).resolve().parents[3]]:       # v1.13.2: a linked project uses the kit's
         f = d / ".claude" / "scripts" / "pbi-bridge.ps1"
         if f.exists():
             return f

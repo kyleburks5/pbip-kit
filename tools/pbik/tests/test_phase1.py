@@ -70,7 +70,8 @@ class ProjectInitTests(Tmp):
         said = []
         target = PI.init("Sample Dashboard", self.tmp, "restricted", out=said.append)
         self.assertTrue((target / "CLAUDE.md").exists())
-        self.assertTrue((target / "tools" / "pbik" / "pbik.py").exists())
+        self.assertFalse((target / "tools").exists(), "v1.13.2: linked: the installed kit's tools, never a copy")
+        self.assertEqual(PI.linked_kit(target), KIT)
         self.assertEqual(DC.data_class(target), "restricted")
         log = subprocess.run(["git", "log", "--oneline"], cwd=target, capture_output=True, text=True).stdout
         self.assertIn("project start: Sample Dashboard", log)

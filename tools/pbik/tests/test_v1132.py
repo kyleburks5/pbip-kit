@@ -470,5 +470,77 @@ class G2InstalledNode(unittest.TestCase):
             self.assertTrue(list((proj / "Toy Sales.Report" / "CustomVisuals").glob("*/package.json")))
 
 
+# ====================================================================== Group 3: projects
+from pbikit import projectinit as PI, packs as PK  # noqa: E402
+
+
+class G3Projects(unittest.TestCase):
+    def test_linked_project_has_only_its_own_files(self):
+        """13 and 14."""
+        with Env() as e:
+            LY.set_local("layer", "example")
+            LY.set_local("targetDesktop", "2.155.756.0")
+            t = PI.init("Linked One", parent=e.root, cls="internal", out=lambda *a: None)
+            for kit_dir in ("tools", "docs", "design/scripts", "design/templates", ".claude/commands"):
+                self.assertFalse((t / kit_dir).exists(), kit_dir)
+            self.assertTrue((t / "design" / "tokens.json").exists(), "its own tokens")
+            link = json.loads((t / ".pbik" / "kit.json").read_text(encoding="utf-8"))
+            self.assertEqual(pathlib.Path(link["kit"]), KIT)
+            self.assertEqual(link["machine"]["layer"], "example", "inherits the active layer")
+            self.assertEqual(link["machine"]["targetDesktop"], "2.155.756.0", "and the target Desktop")
+            self.assertIn("@" + KIT.as_posix() + "/CLAUDE.md", (t / "CLAUDE.md").read_text(encoding="utf-8"))
+            hooks = (t / ".claude" / "settings.json").read_text(encoding="utf-8")
+            self.assertIn(KIT.as_posix(), hooks, "the kit's own safety hooks")
+            c = PI.init("Copied One", parent=e.root, cls="internal", out=lambda *a: None, copy=True)
+            self.assertTrue((c / "tools" / "pbik" / "pbik.py").exists())
+            self.assertEqual(json.loads((c / "kit.local.json").read_text(encoding="utf-8"))["layer"], "example")
+
+    def test_kit_script_and_resources_from_the_kit(self):
+        from pbikit import desktop as D, slicerfit as SF
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        try:
+            self.assertEqual(D.find_bridge(tmp), KIT / ".claude" / "scripts" / "pbi-bridge.ps1")
+            self.assertEqual(SF.find_run_dax(tmp), KIT / ".claude" / "scripts" / "run-dax.ps1")
+            r = subprocess.run([sys.executable, str(KIT / "tools" / "pbik" / "pbik.py"), "script", "nope"],
+                               capture_output=True, text=True, cwd=tmp)
+            self.assertEqual(r.returncode, 2)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_approved_models_are_kept_per_model(self):
+        """15."""
+        with Env() as e:
+            p = proj(e.root / "p")
+            c = {"model": "Example Orders", "tables": {"Orders": {"columns": {"Amount": {"type": "double"}},
+                                                                  "measures": {}}},
+                 "relationships": [], "flags": [], "source": "x"}
+            from pbikit import synth as S
+            c["approval"] = {"by": "someone", "date": "2026-11-30", "hash": S.content_hash(c)}
+            (p / "design" / "specs" / "contract.json").write_text(json.dumps(c), encoding="utf-8")
+            os.environ["PBIK_REMEMBER_PACKS"] = "1"
+            self.addCleanup(os.environ.pop, "PBIK_REMEMBER_PACKS", None)
+            pack, v = PK.remember(p, out=lambda *a: None)
+            self.assertEqual(pack.parent, PK.personal_folder())
+            self.assertEqual(PK.remember(p, out=lambda *a: None)[1], v, "the same approval isn't kept twice")
+            self.assertIn((PK.personal_folder(), False), PK.pack_folders(p))
+            self.assertEqual(PK.match(p, c)[0], "same", "a second report on the model starts from it")
+
+    def test_option_labels_never_keep_personal_data(self):
+        """16."""
+        from pbikit import synth as S
+        ok = {"columns": ["Tier"], "rows": [["Gold"], ["Silver"], ["Bronze"]]}
+        self.assertIsNone(S.personal_in_rows("Tiers", ok))
+        self.assertIn("SSN", S.personal_in_rows("X", {"columns": ["Label"], "rows": [["123-45-6789"]]}))
+        self.assertIn("email", S.personal_in_rows("X", {"columns": ["Label"], "rows": [["a@example.com"]]}))
+        self.assertIn("column", S.personal_in_rows("X", {"columns": ["Member ID"], "rows": [["A"]]}))
+
+    def test_go_live_inlines_planned_measures_first(self):
+        """17."""
+        src = (KIT / "tools" / "pbik" / "pbikit" / "bind.py").read_text(encoding="utf-8")
+        i = src.index("def live(")
+        body = src[i:src.index("DC.confirm(f\"Bind live", i)]
+        self.assertIn("moved = prepare(report", body)
+
+
 if __name__ == "__main__":
     unittest.main()

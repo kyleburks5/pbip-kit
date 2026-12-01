@@ -28,7 +28,7 @@ Everything Power BI can't draw natively is listed by ID with the native option u
 import argparse, json, pathlib, re, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
+ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or HERE.parents[1])  # v1.13.2: a linked project (pbik script)
 sys.path.insert(0, str(HERE))
 
 CANVAS_W, CANVAS_H, MARGIN, GUTTER, COLUMNS = 1920, 1080, 32, 24, 12

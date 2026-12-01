@@ -13,7 +13,7 @@ Usage: python design/scripts/gen_wireframe.py      (writes design/wireframes/wir
 """
 import html, json, pathlib
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])  # v1.13.2: a linked project (pbik script)
 T = json.loads((ROOT / "design" / "tokens.json").read_text(encoding="utf-8"))
 LAY = json.loads((ROOT / "design" / "specs" / "layout.json").read_text(encoding="utf-8"))
 C, K = T["colors"], T.get("container", {})

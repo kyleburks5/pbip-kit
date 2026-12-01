@@ -13,8 +13,8 @@ Field notation in layout.json: '[Measure]', 'Table[Column]', 'First(Table[Column
 """
 import json, pathlib, subprocess, sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-PBIK = ROOT / "tools" / "pbik" / "pbik.py"
+ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])  # v1.13.2: a linked project (pbik script)
+PBIK = pathlib.Path(__file__).resolve().parents[2] / "tools" / "pbik" / "pbik.py"  # the kit's pbik
 sys.path.insert(0, str(PBIK.parent))
 sys.stdout.reconfigure(encoding="utf-8")
 

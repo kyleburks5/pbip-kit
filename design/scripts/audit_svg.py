@@ -20,7 +20,7 @@ Usage: python design/scripts/audit_svg.py --port <port> [--define <defs.dax>]
 import argparse, json, pathlib, re, subprocess, sys, tempfile, urllib.parse
 import xml.etree.ElementTree as ET
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])  # v1.13.2: a linked project (pbik script)
 SEP = " ¦ "
 
 

@@ -294,7 +294,9 @@ def _main(argv=None):
     pms = pjs.add_parser("master", help="(the maintainer) mark this folder as the master kit, so it is never set up")
     pms.add_argument("--here", action="store_true", required=True)
     pms.add_argument("--root", default=".")
-    pin = pjs.add_parser("init", help="a new report project beside the kit: kit copy, git, data class")
+    pin = pjs.add_parser("init", help="a new report project beside the kit: its own files only (it uses the installed "
+                                      "kit), git, data class")
+    pin.add_argument("--copy", action="store_true", help="the old way: a full copy of the kit's files (goes stale)")
     pin.add_argument("name")
     pin.add_argument("--parent", help="folder to create it in (default: beside the kit)")
     pin.add_argument("--class", dest="cls", default="restricted", choices=["public", "internal", "restricted"])
@@ -957,7 +959,7 @@ def _main(argv=None):
         if args.sub == "init":
             from . import projectinit as PI, packs as PK
             try:
-                PI.init(args.name, args.parent, args.cls, args.init_pack)
+                PI.init(args.name, args.parent, args.cls, args.init_pack, copy=args.copy)
             except (PI.InitError, PK.PackError) as e:
                 print(f"pbik: {e}", file=sys.stderr)
                 return 2

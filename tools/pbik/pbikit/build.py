@@ -14,6 +14,8 @@ layout.json are removed only with --prune.
 """
 import copy, json, pathlib, re, shutil
 
+KIT_ROOT = pathlib.Path(__file__).resolve().parents[3]       # the installed kit (v1.13.2: linked projects)
+
 from . import bookmarks as BM
 from . import deneb as DN
 from . import fields as F
@@ -1879,9 +1881,13 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
             fail("card styles: " + "; ".join(cs_errors))
         udf_measures.update(cs_measures)
     tokens_path = pathlib.Path(tokens_path) if tokens_path else design / "tokens.json"
+    if not tokens_path.exists() and (design.parent / ".pbik" / "kit.json").exists() and             (KIT_ROOT / "design" / "tokens.json").exists():
+        tokens_path = KIT_ROOT / "design" / "tokens.json"       # v1.13.2: a linked project without its own yet
     tokens = load(tokens_path) if tokens_path.exists() else {}
     layer_templates = not templates             # an explicit --templates folder is used as given
     templates = pathlib.Path(templates) if templates else design / "templates"
+    if not templates.is_dir() and (design.parent / ".pbik" / "kit.json").exists():
+        templates = KIT_ROOT / "design" / "templates"          # v1.13.2: a linked project uses the kit's
     map_path = pathlib.Path(map_path) if map_path else layout_path.parent / "visual-map.json"
     old_map = load(map_path) if map_path.exists() else {}
     theme_changed = []

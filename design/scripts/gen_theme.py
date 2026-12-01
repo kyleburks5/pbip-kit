@@ -10,7 +10,7 @@ Options: --tokens (default design/tokens.json), --out (default design/themes/pbi
 """
 import argparse, json, pathlib, re
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]  # design/scripts/ -> project root
+ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])  # design/scripts/ -> project root  # v1.13.2: a linked project (pbik script)
 _ap = argparse.ArgumentParser(description="Power BI theme from tokens.json")
 _ap.add_argument("--tokens", default=str(ROOT / "design" / "tokens.json"))
 _ap.add_argument("--out", default=str(ROOT / "design" / "themes" / "pbip-polish.json"))

@@ -169,7 +169,8 @@ def find_run_dax(*starts):
             f = d / ".claude" / "scripts" / "run-dax.ps1"
             if f.exists():
                 return f
-    return None
+    f = pathlib.Path(__file__).resolve().parents[3] / ".claude" / "scripts" / "run-dax.ps1"     # v1.13.2: a linked project
+    return f if f.exists() else None
 
 
 def dax_values(table, column, port, script):

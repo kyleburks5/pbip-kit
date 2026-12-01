@@ -323,6 +323,12 @@ def approve(root, by, ask=None, cfile=None, out=print):
         hook()
     c["approval"] = dict(st, hash=content_hash(c))
     write_json(cfile, c)
+    if cfile == specs(root) / "contract.json":       # v1.13.2: kept per model, for the next report on it
+        try:
+            from . import packs as PK
+            PK.remember(root, out=lambda *a: None)
+        except Exception:                             # noqa: BLE001  keeping a copy never stops an approval
+            pass
     return c
 
 
@@ -355,6 +361,23 @@ def kept_rows(c, root, table):
     return {"columns": cols, "rows": [[typed(v, cols[i]) for i, v in enumerate(r)] for r in rows]}
 
 
+def personal_in_rows(table, x):
+    """v1.13.2: why an option table's rows can't be kept as they are (a value or column that looks like personal
+    data, or a column on the layer's restricted or warning list), or None."""
+    import fnmatch
+    from . import personal as P, layers as LY
+    pats = [p.lower() for p in LY.restricted_patterns() + LY.warning_patterns()]
+    for col in x.get("columns", []):
+        if P.HARD_NAMES.search(str(col)) or any(fnmatch.fnmatch(str(col).lower(), p) for p in pats):
+            return f"column {col} may hold personal data"
+    for i, r in enumerate(x.get("rows", []), 1):
+        for v in r:
+            kind = P.looks_personal(v) if isinstance(v, str) else None
+            if kind:
+                return f"row {i} has what looks like {'an' if kind[0] in 'aeiou' else 'a'} {kind}"
+    return None
+
+
 def approve_hooks(c, root, ask, out):
     """Option-table rows (resolution "keep rows: option labels"): print every kept table's rows and ask for
     "KEEP <n>" (n = rows kept). Returns callables run after the main confirmation."""
@@ -369,6 +392,10 @@ def approve_hooks(c, root, ask, out):
         if KEEP_ROWS not in allowed_resolutions(c, f):
             raise ContractError(f"{f['table']}: rows can't be kept (entity data, or more than {OPTION_MAX_ROWS} rows)")
         found[f["table"]] = kept_rows(c, root, f["table"])
+        bad = personal_in_rows(f["table"], found[f["table"]])      # v1.13.2: labels only, never personal data
+        if bad:
+            raise ContractError(f"{f['table']}: I won't keep these rows: {bad}. Option tables keep only labels; "
+                                "this table gets made-up values instead")
         if len(found[f["table"]]["rows"]) > OPTION_WARN_ROWS:
             out(f"warning: {f['table']} keeps {len(found[f['table']]['rows'])} rows (over {OPTION_WARN_ROWS}): is it "
                 "really an option table? Read every row before typing KEEP")

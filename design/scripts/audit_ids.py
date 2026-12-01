@@ -22,7 +22,7 @@ import json, pathlib, re, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import ambition, ladder, pattern_choices  # noqa: E402
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])  # v1.13.2: a linked project (pbik script)
 SPECS = ROOT / "design" / "specs"
 ID_RE = re.compile(r"\bP\d+-V\d{2,}\b")
 issues, notes = [], []

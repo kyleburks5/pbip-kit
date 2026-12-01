@@ -11,7 +11,7 @@ clinic floor). The shapes are generic: no league, venue or organisation marks. C
 """
 import argparse, json, math, pathlib
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])  # v1.13.2: a linked project (pbik script)
 
 COURT = dict(W=50, H=47, hoop_y=5.25, three=23.75, corner_x=22, ra=4, lane=16, ft_y=19)
 

@@ -34,18 +34,18 @@ met.
 import argparse, copy, datetime, json, pathlib, re, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
+ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or HERE.parents[1])  # v1.13.2: a linked project (pbik script)
 sys.path.insert(0, str(HERE))
 
 import colour as K  # noqa: E402
 
-PRESETS = ROOT / "design" / "themes" / "presets"
+PRESETS = HERE.parents[1] / "design" / "themes" / "presets"  # the kit's presets
 DEFAULT_PRESET = "clean"
 
 
 def layer_preset(name):
     """The active layer's preset file of that name (layers/<name>/themes/presets/), or None."""
-    sys.path.insert(0, str(ROOT / "tools" / "pbik"))
+    sys.path.insert(0, str(HERE.parents[1] / "tools" / "pbik"))
     try:
         from pbikit import layers
         return layers.preset_file(name)
@@ -56,7 +56,7 @@ def layer_preset(name):
 def preset_names():
     names = {p.stem for p in PRESETS.glob("*.json")}
     try:
-        sys.path.insert(0, str(ROOT / "tools" / "pbik"))
+        sys.path.insert(0, str(HERE.parents[1] / "tools" / "pbik"))
         from pbikit import layers
         names |= {p.stem for p in layers.presets()}
     except Exception:                    # noqa: BLE001

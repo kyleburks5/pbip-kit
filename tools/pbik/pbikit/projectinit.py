@@ -7,6 +7,15 @@ for someone who'd rather the agent made the copy: the kit's git-tracked files, m
 the data class, writes design/status.json, makes a first commit, and, with --from-pack, starts from a model pack at
 the plan step. Raising the data class is an agent step; lowering it later is the "Loosen the data class" task (a
 person).
+
+v1.13.2, linked projects (the default for new projects): a project holds only its own files and uses the installed
+kit, so it never goes stale after "update framework". In the folder: design/specs/project.json and design/status.json,
+the project's own design/tokens.json and theme, the Model and Reference folders, .pbik/kit.json (where the kit is,
+its version, and this machine's layer and target Desktop when the project was made), and small agent files that point
+at the kit: CLAUDE.md (imports the kit's), .claude/settings.json (the kit's safety hooks), .github/copilot-
+instructions.md and .vscode/settings.json. pbik, the design scripts (`pbik script <name>`), the templates and the
+Desktop scripts all come from the kit. `copy=True` keeps the old full copy (a kit copied by hand is set up as a
+project by `pbik project setup`).
 """
 import fnmatch, pathlib, re, shutil, subprocess
 
@@ -44,8 +53,96 @@ def git(folder, *args):
     return subprocess.run(["git", *args], cwd=folder, capture_output=True, text=True, encoding="utf-8")
 
 
-def init(name, parent=None, cls="internal", from_pack=None, kit=KIT, out=print):
-    """Create the project folder; returns its path."""
+LINK = pathlib.Path(".pbik") / "kit.json"
+# the project's own starters, copied once (the project changes them); everything else comes from the kit
+OWN_FILES = ("design/tokens.json", "design/themes/pbip-polish.json")
+
+
+def linked_kit(root):
+    """The kit a linked project uses (its .pbik/kit.json), or None for a copied project or the kit itself."""
+    import json
+    f = pathlib.Path(root) / LINK
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    k = pathlib.Path(d.get("kit") or "")
+    return k if (k / "tools" / "pbik" / "pbikit").is_dir() else None
+
+
+def machine_choices(kit=KIT):
+    """v1.13.2: this machine's choices a new project inherits before its first build: the active layer and the target
+    Desktop (and the other kit.local.json keys)."""
+    from . import layers as LY
+    loc = LY.local_settings(kit)
+    return {k: loc[k] for k in ("layer", "targetDesktop", "allowPreviewVisuals", "harnessBrowser", "node",
+                                "noDownloads") if loc.get(k) not in (None, "", False)}
+
+
+def _agent_files(target, kit):
+    """The small files an agent needs in the project folder, pointing at the installed kit (never copies of it)."""
+    import json
+    k = str(pathlib.Path(kit).resolve())
+    kp = k.replace("\\", "/")
+    py = f'python "{kp}/tools/pbik/pbik.py"'
+    (target / "CLAUDE.md").write_text(
+        "# Report project (pbip-kit, linked)\n\n"
+        "This folder holds one report project's own files only. The kit it uses is installed at\n"
+        f"`{kp}` and is never copied here, so an update of the kit reaches this project at once.\n\n"
+        f"- Run pbik as `pbik` (installed), or `{py}`; where the kit's instructions say\n"
+        "  `python tools/pbik/pbik.py <command>`, run that instead.\n"
+        "- Where they say `python design/scripts/<script>.py ...`, run `pbik script <script> ...` (it runs the kit's\n"
+        "  script on this project).\n"
+        f"- The kit's commands are in `{kp}/.claude/commands/` (start.md is the main flow) and its rules in\n"
+        f"  `{kp}/.claude/rules/`.\n\n"
+        f"@{kp}/CLAUDE.md\n", encoding="utf-8")
+    src_of = lambda rel: next((b / rel for b in (pathlib.Path(kit), KIT) if (b / rel).exists()), KIT / rel)  # noqa
+    hooks = json.loads(src_of(".claude/settings.json").read_text(encoding="utf-8"))
+    for grp in hooks.get("hooks", {}).values():          # the same safety hooks, found in the kit, not here
+        for m in grp:
+            for h in m.get("hooks", []):
+                h["command"] = h["command"].replace("os.environ.get('CLAUDE_PROJECT_DIR') or '.'", repr(kp))
+    (target / ".claude").mkdir(parents=True, exist_ok=True)
+    (target / ".claude" / "settings.json").write_text(json.dumps(hooks, indent=2) + "\n", encoding="utf-8")
+    gh = target / ".github"
+    (gh / "hooks").mkdir(parents=True, exist_ok=True)
+    (gh / "copilot-instructions.md").write_text(
+        "# Report project (pbip-kit, linked)\n\n"
+        f"Follow the kit's instructions in `{kp}/.github/copilot-instructions.md` and its prompts in\n"
+        f"`{kp}/.github/prompts/`. Run pbik as `pbik` or `{py}`; design scripts as `pbik script <name>`.\n",
+        encoding="utf-8")
+    gh_hooks = json.loads(src_of(".github/hooks/pbik-guards.json").read_text(encoding="utf-8"))
+    for h in gh_hooks["hooks"]["PreToolUse"]:
+        check = h["command"].split()[-1]
+        h["command"] = f'python3 "{kp}/tools/hooks/agent_hook.py" {check}'
+        h["windows"] = f'"{k}\\tools\\hooks\\agent_hook.cmd" {check}'
+    (gh / "hooks" / "pbik-guards.json").write_text(json.dumps(gh_hooks, indent=2) + "\n", encoding="utf-8")
+    vs = target / ".vscode"
+    vs.mkdir(exist_ok=True)
+    src = pathlib.Path(kit) / ".vscode" / "settings.json"
+    (vs / "settings.json").write_text(src.read_text(encoding="utf-8") if src.exists() else "{}\n", encoding="utf-8")
+
+
+def init_linked(target, kit, cls):
+    """v1.13.2: a project with only its own files, using the installed kit."""
+    import json
+    from . import __version__
+    target.mkdir(parents=True, exist_ok=True)
+    for rel in OWN_FILES:
+        src = pathlib.Path(kit) / rel
+        if src.exists():
+            (target / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, target / rel)
+    _agent_files(target, kit)
+    (target / LINK).parent.mkdir(parents=True, exist_ok=True)
+    (target / LINK).write_text(json.dumps({"kit": str(pathlib.Path(kit).resolve()), "pbik": __version__,
+                                           "machine": machine_choices(kit)}, indent=2) + "\n", encoding="utf-8")
+    (target / ".gitignore").write_text("Model/\nReference/\n.pbik/*\n!.pbik/kit.json\n*.abf\n.pbi/cache.abf\n"
+                                       "_snapshots/\n", encoding="utf-8")
+
+
+def init(name, parent=None, cls="internal", from_pack=None, kit=KIT, out=print, copy=False):
+    """Create the project folder; returns its path. v1.13.2: linked (only project files) unless copy=True."""
     if cls not in DC.CLASSES:
         raise InitError(f"data class must be one of {', '.join(DC.CLASSES)}")
     target = pathlib.Path(parent or kit.parent) / slug(name)
@@ -53,21 +150,28 @@ def init(name, parent=None, cls="internal", from_pack=None, kit=KIT, out=print):
         raise InitError("a project never goes inside the master kit: pick a folder outside it")
     if target.exists() and any(target.iterdir()):
         raise InitError(f"a folder named {target.name!r} already exists and isn't empty: pick another name")
-    files = kit_files(kit)
-    skip = _master_only_globs(kit)                    # v1.13.1: never copied (a deep sample path broke long folders)
-    files = [f for f in files if not any(f == g or f.startswith(g.rstrip("/") + "/") or fnmatch.fnmatch(f, g)
-                                         for g in skip)]
-    for f in files:
-        src, dst = kit / f, target / f
-        if src.is_file():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
     from . import drops, projectsetup as PS
-    for p in PS.master_only(target):                  # kit development files a project never uses
-        shutil.rmtree(p) if p.is_dir() else p.unlink()
-    for p in (target / PS.MARK, target / PS.LIST):
-        if p.exists():
-            p.unlink()
+    if not copy:
+        init_linked(target, kit, cls)
+    else:
+        files = kit_files(kit)
+        skip = _master_only_globs(kit)                # v1.13.1: never copied (a deep sample path broke long folders)
+        files = [f for f in files if not any(f == g or f.startswith(g.rstrip("/") + "/") or fnmatch.fnmatch(f, g)
+                                             for g in skip)]
+        for f in files:
+            src, dst = kit / f, target / f
+            if src.is_file():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+        for p in PS.master_only(target):              # kit development files a project never uses
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
+        for p in (target / PS.MARK, target / PS.LIST):
+            if p.exists():
+                p.unlink()
+        mc = machine_choices(kit)                     # v1.13.2: the layer and target Desktop, before the first build
+        if mc:
+            import json
+            (target / "kit.local.json").write_text(json.dumps(mc, indent=2) + "\n", encoding="utf-8")
     drops.make(target)
     gi = target / ".gitignore"
     lines = gi.read_text(encoding="utf-8").splitlines() if gi.exists() else []

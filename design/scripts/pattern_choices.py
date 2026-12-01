@@ -8,7 +8,7 @@ git's first commit of the file), and an issue when it is newer, or not committed
 import datetime, pathlib, re, subprocess
 
 SINCE = datetime.date(2026, 11, 13)
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])  # v1.13.2: a linked project (pbik script)
 HEAD = re.compile(r"^#+\s*pattern choices[^\n]*\n(.*?)(?=^#+ |\Z)", re.I | re.M | re.S)
 
 
