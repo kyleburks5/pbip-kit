@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.2
+# Merge notes: v1.5 to v1.13.3
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,31 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.3 (pbik 0.34.0): from a report polished by hand
+
+**Added**: tools/pbik/pbikit/handpolish.py (polish rules and validate checks); `bookmarkGroup` on a bookmark navigator;
+`container: "panel"`; run-dax.ps1 `-Measure -Known -Name` (the known-number check); tools/pbik/tests/test_v1133.py
+(suite `v1133`).
+
+**Changed**:
+- Text on a wide canvas: tokens fontPt `visualTitle` 14, `tableHeader` 14, `control` 12 (slicers, pills), `comparison`
+  12, `chip` 11; the theme (gen_theme.py) uses them, matrix headers and button-slicer pills included.
+- Switching views: a row of bookmark buttons becomes one bookmark navigator over a bookmark group (`pbik layout polish`;
+  validate warns); confirm the group binding in Desktop (known-gaps Q-5).
+- Panels: a shape behind one visual goes; the visual draws its own background, border and shadow, the shadow colour from
+  the scheme (`colors.shadow`, else the container shadow's colour).
+- Never written: the outline colour on button-slicer pills, `isPersistentUserStateDisabled`, and visuals that no longer
+  exist inside bookmarks.
+- Tables and matrices fill their width by default (tokens `table.fitColumns`, on in the kit's tokens: older reps build
+  as before); a matrix width that names a year is refused (only fixed columns such as YoY, CAGR, Historical).
+- Filter pills (`pattern: "filter-pills"`) get a "Filtered by" label in front.
+- `pbik roundtrip` ends with the WCAG AA contrast check on the report as Desktop saved it.
+- Every test reads the kit's sample tokens and theme, never a project's own (test_kit checks every test file).
+- The known-number check runs after going live on restricted data: the lock lets exactly this through (one measure
+  reference, compared inside run-dax.ps1, the value only in a window on the person's screen, only the verdict printed).
+
+**Tests**: every suite and the regression suite; the new `v1133` suite.
 
 ## v1.13.2 (pbik 0.33.0): fixes learned at work
 

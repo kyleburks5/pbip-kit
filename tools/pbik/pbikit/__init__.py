@@ -1,2 +1,2 @@
 """pbik: pbip-kit's own PBIR / TMDL command line tool (Python standard library; jsonschema optional)."""
-__version__ = "0.33.0"
+__version__ = "0.34.0"
