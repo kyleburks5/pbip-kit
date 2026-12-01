@@ -178,8 +178,10 @@ class SampleDesignFileTests(unittest.TestCase):
         self.assertEqual(sorted(tok), sorted(json.loads((KIT / "design" / "tokens.json").read_text(encoding="utf-8"))),
                          "the sample has the same token groups as the format")
         self.assertTrue(json.loads((sample / "pbip-polish.json").read_text(encoding="utf-8")).get("dataColors"))
-        for f in (KIT / "tools" / "pbik" / "tests" / "test_pbik.py", KIT / "design" / "scripts" / "test_design.py",
-                  KIT / "design" / "scripts" / "test_wireframe.py"):
+        # v1.13.3: every test file, not three: a project that themes itself must never fail the kit's tests
+        tests = sorted({*(KIT / "tools").rglob("test_*.py"), *(KIT / "design" / "scripts").glob("test_*.py"),
+                        *(KIT / "layers").rglob("test_*.py")})
+        for f in (t for t in tests if t.name != "test_kit.py"):   # this file names them only to check the rest
             text = f.read_text(encoding="utf-8")
             self.assertNotIn('KIT / "design" / "tokens.json"', text, f.name)
             self.assertNotIn('KIT / "design" / "themes" / "pbip-polish.json"', text, f.name)

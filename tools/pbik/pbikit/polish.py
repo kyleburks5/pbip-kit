@@ -856,6 +856,8 @@ def run(root=".", layout=None):
     measures = {m for t in (c.get("tables") or {}).values() for m in (t.get("measures") or {})}
     said, why_not = polish(lay, tokens, planned, measures, {**project_expressions(root),
                                                             **{k: v.get("expression", "") for k, v in planned.items()}})
+    from . import handpolish as HP                 # v1.13.3: what a hand-polished report taught the kit
+    said += HP.polish_rules(lay, tokens)
     said += keep_picker_labels(lay, c)
     quote_planned(g, c)                    # v1.13.1: housekeeping, not something a person reads (said in no line)
     said += sort_by_scope(g, c)

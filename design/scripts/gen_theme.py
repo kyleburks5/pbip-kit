@@ -114,7 +114,7 @@ theme = {
             "border": [{"show": False}],
             "dropShadow": [{"show": False}],
             "padding": [{"top": 0, "bottom": 0, "left": 0, "right": 0}],
-            "title": [{"show": False, "fontFamily": face("cardTitle"), "fontSize": P["cardTitle"],
+            "title": [{"show": False, "fontFamily": face("cardTitle"), "fontSize": P.get("visualTitle", P["cardTitle"]),
                        "fontColor": solid(C["text"]), "alignment": "left"}],
             # batch 4 item 2: no visual header (the hover icons) on any visual type; validate flags a visual
             # whose own formatting turns it back on
@@ -153,7 +153,7 @@ theme = {
             "border": [{"show": True, "color": solid(C["border"]), "width": K["borderWidth"], "radius": 0}],
             "header": [{"show": False, "fontFamily": FONT, "textSize": P["caption"],
                         "fontColor": solid(C["textMuted"]), "bold": False}],
-            "items": [{"fontFamily": FONT, "textSize": P["label"], "fontColor": solid(C["text"])}],
+            "items": [{"fontFamily": FONT, "textSize": P.get("control", P["label"]), "fontColor": solid(C["text"])}],
             "data": [{"mode": "Dropdown"}],
         }},
         # KPI cards: muted label above a large value; reference label shows only "vs prior year" + YoY detail.
@@ -183,7 +183,7 @@ theme = {
             # Trend line at body size (Rep 1 review: caption size was too small to read).
             # Rep 2: "PY: 597.4M" in body text, then the pill (detail) beside it.
             "referenceLabelTitle": [{"$id": "default", "show": True, "titleFontFamily": FONT,
-                                     "titleFontSize": P["body"], "titleFontColor": solid(C["text"])}],
+                                     "titleFontSize": P.get("comparison", P["body"]), "titleFontColor": solid(C["text"])}],
             "referenceLabelValue": [{"$id": "default", "show": True, "valueFontFamily": FONT, "valueFontSize": P["caption"],
                                      "valueFontColor": solid(C["text"]), "valueDisplayUnits": 1}],
             # No detailFontColor here: the per-card good/bad/neutral color must not be shadowed by a theme color.
@@ -191,13 +191,13 @@ theme = {
             # The change chip sits on the card's own colour: Desktop's default chip is light, unreadable on a dark
             # card (v1.12, Rep test 1 in Desktop). A per-card background measure still wins.
             "referenceLabelDetail": [{"$id": "default", "show": True, "detailFontFamily": FONT,
-                                      "detailFontSize": P["caption"], "textWrap": False,
+                                      "detailFontSize": P.get("chip", P["caption"]), "textWrap": False,
                                       "detailBackgroundColor": solid(C["card"])}],
         }},
         # Detail table: muted semibold caption headers, body-size values, horizontal rules only, no banding/totals.
         "tableEx": {"*": {
             "columnHeaders": [{"alignment": "Auto",  # text headers left, numeric headers right (match values)
-                               "fontFamily": face("tableHeader"), "fontSize": P["caption"], "fontColor": solid(C["textMuted"]),
+                               "fontFamily": face("tableHeader"), "fontSize": P.get("tableHeader", P["caption"]), "fontColor": solid(C["textMuted"]),
                                "backColor": solid(C["card"]), "outlineColor": solid(C["border"]),
                                "outlineStyle": 2}],  # 2 = bottom only
             "values": [{"fontFamily": FONT, "fontSize": P["body"], "wordWrap": False, "fontColorPrimary": solid(C["text"]),
@@ -206,6 +206,15 @@ theme = {
             "grid": [{"gridHorizontal": True, "gridHorizontalColor": solid(C["border"]), "gridHorizontalWeight": 1,
                       "gridVertical": False, "outlineColor": solid(C["border"]), "rowPadding": 6}],
             "total": [{"totals": False}],
+        }},
+        # v1.13.3 (hand-polished report): matrix headers like table headers, and the button slicer's pills at the
+        # control size, so wide canvases read without zooming
+        "pivotTable": {"*": {
+            "columnHeaders": [{"fontFamily": face("tableHeader"), "fontSize": P.get("tableHeader", P["caption"])}],
+            "rowHeaders": [{"fontFamily": FONT, "fontSize": P["body"]}],
+        }},
+        "advancedSlicerVisual": {"*": {
+            "value": [{"$id": "default", "fontFamily": FONT, "fontSize": P.get("control", P["label"])}],
         }},
         "lineChart": {"*": {
             "categoryAxis": [{**axis, "gridlineShow": False}],

@@ -343,7 +343,7 @@ class ThemeAlwaysTests(Tmp):
         import test_walkthrough as TW
         p = TW.project(self.tmp)
         (p / "design" / "themes").mkdir(parents=True)
-        shutil.copy2(KIT / "design" / "themes" / "pbip-polish.json", p / "design" / "themes" / "pbip-polish.json")
+        shutil.copy2(KIT / "tools" / "tests" / "sample" / "pbip-polish.json", p / "design" / "themes" / "pbip-polish.json")
         lay = json.loads((p / "design/specs/layout.json").read_text(encoding="utf-8"))
         lay.pop("theme", None)
         (p / "design/specs/layout.json").write_text(json.dumps(lay), encoding="utf-8")

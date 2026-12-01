@@ -100,6 +100,26 @@ def _query(root, port):
     return q
 
 
+def _machine_verdict(root, port, measure, want, name):
+    """v1.13.3: run-dax.ps1 -Known: the measure is read and compared on this machine, the real value goes only to a
+    window on the person's screen, and only the verdict comes back ("matches" or "about X% off")."""
+    from . import slicerfit as SF, bind as BD
+    rep = BD.default_report(root)
+    script = SF.find_run_dax(rep if rep else pathlib.Path(root))
+    if not script:
+        raise KnownError("the query script isn't in this kit")
+    args = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Measure", measure,
+            "-Known", repr(float(want)), "-Name", str(name), "-Root", str(pathlib.Path(root).resolve())]
+    if port:
+        args += ["-Port", str(SF.require_port(port))]
+    r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1900)
+    line = next((ln for ln in (r.stdout or "").splitlines() if ln.startswith(("VERDICT:", "ERROR"))), "")
+    if not line.startswith("VERDICT:"):
+        raise KnownError("I couldn't read the number from the live model (is the report open in Desktop?)"
+                         + (f": {line[6:].strip()}" if line.startswith("ERROR") else ""))
+    return line[len("VERDICT:"):].strip()
+
+
 def check(root, known, measure=None, port=None, query=None, window=None, now=None):
     """Returns the plain verdict line (the only thing the agent sees)."""
     from . import dataclass_ as DC, plan as PL
@@ -115,13 +135,22 @@ def check(root, known, measure=None, port=None, query=None, window=None, now=Non
         raise KnownError("the report isn't live yet: the number check comes right after going live")
     want = parse_number(known)
     m = measure or main_measure(root)
-    raw = (query or _query(root, port))(f"EVALUATE ROW ( \"v\", {m} )")
+    why = DC.guard(root, "known-number", measure=m)       # v1.13.3: the one thing the live lock allows
+    if why:
+        raise KnownError(why)
+    name = PL.plain_name(m) if hasattr(PL, "plain_name") else m
+    if query is None:                          # the real path: compared inside run-dax.ps1, only the verdict back
+        v = _machine_verdict(root, port, m, want, name)
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(json.dumps({"measure": name, "verdict": v, "when": when}, indent=2) + "\n", encoding="utf-8")
+        return f"The number check for {name}: {v}." + ("" if v == "matches" else
+                                                         " Worth a look before you share the report.")
+    raw = query(f"EVALUATE ROW ( \"v\", {m} )")
     try:
         actual = float(str(raw).replace(",", ""))
     except ValueError:
         raise KnownError("the live model didn't give a number for it")
     v = verdict(actual, want)
-    name = PL.plain_name(m) if hasattr(PL, "plain_name") else m
     (window or _window)(f"{name}\n\nThe live report shows: {actual:,.2f}\nYou said: {want:,.2f}\n\nResult: {v}.\n\n"
                         "Only you see these numbers: the chat is told only the result.")
     log.parent.mkdir(parents=True, exist_ok=True)

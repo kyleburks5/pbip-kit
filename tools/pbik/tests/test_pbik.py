@@ -1210,10 +1210,11 @@ class PbikTests(unittest.TestCase):
 
         def state(vid, key, state_id, prop):
             for e in visual(rep, vid)["visual"]["objects"].get(key, []):
-                if e.get("selector") == {"id": state_id}:
+                if e.get("selector") == {"id": state_id} and prop in e.get("properties", {}):
                     return e["properties"][prop]["solid"]["color"]["expr"]["Literal"]["Value"].strip("'").upper()
         self.assertEqual(state("P1-V70", "fillCustom", "selection:selected", "fillColor"), sel)
-        self.assertEqual(state("P1-V70", "outline", "selection:selected", "lineColor"), sel, "the outline follows")
+        self.assertIsNone(state("P1-V70", "outline", "selection:selected", "lineColor"),
+                          "v1.13.3: no outline colour on button-slicer pills (Desktop drops it)")
         self.assertEqual(state("P1-V71", "fill", "selected", "fillColor"), sel, "every selected state, for consistency")
         self.assertEqual(state("P1-V70", "value", "selection:selected", "fontColor"), "#FFFFFF")
         self.assertEqual(state("P1-V71", "text", "selected", "fontColor"), "#FFFFFF",

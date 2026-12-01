@@ -79,7 +79,11 @@
     "body": 11,
     "kpi": 36,
     "chip": 11,
-    "caption": 10
+    "caption": 10,
+    "visualTitle": 14,
+    "tableHeader": 14,
+    "control": 12,
+    "comparison": 12
   },
   "font": {
     "title": 30,

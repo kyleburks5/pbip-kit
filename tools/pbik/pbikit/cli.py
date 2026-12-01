@@ -333,7 +333,8 @@ def _main(argv=None):
     pcl = pjs.add_parser("class", help="data class: public, internal (default) or restricted (synthetic model only)")
     pcl.add_argument("value", nargs="?", choices=["public", "internal", "restricted"])
     pcl.add_argument("--root", default=".", help="project folder (default: the current folder)")
-    pcl.add_argument("--guard", choices=["dax", "screenshot", "audit"],
+    pcl.add_argument("--measure", help="--guard known-number: the one measure the number check reads")
+    pcl.add_argument("--guard", choices=["dax", "screenshot", "audit", "known-number"],
                      help="exit 2 with the reason when this may not run; 'ok (made-up model only)' when queries may "
                           "only see the made-up model")
 
@@ -1034,7 +1035,7 @@ def _main(argv=None):
         if args.sub == "class":
             from . import dataclass_ as DC
             if args.guard:
-                why = DC.guard(args.root, args.guard)
+                why = DC.guard(args.root, args.guard, measure=args.measure)
                 print(why or ("ok (made-up model only)" if DC.made_up_only(args.root) else "ok"))
                 return 2 if why else 0
             if args.value:

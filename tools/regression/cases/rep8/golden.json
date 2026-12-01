@@ -1621,39 +1621,10 @@
           "Value": "true"
          }
         }
-       },
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#DCE2EA'"
-           }
-          }
-         }
-        }
        }
       },
       "selector": {
        "id": "default"
-      }
-     },
-     {
-      "properties": {
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#038D96'"
-           }
-          }
-         }
-        }
-       }
-      },
-      "selector": {
-       "id": "selection:selected"
       }
      }
     ],
@@ -8156,39 +8127,10 @@
           "Value": "true"
          }
         }
-       },
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#DCE2EA'"
-           }
-          }
-         }
-        }
        }
       },
       "selector": {
        "id": "default"
-      }
-     },
-     {
-      "properties": {
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#038D96'"
-           }
-          }
-         }
-        }
-       }
-      },
-      "selector": {
-       "id": "selection:selected"
       }
      }
     ],
@@ -16578,39 +16520,10 @@
           "Value": "true"
          }
         }
-       },
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#DCE2EA'"
-           }
-          }
-         }
-        }
        }
       },
       "selector": {
        "id": "default"
-      }
-     },
-     {
-      "properties": {
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#038D96'"
-           }
-          }
-         }
-        }
-       }
-      },
-      "selector": {
-       "id": "selection:selected"
       }
      }
     ],
@@ -18360,39 +18273,10 @@
           "Value": "true"
          }
         }
-       },
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#DCE2EA'"
-           }
-          }
-         }
-        }
        }
       },
       "selector": {
        "id": "default"
-      }
-     },
-     {
-      "properties": {
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#038D96'"
-           }
-          }
-         }
-        }
-       }
-      },
-      "selector": {
-       "id": "selection:selected"
       }
      }
     ],

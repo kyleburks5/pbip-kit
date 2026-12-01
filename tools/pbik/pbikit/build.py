@@ -697,6 +697,8 @@ def shadow_props(ctx, spec):
     pbi = ctx.tokens.get("container", {}).get("pbiShadow", {})
     colour = "#000000"
     m = re.search(r"rgba?\(([^)]+)\)", ctx.tokens.get("container", {}).get("shadow", ""))
+    if (ctx.tokens.get("colors") or {}).get("shadow"):        # v1.13.3: the colour scheme's own shadow colour
+        colour, m = ctx.colour("shadow"), None
     if m:
         r_, g_, b_ = (int(float(x)) for x in m.group(1).split(",")[:3])
         colour = f"#{r_:02X}{g_:02X}{b_:02X}"
@@ -710,6 +712,9 @@ def apply_container(ctx, vid, v, d):
     c = v.get("container")
     if c is None:
         return
+    if c == "panel":                               # v1.13.3: the visual draws the panel itself
+        c = {"background": {"color": "card"}, "border": {"color": "border", "width": 1, "radius": "container.radius"},
+             "shadow": True, "padding": "container.padding"}
     if c == "off":
         tmp = {"visual": {}}
         chrome_off(tmp)
@@ -1117,10 +1122,37 @@ def fit_widths(ctx, vid, v, d, spec):
         raise BuildError(f"{vid}: columnWidths fit {e}")
 
 
+YEAR_KEY = re.compile(r"^(?:FY|CY)?\s*'?(19|20)\d{2}(?:[-/](?:\d{2}|\d{4}))?$|^(?:FY|CY)\s*\d{2}$", re.I)
+
+
+def default_fit(ctx, v):
+    """v1.13.3: tables and matrices fill their width by default (tokens table.fitColumns, on for new projects),
+    unless the layout sets widths, a matrix has fields on Columns, or a field parameter is bound."""
+    if v["type"] not in TABLES or not (ctx.tokens.get("table") or {}).get("fitColumns"):
+        return False
+    roles = v.get("bindings") or {}
+    if v["type"] == "pivotTable" and roles.get("Columns"):
+        return False
+    items = (roles.get("Rows") or [])[:1] + list(roles.get("Values") or [])
+    return bool(items) and all(isinstance(x, str) or "field" in x for x in items)
+
+
 def apply_table(ctx, vid, v, d):
     """columnWidths: {field: px} -> objects.columnWidth on each column's metadata selector (as Desktop saves);
-    "fit" (all columns) or "fit" values: computed from the box."""
+    "fit" (all columns) or "fit" values: computed from the box. v1.13.3: "fit" by default (tokens table.fitColumns);
+    a matrix width never names a year (year windows change): only fixed columns (YoY, CAGR, Historical)."""
     spec = v.get("columnWidths")
+    if not spec and default_fit(ctx, v):
+        try:
+            spec = fit_widths(ctx, vid, v, d, "fit")
+        except BuildError:
+            spec = None
+    if isinstance(spec, dict):
+        years = [k for k in spec if YEAR_KEY.match(str(k).split("[")[-1].rstrip("]").strip("'\""))]
+        if years:
+            raise BuildError(f"columnWidths names year columns ({', '.join(years)}): year windows change, so size the "
+                             "year columns together (\"fit\") and give widths only to fixed columns (YoY, CAGR, "
+                             "Historical)")
     if not spec:
         return
     if spec == "fit" or (isinstance(spec, dict) and "fit" in spec.values()):
@@ -1204,6 +1236,34 @@ def apply_slicer_mode(ctx, vid, v, d):
 
 
 NAV_STATES = ("default", "hover", "selected")
+
+
+def apply_bookmark_group(ctx, vid, v, d):
+    """v1.13.3: `bookmarkGroup` (a page's bookmarkGroups name) -> the bookmark navigator shows that group only.
+    Confirm in Desktop (design/known-gaps.md)."""
+    g = v.get("bookmarkGroup")
+    if not g:
+        return
+    if v["type"] != "bookmarkNavigator":
+        raise BuildError(f"{vid}: bookmarkGroup is for bookmark navigators")
+    from . import bookmarks as BMK
+    set_prop(ctx, vid, d, "objects", "bookmarks", None, "bookmarkGroup", s(BMK.group_id(g)))
+
+
+DROPPED_BY_DESKTOP = {"advancedSlicerVisual": [("outline", "lineColor")]}
+
+
+def drop_what_desktop_drops(ctx, vid, v, d):
+    """v1.13.3: settings Desktop drops on save are never written: the outline colour on button-slicer pills."""
+    for obj, prop in DROPPED_BY_DESKTOP.get(v["type"], []):
+        lst = ((d.get("visual") or {}).get("objects") or {}).get(obj)
+        if not lst:
+            continue
+        for e in lst:
+            (e.get("properties") or {}).pop(prop, None)
+        lst[:] = [e for e in lst if e.get("properties")]
+        if not lst:
+            d["visual"]["objects"].pop(obj, None)
 
 
 def apply_navigator(ctx, vid, v, d):
@@ -1609,6 +1669,9 @@ def check_props_schema(ctx, vid, v, container_url):
 REPORT_PANE = {"expanded", "visible"}
 
 
+DROPPED_SETTINGS = ("isPersistentUserStateDisabled",)
+
+
 def apply_report(ctx, rep, layout, old_map):
     """Top-level `report`: `filterPane: {expanded, visible}` -> report.json objects.outspacePane, `settings: {...}`
     -> report.json settings (#ExplorationSettings). In place: everything else in report.json stays as Desktop wrote
@@ -1658,7 +1721,15 @@ def apply_report(ctx, rep, layout, old_map):
         owned["annotations"] = sorted(ann)
         ctx.unverified.add("annotations")
         tree_gate(ctx, "report", url, ["annotations"], lst)
+    for key in DROPPED_SETTINGS:              # v1.13.3: Desktop drops it on save: never written, an old one removed
+        if key in (spec.get("settings") or {}):
+            ctx.res.warnings.append(f"report.settings.{key}: Desktop drops this setting when it saves, so pbik "
+                                    "doesn't write it")
+        if key in (d.get("settings") or {}) and key in (old.get("settings") or {}):
+            d["settings"].pop(key, None)
     for key, val in (spec.get("settings") or {}).items():
+        if key in DROPPED_SETTINGS:
+            continue
         schema_gate(ctx, "report", *SP.report_setting(url, key, val))
         st = d.setdefault("settings", {})
         owned["settings"][key] = (old.get("settings") or {}).get(key, {"was": st.get(key)})
@@ -2268,10 +2339,12 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
             apply_slicer_mode(ctx, vid, v, d)
             apply_sync(ctx, vid, v, d)
             apply_navigator(ctx, vid, v, d)
+            apply_bookmark_group(ctx, vid, v, d)
             apply_image(ctx, vid, v, d)
             apply_shape_map(ctx, vid, v, d)
             apply_members(ctx, vid, v, d)
             apply_props(ctx, vid, v, d)
+            drop_what_desktop_drops(ctx, vid, v, d)
             apply_auto_alt(ctx, vid, v, d, old_owned)
             check_props_schema(ctx, vid, v, d["$schema"])
             retiring = DEP.visual_issue(v["type"], in_build=True) or DEP.link_issue(

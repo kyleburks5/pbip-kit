@@ -21,7 +21,10 @@ shape, the selected state filled with `colors.brand` and `colors.onSelected` tex
 
 Build (native): the button slicer (`advancedSlicerVisual.button-slicer`, single or multi select) with fully rounded
 buttons, the selected state in `colors.brand`, `layout.rowCount` / `columnCount` set so the tiles don't scroll
-(lessons: slicers). Multi-select with Ctrl, as every slicer.
+(lessons: slicers). Multi-select with Ctrl, as every slicer. Mark it `pattern: "filter-pills"`: `pbik layout polish`
+puts a "Filtered by" label in front of the pills, in the muted label style, sharing their row (v1.13.3, from a report
+polished by hand). The pills' text is at the control size (12pt on a 1920 canvas); pbik never writes an outline
+colour on them (Desktop drops it on save).
 
 ## Sample-data badge (`sample-badge`)
 

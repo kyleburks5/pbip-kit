@@ -124,6 +124,7 @@ def bookmark_doc(rep, b, page_name, vnames, vtypes):
     targets = list(dict.fromkeys(show + hide + list(b.get("targets", [])) + list(b.get("select") or {}) +
                                  list(b.get("sort") or {}) + display_ids(b)))
     containers, groups = {}, {}
+    targets = [vid for vid in targets if vid in vtypes and vid in vnames]   # v1.13.3: never a visual that's gone
     for vid in targets:
         if vtypes[vid] == "group":            # groups: visualContainerGroups {name: {isHidden}}, as Desktop saved Rep 7
             groups[vnames[vid]] = {"isHidden": vid in hide}

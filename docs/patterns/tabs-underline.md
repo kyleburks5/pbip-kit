@@ -12,6 +12,10 @@
   `textMuted`; a thin `border` rule under the row.
 - Keyboard order follows the tabs left to right.
 
+Switching views on one page is a bookmark navigator by default, never a pair of active and inactive buttons
+(v1.13.3, from a report polished by hand): `pbik layout polish` turns a row of bookmark buttons into one bookmark
+navigator over a bookmark group (`bookmarkGroup` on the visual), and `pbik validate` warns on such a row.
+
 ## Build (visual-method ladder)
 - 1 native: a page navigator (or bookmark navigator) with the selected state's accent bar.
 - Bookmark navigator (views on one page): each bookmark is **display only** (Data unchecked: `suppressData`, and

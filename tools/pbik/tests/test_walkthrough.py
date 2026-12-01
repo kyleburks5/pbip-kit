@@ -37,7 +37,7 @@ def project(tmp, name="Demo", tokens_patch=None):
     lay["visuals"] = [v for v in lay["visuals"] if v["id"] != "P1-V02"]       # [Amount Share] is a planned measure
     (tmp / "design" / "specs" / "layout.json").write_text(json.dumps(lay), encoding="utf-8")
     shutil.copytree(KIT / "design" / "templates", tmp / "design" / "templates")
-    tokens = json.loads((KIT / "design" / "tokens.json").read_text(encoding="utf-8"))
+    tokens = json.loads((KIT / "tools" / "tests" / "sample" / "tokens.json").read_text(encoding="utf-8"))
     for k, v in (tokens_patch or {}).items():
         tokens["colors"][k] = v
     (tmp / "design" / "tokens.json").write_text(json.dumps(tokens), encoding="utf-8")
@@ -369,7 +369,7 @@ class PlanListTests(Tmp):
         self.assertTrue(all(isinstance(x, float) for x in table["rows"][0][1:]))
         self.assertEqual(d["P1-V02"]["refs"][0][0] in "+-", True)
         page = subprocess.run([sys.executable, str(KIT / "design" / "scripts" / "gen_wireframe_hf.py"), "--layout",
-                               str(self.lf), "--tokens", str(KIT / "design" / "tokens.json"), "--data", "example",
+                               str(self.lf), "--tokens", str(KIT / "tools" / "tests" / "sample" / "tokens.json"), "--data", "example",
                                "--out", str(self.tmp / "p.html"), "--vega", "offline"], capture_output=True, text=True)
         self.assertEqual(page.returncode, 0, page.stderr)
         html_ = (self.tmp / "p.html").read_text(encoding="utf-8")
@@ -800,7 +800,7 @@ class PolishTests(unittest.TestCase):
         self.assertIn("Polish 6/10 (15 of 15 checks applied; 9 passed", SC.say(res)[0])
 
     def test_theme_lines_straight_and_text_sized_for_the_canvas(self):
-        theme = json.loads((KIT / "design" / "themes" / "pbip-polish.json").read_text(encoding="utf-8"))
+        theme = json.loads((KIT / "tools" / "tests" / "sample" / "pbip-polish.json").read_text(encoding="utf-8"))
         vs = theme["visualStyles"]
         self.assertEqual(vs["lineChart"]["*"]["lineStyles"][0]["lineChartType"], "linear")
         self.assertGreaterEqual(vs["lineChart"]["*"]["categoryAxis"][0]["fontSize"], 11)
@@ -821,7 +821,7 @@ class PolishScoreTests(Tmp):
         self.assertIn("lines are smoothed", res[13][1], "the base theme draws lines smooth")
         self.assertFalse(res[15][0])
         (p / "design" / "themes").mkdir(parents=True)
-        shutil.copy(KIT / "design" / "themes" / "pbip-polish.json", p / "design" / "themes" / "pbip-polish.json")
+        shutil.copy(KIT / "tools" / "tests" / "sample" / "pbip-polish.json", p / "design" / "themes" / "pbip-polish.json")
         res = SC.polish_checks(p / "Demo.Report", lay)
         self.assertNotIn("smoothed", res[13][1])
         self.assertTrue(res[14][0], res[14][1])

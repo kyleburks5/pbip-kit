@@ -540,17 +540,6 @@
          }
         }
        },
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#FFFFFF'"
-           }
-          }
-         }
-        }
-       },
        "transparency": {
         "expr": {
          "Literal": {
@@ -565,17 +554,6 @@
      },
      {
       "properties": {
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#14837B'"
-           }
-          }
-         }
-        }
-       },
        "transparency": {
         "expr": {
          "Literal": {
@@ -1705,39 +1683,10 @@
           "Value": "true"
          }
         }
-       },
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#E8E1D6'"
-           }
-          }
-         }
-        }
        }
       },
       "selector": {
        "id": "default"
-      }
-     },
-     {
-      "properties": {
-       "lineColor": {
-        "solid": {
-         "color": {
-          "expr": {
-           "Literal": {
-            "Value": "'#14837B'"
-           }
-          }
-         }
-        }
-       }
-      },
-      "selector": {
-       "id": "selection:selected"
       }
      }
     ],

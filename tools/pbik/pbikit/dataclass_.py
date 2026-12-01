@@ -62,8 +62,26 @@ def synthetic_models(root):
     return [p for p in pathlib.Path(root).glob("*.SemanticModel") if is_synthetic(p)]
 
 
-def guard(root, action):
-    """None when `action` (dax, screenshot) may run, else the reason it may not."""
+# v1.13.3: the one thing the live lock allows: the known-number check, one measure reference compared on this
+# machine (run-dax.ps1 -Known: the value goes to a window on the person's screen; the agent gets only the verdict)
+MEASURE_REF = __import__("re").compile(r"^\s*(?:'(?:[^']|'')+'|[A-Za-z_][\w ]*)?\[[^\[\]]+\]\s*$")
+
+
+def known_number_guard(root, measure):
+    """None when the known-number check may run (the report is live, and `measure` is one measure reference and
+    nothing else), else the reason."""
+    st = bind_state(root)
+    if not (st and st.get("mode") == "live"):
+        return "the number check runs only right after going live"
+    if not MEASURE_REF.match(str(measure or "")):
+        return "the number check reads one measure (like [Revenue]) and nothing else"
+    return None
+
+
+def guard(root, action, measure=None):
+    """None when `action` (dax, screenshot, audit, known-number) may run, else the reason it may not."""
+    if action == "known-number":                # v1.13.3: exactly this, and nothing else, passes the live lock
+        return known_number_guard(root, measure)
     from . import projects as PJ                # v1.13: privacy mode (route A) and the screenshot policy
     if PJ.privacy_mode(root):
         return (f"privacy mode: this report is built on your own data, so no {action} "

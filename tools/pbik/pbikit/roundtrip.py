@@ -357,6 +357,10 @@ def roundtrip(report_path, rev=None, to=None, before=None, out=None, name_new=Fa
     from . import namenew as NN                     # batch 3 item 11: IDs and alt text for visuals Desktop added
     props = NN.proposals(rep, load_layout(layout))
     text += NN.text(props)
+    from . import handpolish as HP                 # v1.13.3: AA contrast right after Desktop's changes are read back
+    bad = HP.contrast_lines(rep.path)
+    text += ("\n\nContrast (WCAG AA) on the report as Desktop saved it: " +
+             (f"{len(bad)} problem(s)\n" + "\n".join(f"- {x}" for x in bad) if bad else "every text passes"))
     print(text)
     if name_new and props:
         for f in NN.apply(rep, props):

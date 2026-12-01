@@ -64,7 +64,8 @@ GAPS = {
     "dashed or dotted border": ("a solid 1px border", 1),
     "animation": ("no motion; bookmarks for state changes", 1),
     "text shadow": ("plain text", 1),
-    "tabs inside a card": ("buttons with bookmarks that show one visual at a time, or a bookmark navigator", 1),
+    "tabs inside a card": ("a bookmark navigator over display bookmarks (v1.13.3: not pairs of active and inactive "
+                           "buttons)", 1),
     "expanding section": ("a bookmark that shows or hides a group", 1),
     "hover-only content": ("a tooltip page or the default tooltip", 1),
     "sparkline in a cell": ("a table column with an SVG measure image (DaxLib.SVG, ladder step 2)", 2),

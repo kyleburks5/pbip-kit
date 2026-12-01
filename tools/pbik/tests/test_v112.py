@@ -452,7 +452,7 @@ class CardStyleTests(unittest.TestCase):
     def setUp(self):
         from pbikit import cardstyles as CS, udf as U
         self.CS, self.U = CS, U
-        self.tokens = json.loads((KIT / "design" / "tokens.json").read_text(encoding="utf-8"))
+        self.tokens = json.loads((KIT / "tools" / "tests" / "sample" / "tokens.json").read_text(encoding="utf-8"))
         self.spec = {"measure": "[Sales]", "compare": "[Sales PY]", "period": "'Calendar'[Month Start]",
                      "category": "Sales[Category]", "average": "[Sales 3M Avg]", "title": "Revenue",
                      "subtitle": "USD | Jan-Dec"}
