@@ -13,7 +13,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/hooks/guard_model_folder.py\""
+            "command": "python -c \"import os,sys,runpy,pathlib as P;d=P.Path(os.environ.get('CLAUDE_PROJECT_DIR') or '.').resolve();f=next((x/'tools'/'hooks'/'agent_hook.py' for x in [d,*d.parents] if (x/'tools'/'hooks'/'agent_hook.py').is_file()),None);sys.argv=['agent_hook','model-folder'];f or sys.exit(print('The kit safety check stopped this step: tools/hooks/agent_hook.py was not found from '+str(d)+'. Fix: open the kit or project folder itself as the workspace, then start a new chat.',file=sys.stderr) or 2);runpy.run_path(str(f),run_name='__main__')\""
           }
         ]
       },
@@ -22,7 +22,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/hooks/guard_gates.py\""
+            "command": "python -c \"import os,sys,runpy,pathlib as P;d=P.Path(os.environ.get('CLAUDE_PROJECT_DIR') or '.').resolve();f=next((x/'tools'/'hooks'/'agent_hook.py' for x in [d,*d.parents] if (x/'tools'/'hooks'/'agent_hook.py').is_file()),None);sys.argv=['agent_hook','gates'];f or sys.exit(print('The kit safety check stopped this step: tools/hooks/agent_hook.py was not found from '+str(d)+'. Fix: open the kit or project folder itself as the workspace, then start a new chat.',file=sys.stderr) or 2);runpy.run_path(str(f),run_name='__main__')\""
           }
         ]
       }
@@ -32,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/hooks/count_messages.py\""
+            "command": "python -c \"import os,sys,runpy,pathlib as P;d=P.Path(os.environ.get('CLAUDE_PROJECT_DIR') or '.').resolve();f=next((x/'tools'/'hooks'/'agent_hook.py' for x in [d,*d.parents] if (x/'tools'/'hooks'/'agent_hook.py').is_file()),None);sys.argv=['agent_hook','count'];f or sys.exit(print('The kit safety check stopped this step: tools/hooks/agent_hook.py was not found from '+str(d)+'. Fix: open the kit or project folder itself as the workspace, then start a new chat.',file=sys.stderr) or 0);runpy.run_path(str(f),run_name='__main__')\""
           }
         ]
       }

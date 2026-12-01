@@ -80,7 +80,8 @@ class GuardTests(Tmp):
     def test_settings_use_the_project_folder(self):
         settings = json.loads((KIT / ".claude" / "settings.json").read_text(encoding="utf-8"))
         cmd = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        self.assertIn("$CLAUDE_PROJECT_DIR/tools/hooks/guard_model_folder.py", cmd)
+        self.assertIn("CLAUDE_PROJECT_DIR", cmd)                   # v1.13.2: agent_hook.py, found from there
+        self.assertIn("'agent_hook','model-folder'", cmd)
         bash = shutil.which("bash")
         if bash:                                                    # the way Claude Code runs it: a shell, any cwd
             r = subprocess.run([bash, "-c", cmd.replace("python", f'"{pathlib.Path(sys.executable).as_posix()}"', 1)],
@@ -248,7 +249,7 @@ class WindowTests(Tmp):
         self.assertEqual(run("mcp__computer-use__screenshot"), 0)
         self.assertTrue(self.GT.screen_control_active())
         settings = json.dumps(json.loads((KIT / ".claude" / "settings.json").read_text(encoding="utf-8")))
-        self.assertIn("guard_gates.py", settings)
+        self.assertIn("'agent_hook','gates'", settings.replace("\\", ""))
         self.assertIn("mcp__computer-use__", settings)
 
     def test_window_script(self):
@@ -361,8 +362,8 @@ class StartTests(Tmp):
         self.assertEqual(d["path"], "from report")
         self.assertEqual(sorted(d["refused"]), ["old.pbix", "sales.csv"])
         text = "\n".join(SR.say(d))
-        self.assertIn("I won't read old.pbix", text)
-        self.assertIn("save the report as a Power BI project", text)
+        self.assertIn("old.pbix: set aside, never read", text)            # v1.13.2: never refused
+        self.assertIn("save it as a Power BI project", text)
         r = pbik("--report", "json", "start", "detect", "--root", self.tmp)
         doc = json.loads(r.stdout)
         self.assertTrue(doc["ok"])

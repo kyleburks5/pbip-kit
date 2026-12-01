@@ -104,6 +104,32 @@ def _enter_project(argv):
     return argv
 
 
+# v1.13.2: the steps an unclassified project refuses (reading where it is, asking, the approval windows, setting the
+# class, self-help and the kit's own commands still run)
+CLASS_STEPS = {"build", "measure", "theme", "resource", "validate", "roundtrip", "copy", "values", "model", "synth",
+               "bind", "plan", "layout", "score", "cards", "open", "udf", "visual", "live", "desktop", "start"}
+CLASS_FREE_START = {"route", "context", "detect"}       # (request saves the brief, so it waits for a class)
+CLASS_QUESTION = ("this project's data class isn't set yet, so I won't do any step. Is its data public, internal or "
+                  "restricted? (If you're not sure, say restricted.)")
+
+
+def class_stop(args):
+    """The one plain message an unclassified project gives for every step, or None."""
+    c = getattr(args, "cmd", None)
+    if c not in CLASS_STEPS or (c == "start" and getattr(args, "sub", None) in CLASS_FREE_START):
+        return None
+    root = getattr(args, "root", None)
+    root = pathlib.Path(root if isinstance(root, str) and root else ".")
+    try:
+        from . import dataclass_ as DC
+        d = DC.read_project(root)
+    except (OSError, ValueError):
+        return None
+    if d.get("classSource") == "unknown":
+        return CLASS_QUESTION
+    return None
+
+
 def _main(argv=None):
     ap = argparse.ArgumentParser(prog="pbik", description="pbip-kit's PBIR / TMDL tool (Python standard library).")
     ap.add_argument("--version", action="version", version=f"pbik {__version__}")
@@ -499,6 +525,10 @@ def _main(argv=None):
     sax = sas.add_parser("context", help="v1.13: what I read before planning (model notes, requirements, references, "
                                          "the model's descriptions)")
     sax.add_argument("--root", default=".")
+    srq = sas.add_parser("request", help="v1.13.2: a plain-words request is enough: route, model pack, references, "
+                                         "the live-connection choice and the earlier report's measures, in one step")
+    srq.add_argument("text", nargs="+", help="the person's request, in their words")
+    srq.add_argument("--root", default=".")
     sbr = sas.add_parser("brief", help="v1.13.1: save the brief typed in the chat in the Reference folder")
     sbr.add_argument("text")
     sbr.add_argument("--root", default=".")
@@ -697,6 +727,13 @@ def _main(argv=None):
     vr = vis.add_parser("remove", help="unregister a custom visual no page uses")
     vr.add_argument("name")
     vr.add_argument("--report", required=True)
+    rfs = sub.add_parser("references", help="v1.13.2: clean the Reference folder into .pbik/references (design only; "
+                                             "data files set aside, never read; nothing refused)")
+    rfs.add_argument("--root", default=".")
+    scr = sub.add_parser("script", help="v1.13.2: run one of the kit's design scripts (design/scripts/<name>.py) on "
+                                         "this project (a linked project has none of its own)")
+    scr.add_argument("name", help="the script's name, e.g. audit_ids or gen_wireframe_hf")
+    scr.add_argument("args", nargs=argparse.REMAINDER)
     tl = sub.add_parser("tools", help="the app-visual toolchain outside the repo (docs/design/app-visuals.md)")
     tls = tl.add_subparsers(dest="sub", required=True)
     tlc = tls.add_parser("check", help="each item: installed / missing / wrong version, and the fix")
@@ -826,6 +863,23 @@ def _main(argv=None):
         except AV.VisualError as e:
             print(f"pbik: {e}")
             return 1
+    elif c == "references":
+        from . import references as RF
+        r = RF.prepare(args.root)
+        for ln in r["lines"] or ["There's nothing in the Reference folder yet."]:
+            print(ln)
+        print(f"next: I read the cleaned copies only ({RF.OUT.as_posix()})")
+        return 0
+    elif c == "script":
+        import os, subprocess
+        kit = pathlib.Path(__file__).resolve().parents[3]
+        name = args.name[:-3] if args.name.endswith(".py") else args.name
+        f = kit / "design" / "scripts" / f"{name}.py"
+        if not f.exists() or not name.replace("_", "").isalnum():
+            print(f"pbik: the kit has no design script called {args.name!r}", file=sys.stderr)
+            return 2
+        env = {**os.environ, "PBIK_PROJECT": str(pathlib.Path.cwd())}
+        return subprocess.run([sys.executable, str(f), *args.args], env=env).returncode
     elif c == "tools":
         from . import apptools as AT
         if args.sub == "check":
@@ -1054,12 +1108,23 @@ def _main(argv=None):
                 print(f"pbik: {e}", file=sys.stderr)
                 return 2
             return 0
+        if args.sub == "request":
+            from . import request as RQ
+            try:
+                RQ.handle(args.root, " ".join(args.text))
+            except RQ.RequestError as e:
+                print(f"pbik: {e}", file=sys.stderr)
+                return 2
+            return 0
         if args.sub == "route":
-            from . import projects as PJ, updates as UP
-            bad = PJ.scan_lines(args.root)
-            if bad:
-                print("\n".join(bad))
-                return 1
+            from . import projects as PJ, updates as UP, references as RF, request as RQ, dataclass_ as DC_
+            pk = (DC_.read_project(args.root).get("pack") or {}).get("path")
+            why_pk = RQ.needs_reregister(pk) if pk and pathlib.Path(pk, "pack.json").exists() else None
+            if why_pk:                                    # v1.13.2: said in the first reply, with its one window
+                print(f"The model pack this report uses needs registering again after the update ({why_pk}). I'll "
+                      "open one approval window (Share the model pack); nothing else changes.")
+            for ln in RF.prepare(args.root)["lines"]:    # v1.13.2: cleaned, never refused; the request carries on
+                print(ln)
             r = PJ.detect_route(args.root)
             PJ.record_route(args.root, r)
             print(r["line"])

@@ -1,3 +1,8 @@
 {
-  "chat.useClaudeMdFile": false
+  "chat.useClaudeMdFile": false,
+  "chat.hookFilesLocations": {
+    ".github/hooks": true,
+    ".claude/settings.json": false,
+    ".claude/settings.local.json": false
+  }
 }

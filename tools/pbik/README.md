@@ -1,4 +1,4 @@
-# pbik 0.32.0
+# pbik 0.33.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -688,13 +688,14 @@ v1.7 walkthrough: the window is a plain Yes / No, brought in front of every othe
 own process). The 4-character code picture and box appear only when screen control is active (the hook's marker, or
 `PBIK_GATE_CODE=1`); then Yes needs the code and three wrong tries decline. Screen control no longer refuses the window.
 
-### `model intake [--root] [--folder] [--open]`
+### `model intake [--root] [--folder] [--open] [--leave-data]`
 
-The model drop folder `design/reference/model/` (git-ignored, also in the root .gitignore): the user drops a copy of a
-TMDL folder, a TMDL `createOrReplace` script, a `.SemanticModel` folder or a TMSL / JSON export. Intake deletes every
-data file first, from names alone (any `.abf` such as cache.abf, `.pbi` and `data` folders, `.pbix`, `.pbit`,
-`.parquet`, `.csv`, `.xlsx`, `.xls`, `.cache`), permanently, and warns; then detects the format (one model at a time;
-a `.pbix` can't be read), writes the contract and logs what it read and deleted in design/reviews/model-intake.md. `--open` only makes the folder and opens it in File
+The model drop folder `Model/` (git-ignored): the user drops a copy of a TMDL folder, a TMDL `createOrReplace` script,
+a `.SemanticModel` folder or a TMSL / JSON export. v1.13.2: intake never deletes anything. It lists the data files
+from their names alone (any `.abf` such as cache.abf, `.pbi` and `data` folders, `.pbix`, `.pbit`, `.parquet`, `.csv`,
+`.xlsx`, `.xls`, `.cache`) and stops with one question: take them out, or say "leave them" (`--leave-data`: only the
+model's definition files are read, never the data files). Then it detects the format (one model at a time; a `.pbix`
+can't be read), writes the contract and logs what it read in design/reviews/model-intake.md. `--open` only makes the folder and opens it in File
 Explorer for the user (it reads nothing).
 A Claude Code hook (tools/hooks/guard_model_folder.py, .claude/settings.json, run by the project folder so it works
 from any working folder, and failing closed) stops the agent opening the folder itself; Copilot follows the same rule in
@@ -736,11 +737,49 @@ in by hand from GitHub's usage page (verify at work).
 
 ## Synthetic to live (docs/design/synth-to-live.md)
 
-### `project class [public|internal|restricted] [--guard dax|screenshot]`
+### `project class [public|internal|restricted] [--guard dax|screenshot|audit]`
 
-project.json `dataClass` (default internal). Lowering it is person-only (typed confirmation; refused in an agent's
-shell). Restricted: while the report is bound live, or with no synthetic model, `desktop screenshot` and
-run-dax.ps1 refuse; `--guard` prints why and exits 2.
+project.json `dataClass` (default internal). Lowering it is person-only (typed confirmation; refused in any agent's or
+editor's terminal, v1.13.2: Claude Code, VS Code and Copilot, Cursor and others; empty input is "no"; tests never
+read the terminal). Restricted designs on the made-up model only; a person may bind it live through the name-map
+and go-live windows. While it is bound live it is locked: `desktop screenshot`, run-dax.ps1, the numbers audit and
+every query refuse until a person switches it back (the "Back to the synthetic model" window; `bind local` asks a
+person too). `--guard` prints why and exits 2, or prints "ok (made-up model only)" when queries may only see the
+made-up model (run-dax.ps1 then checks the open model carries PBIK_Synthetic). v1.13.2: a project whose class isn't
+known refuses every step (build, plan, synth, model, bind, validate, desktop, start ...) with one plain question.
+
+### `start request "<the person's words>" [--root .]` (v1.13.2)
+
+A plain-words request is enough (pbikit/request.py): saves the brief, copies (never moves) any report or file the
+request names by path into the Reference folder, cleans every reference, finds the model's pack (and says when it
+needs registering again: one approval window), picks the route, reads the earlier report's measures into
+design/specs/earlier-report.json, and raises the live-connection choice (no field parameters or helper tables on a
+live-connected report: measures only by default, or add them to the model, or a composite model) as a Key choice.
+
+### `references [--root .]` (v1.13.2)
+
+References always work (pbikit/references.py): the Reference folder is cleaned into .pbik/references/, which is what
+the agent reads (the hook blocks reading the Reference folder itself). Wireframes keep their design, data values
+become placeholders; images are copied; notes are read with personal-looking values blanked (one line says what);
+earlier .Report folders are copied without data, cache and Desktop settings folders; data files are set aside, never
+read, and left where they are. `start route` runs it and never refuses.
+
+### `script <name> [args]` (v1.13.2)
+
+Runs the kit's design/scripts/<name>.py on the current project (PBIK_PROJECT): a linked project has none of its own.
+
+### `desktop port [--pid N]`, `desktop --pid N <action>` (v1.13.2)
+
+The open Desktop model's port from the running Analysis Services processes (netstat), never from a port file: fails
+at once when Desktop is closed. With two Desktops open, `--pid` names the PBIDesktop.exe to use (the bridge gets
+`-ProcessId`).
+
+### `tools ready` (v1.13.2)
+
+One line: "App visuals: ready (installed Node X)" or the exact reason they're off. The installed Node (PATH or
+PBIK_NODE; IT-managed when kit.local.json `node` is "installed") is used when the kit's own isn't there, and then
+nothing is downloaded: packages from the tools folder, PBIK_NODE_MODULES, the global npm folder or npm's cache, the
+harness on the installed Edge or Chrome. A project.json `routes.customVisual: "auto"` turns on by itself when ready.
 
 ### `synth contract <TMDL folder | createOrReplace script> [--root .] [--out]`, `synth resolve`, `synth approve --by`
 

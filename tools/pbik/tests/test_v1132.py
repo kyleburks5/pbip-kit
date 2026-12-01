@@ -647,5 +647,261 @@ class G5Quality(unittest.TestCase):
             self.assertIn(words, gaps.lower())
 
 
+# ====================================================================== Group 6: the real-user test at work
+from pbikit import references as RF, personal as PS  # noqa: E402
+
+
+class G6References(unittest.TestCase):
+    """31. References always work: cleaned, never refused."""
+
+    def setUp(self):
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix="pbik_ref_"))
+        self.ref = self.root / "Reference"
+        self.ref.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_style_heavy_wireframe_keeps_its_design(self):
+        css = "\n".join(f".k{i} {{ margin: {i}px; color: #1E2738; font: 600 14px 'Segoe UI'; }}" for i in range(400))
+        (self.ref / "styled.html").write_text(f"<html><head><style>{css}</style></head><body>"
+                                              "<div class='k1' data-id='P1-V01'>Revenue</div></body></html>",
+                                              encoding="utf-8")
+        r = RF.prepare(self.root)
+        out = (self.root / RF.OUT / "styled.html").read_text(encoding="utf-8")
+        self.assertIn("margin: 399px", out, "styles are design, never data")
+        self.assertIn("Revenue", out)
+        self.assertEqual(r["set_aside"], [])
+
+    def test_fake_numbers_become_placeholders(self):
+        (self.ref / "kpis.html").write_text(
+            "<div class='card'><span>Total sales</span><b>$1,234,567</b><i>+12.5%</i></div>"
+            "<table><tr><th>Region</th><th>Sales</th></tr><tr><td>Acme North</td><td>98,765</td></tr></table>"
+            "<script>const data=[{r:'Acme',v:98765}]</script>", encoding="utf-8")
+        RF.prepare(self.root)
+        out = (self.root / RF.OUT / "kpis.html").read_text(encoding="utf-8")
+        for value in ("1,234,567", "12.5", "98,765", "Acme North", "98765"):
+            self.assertNotIn(value, out, value)
+        for label in ("Total sales", "Region", "Sales", "$0,000,000", "card"):
+            self.assertIn(label, out, label)
+
+    def test_planted_ssn_is_blanked_with_a_note(self):
+        (self.ref / "brief.md").write_text("Members by plan. Example: SSN: 123-45-6789, contact a.person@example.com",
+                                           encoding="utf-8")
+        r = RF.prepare(self.root)
+        out = (self.root / RF.OUT / "brief.md").read_text(encoding="utf-8")
+        self.assertNotIn("123-45-6789", out)
+        self.assertNotIn("a.person@example.com", out)
+        self.assertTrue(any(ln.startswith("Replaced what looked like personal data") for ln in r["lines"]), r["lines"])
+
+    def test_report_with_cache_folders_is_read_without_them(self):
+        rep = self.ref / "Earlier.Report"
+        (rep / "definition" / "pages" / "p1" / "visuals" / "v1").mkdir(parents=True)
+        (rep / "definition" / "pages" / "p1" / "visuals" / "v1" / "visual.json").write_text(
+            json.dumps({"visual": {"visualType": "cardVisual", "query": {"queryState": {"Values": {"projections": [
+                {"field": {"Measure": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Total Sales"}}}]}}}}}),
+            encoding="utf-8")
+        (rep / "definition" / "reportExtensions.json").write_text(json.dumps(
+            {"entities": [{"name": "Sales", "measures": [{"name": "Margin %", "expression": "DIVIDE ( 1, 2 )"}]}]}),
+            encoding="utf-8")
+        (rep / ".pbi").mkdir()
+        (rep / ".pbi" / "localSettings.json").write_text("{}", encoding="utf-8")
+        sm = self.ref / "Earlier.SemanticModel"
+        (sm / ".pbi").mkdir(parents=True)
+        (sm / ".pbi" / "cache.abf").write_bytes(b"\0data")
+        (sm / "definition").mkdir()
+        (sm / "definition" / "model.tmdl").write_text("model Model\n", encoding="utf-8")
+        r = RF.prepare(self.root)
+        base = self.root / RF.OUT
+        self.assertTrue((base / "Earlier.Report" / "definition" / "reportExtensions.json").exists())
+        self.assertFalse((base / "Earlier.Report" / ".pbi").exists())
+        self.assertFalse((base / "Earlier.SemanticModel" / ".pbi").exists())
+        self.assertTrue(r["skipped"], "skipped automatically, never refused")
+        from pbikit import request as RQ
+        early = RQ.earlier_measures(self.root)
+        self.assertEqual([m["name"] for m in early["measures"]], ["Margin %"])
+        self.assertEqual(early["uses"], ["Total Sales"])
+
+    def test_csv_dropped_by_mistake_is_set_aside_and_the_rest_carries_on(self):
+        (self.ref / "export.csv").write_text("id,name\n1,someone\n", encoding="utf-8")
+        (self.ref / "wire.html").write_text("<div>Sales</div>", encoding="utf-8")
+        with mock.patch.object(pathlib.Path, "unlink", side_effect=AssertionError("deleted")):
+            r = RF.prepare(self.root)
+        self.assertEqual(r["set_aside"], ["export.csv"])
+        self.assertTrue((self.ref / "export.csv").exists(), "left where it is")
+        self.assertFalse((self.root / RF.OUT / "export.csv").exists(), "never read or copied")
+        self.assertTrue(any("model pack" in ln for ln in r["lines"]))
+        self.assertEqual([k for k, _ in r["used"]], ["wireframe"])
+
+    def test_route_never_refuses(self):
+        src = (KIT / "tools" / "pbik" / "pbikit" / "cli.py").read_text(encoding="utf-8")
+        i = src.index('if args.sub == "route":')
+        self.assertNotIn("return 1", src[i:i + 900].split("print(r[\"line\"])")[0])
+
+    def test_agent_reads_cleaned_copies_only(self):
+        import guard_model_folder as G
+        ev = lambda p: G.reference_read({"tool_name": "Read", "tool_input": {"file_path": p}, "cwd": "C:/p"})  # noqa
+        self.assertTrue(ev("C:/p/Reference/wire.html"))
+        self.assertFalse(ev("C:/p/.pbik/references/wire.html"))
+        self.assertFalse(ev("C:/k/design/reference/brd-template.md"), "the kit's own design/reference")
+
+
+class G6HookEverywhere(unittest.TestCase):
+    """30. The safety hook works in every agent session type, and says the exact cause when it can't run."""
+
+    def run_hook(self, check, event, cwd=None, env=None, raw=None):
+        data = raw if raw is not None else json.dumps(event).encode("utf-8")
+        r = subprocess.run([sys.executable, str(KIT / "tools" / "hooks" / "agent_hook.py"), check], input=data,
+                           capture_output=True, cwd=cwd or KIT, env={**os.environ, **(env or {})})
+        return r.returncode, r.stderr.decode("utf-8", "replace")
+
+    def test_claude_and_copilot_events(self):
+        mf = f"C:/p/{MODEL}/x.tmdl"
+        cases = [({"tool_name": "Read", "tool_input": {"file_path": f"{MODEL}/x.tmdl"}, "cwd": str(KIT)}, 2),
+                 ({"toolName": "read_file", "toolInput": {"filePath": mf}}, 2),
+                 ({"toolName": "run_in_terminal", "toolInput": {"command": f"dir {MODEL}/"}}, 2),
+                 ({"toolName": "run_in_terminal", "toolInput": {"command": "python tools/pbik/pbik.py model intake"}}, 0),
+                 ({"toolName": "list_dir", "toolInput": {"path": "src"}}, 0),
+                 ({"tool_name": "Read", "tool_input": {"file_path": "README.md"}}, 0)]
+        for ev, want in cases:
+            code, err = self.run_hook("model-folder", ev)
+            self.assertEqual(code, want, (ev, err))
+
+    def test_bom_and_utf16_events_are_read(self):
+        ev = json.dumps({"tool_name": "Read", "tool_input": {"file_path": f"{MODEL}/a.tmdl"}})
+        for raw in (b"\xef\xbb\xbf" + ev.encode("utf-8"), ev.encode("utf-16")):
+            code, err = self.run_hook("model-folder", None, raw=raw)
+            self.assertEqual(code, 2)
+            self.assertNotIn("couldn't read", err)
+
+    def test_a_broken_check_blocks_with_the_cause(self):
+        code, err = self.run_hook("bogus", {})
+        self.assertEqual(code, 2)
+        self.assertIn("Fix:", err)
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        try:
+            shutil.copy(KIT / "tools" / "hooks" / "agent_hook.py", tmp / "agent_hook.py")   # its guards are missing
+            r = subprocess.run([sys.executable, str(tmp / "agent_hook.py"), "model-folder"], input=b"{}",
+                               capture_output=True)
+            self.assertEqual(r.returncode, 2, "a missing part never allows")
+            self.assertIn("missing", r.stderr.decode())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_settings_work_without_the_claude_variable_and_from_a_subfolder(self):
+        s = json.loads((KIT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        cmds = [h["command"] for grp in s["hooks"].values() for m in grp for h in m["hooks"]]
+        self.assertEqual(len(cmds), 3)
+        for c in cmds:
+            self.assertNotIn("$CLAUDE_PROJECT_DIR/", c, "VS Code leaves it empty: python then can't open the file")
+            self.assertNotIn("$", c.replace("CLAUDE_PROJECT_DIR", ""), "no shell variables: bash, PowerShell, cmd")
+            self.assertNotIn("\\", c, "no backslashes: the same text in every shell")
+        model_cmd = cmds[0]
+        ev = json.dumps({"tool_name": "Read", "tool_input": {"file_path": f"{MODEL}/x.tmdl"}}).encode()
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        bash = shutil.which("bash")
+        if bash:
+            r = subprocess.run([bash, "-c", model_cmd], input=ev, capture_output=True, cwd=KIT / "docs", env=env)
+            self.assertEqual(r.returncode, 2, r.stderr)
+        if os.name == "nt":
+            r = subprocess.run("cmd /c " + model_cmd, input=ev, capture_output=True, cwd=KIT / "docs", env=env)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            r = subprocess.run(["cmd", "/c", str(KIT / "tools" / "hooks" / "agent_hook.cmd"), "model-folder"],
+                               input=ev, capture_output=True, cwd=KIT)
+            self.assertEqual(r.returncode, 2, r.stderr)
+        outside = pathlib.Path(tempfile.mkdtemp())
+        try:
+            if bash:
+                r = subprocess.run([bash, "-c", model_cmd], input=b"{}", capture_output=True, cwd=outside, env=env)
+                self.assertEqual(r.returncode, 2, "not found: blocked, never allowed")
+                self.assertIn(b"Fix:", r.stderr)
+        finally:
+            shutil.rmtree(outside, ignore_errors=True)
+
+    def test_copilot_hook_file_and_vscode_settings(self):
+        h = json.loads((KIT / ".github" / "hooks" / "pbik-guards.json").read_text(encoding="utf-8"))
+        cmds = h["hooks"]["PreToolUse"]
+        self.assertEqual({c["windows"].split()[-1] for c in cmds}, {"model-folder", "gates"})
+        cmd = (KIT / "tools" / "hooks" / "agent_hook.cmd").read_text(encoding="utf-8")
+        self.assertIn("Python was not found", cmd)
+        self.assertIn("exit /b 2", cmd)
+        vs = json.loads((KIT / ".vscode" / "settings.json").read_text(encoding="utf-8"))
+        self.assertTrue(vs["chat.hookFilesLocations"][".github/hooks"])
+
+    def test_message_counter_never_blocks(self):
+        code, _ = self.run_hook("count", None, raw=b"not json")
+        self.assertEqual(code, 0)
+
+
+class G6NeverMove(unittest.TestCase):
+    """32. A person's files outside the project are only ever copied."""
+
+    def test_moves_and_edits_outside_the_project_are_blocked(self):
+        import guard_user_files as U
+        proj_ = "D:/Shared/team/Power BI reports/Sales"
+        ev = lambda tool, inp: U.blocked({"tool_name": tool, "tool_input": inp, "cwd": proj_})  # noqa: E731
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": proj_}):
+            self.assertTrue(ev("PowerShell", {"command": 'Move-Item "D:/Shared/team/Reports/Old.Report" '
+                                                         '"D:/Shared/team/Power BI reports/Sales/Reference"'}))
+            self.assertTrue(ev("Bash", {"command": "mv /d/Shared/team/Reports/Old.Report Reference/"}))
+            self.assertTrue(ev("Bash", {"command": 'rm -rf "D:/Shared/team/Reports/Old.Report"'}))
+            self.assertFalse(ev("Bash", {"command": "cp -r /d/Shared/team/Reports/Old.Report Reference/"}),
+                             "copying is the way in")
+            self.assertFalse(ev("Bash", {"command": "mv Reference/a.png Reference/b.png"}), "inside the project")
+            self.assertTrue(ev("Edit", {"file_path": "D:/Shared/team/Reports/Old.Report/definition/report.json"}))
+            self.assertFalse(ev("Edit", {"file_path": proj_ + "/design/specs/layout.json"}))
+        rule = (KIT / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("Never move a person's files", rule)
+
+
+class G6PlainRequest(unittest.TestCase):
+    """34 and 35. One plain request is enough; a pack that needs registering again is said in the first reply."""
+
+    def test_request_does_everything_without_being_asked(self):
+        from pbikit import request as RQ, synth as S
+        with Env() as e:
+            p = proj(e.root / "p")
+            mine = e.root / "elsewhere" / "Old Sales.Report"
+            (mine / "definition").mkdir(parents=True)
+            (mine / "definition" / "reportExtensions.json").write_text(json.dumps(
+                {"entities": [{"name": "Sales", "measures": [{"name": "Margin %", "expression": "1"}]}]}),
+                encoding="utf-8")
+            (p / "Reference" / "wire.html").write_text("<div>Sales by region 1,234</div>", encoding="utf-8")
+            c = {"model": "Sales Model", "tables": {"Sales": {"columns": {"Amount": {"type": "double"}},
+                                                             "measures": {}}},
+                 "relationships": [], "flags": [], "source": "x"}
+            c["approval"] = {"by": "x", "date": "2026-11-30", "hash": "an-older-kit's-hash"}
+            pack = e.root / "packs" / "Sales Model"
+            (pack / "v1").mkdir(parents=True)
+            (pack / "v1" / "contract.json").write_text(json.dumps(c), encoding="utf-8")
+            (pack / "pack.json").write_text(json.dumps({"name": "Sales Model", "current": 1, "versions": [{}],
+                                                        "dataClass": "internal"}), encoding="utf-8")
+            PK.add_pack_folder(e.root / "packs")
+            said = []
+            doc = RQ.handle(p, f'build a report on Sales Model from this wireframe, use my earlier report '
+                               f'"{mine}" for measures', out=said.append)
+            text = "\n".join(said)
+            self.assertTrue(mine.exists() and (p / "Reference" / "Old Sales.Report").exists(), "copied, not moved")
+            self.assertIn("needs registering again", text)
+            self.assertIn("one approval window", text)
+            self.assertIn("Margin %", text, "the earlier report's measures, read")
+            self.assertIn("field parameters or helper tables", text, "the live-connection choice, raised")
+            self.assertEqual(doc["keyChoices"], [RQ.LIVE_KEY])
+            self.assertNotIn("1,234", (p / ".pbik" / "references" / "wire.html").read_text(encoding="utf-8"))
+            c["approval"]["hash"] = S.content_hash(c)
+            (pack / "v1" / "contract.json").write_text(json.dumps(c), encoding="utf-8")
+            self.assertIsNone(RQ.needs_reregister(pack))
+
+
+class G6Personal(unittest.TestCase):
+    def test_patterns(self):
+        t, n = PS.blank("SSN: 123-45-6789; call 555-123-4567; revenue 1,234,567 on 2026-11-30 (45.2%)")
+        self.assertNotIn("123-45-6789", t)
+        self.assertNotIn("555-123-4567", t)
+        for keep in ("1,234,567", "2026-11-30", "45.2%"):
+            self.assertIn(keep, t, "ordinary numbers in notes stay")
+        self.assertIsNone(PS.looks_personal("Gold"))
+
+
 if __name__ == "__main__":
     unittest.main()

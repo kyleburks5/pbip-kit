@@ -256,7 +256,8 @@ class IntakeTests(Tmp):
             "file_path": "tools/x.py", "new_string": "see design/reference/model"}}), capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, "file contents mentioning the folder aren't blocked")
         settings = json.loads((KIT / ".claude" / "settings.json").read_text(encoding="utf-8"))
-        self.assertIn("guard_model_folder.py", json.dumps(settings["hooks"]["PreToolUse"]))
+        self.assertIn("'agent_hook','model-folder'", json.dumps(settings["hooks"]["PreToolUse"]).replace("\\", ""),
+                      "v1.13.2: agent_hook.py runs guard_model_folder.py")
 
 
 class RuleLibraryTests(Tmp):

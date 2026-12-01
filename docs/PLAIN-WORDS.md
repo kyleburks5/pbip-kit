@@ -112,7 +112,8 @@ the approved picture: ...". The picture's numbers are examples; never compare th
 | route B | "a made-up copy of your published model; the real data comes at the end" |
 | route C | "a made-up model from your requirements; real data later" |
 | route D | "improving your existing report: I score it first, then you choose polish or redesign" |
-| restricted / not known | "I won't use the real data: it's restricted (or nobody has said how sensitive it is)" |
+| restricted | "I design on made-up data only; you can connect the finished report to the real model in the go-live window, and while it's connected I run no queries, checks or screenshots" |
+| not known | "Before anything else: is this data public, internal or restricted?" (one plain question; nothing else runs until it's answered) |
 | Key choices | "the three things that matter most, the main number first, and what else was possible" |
 | known-number check | "one number you already know; I only say whether it matches" |
 | versions | "a saved version after every build and approval; say 'go back to 14:05'" |

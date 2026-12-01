@@ -151,9 +151,9 @@ def scan_lines(project="."):
     found = scan(project)
     if not found:
         return []
-    return ([f"I can't use {len(found)} file(s) in the Reference folder: it's for pictures, wireframes and "
-             "requirements, never data."] +
-            [f"{f}: {why}. Move it out of the project." for f, why in found])
+    return ([f"I set aside {len(found)} file(s) in the Reference folder and never read them: it's for pictures, "
+             "wireframes and requirements, never data. Everything else carries on."] +
+            [f"{f}: {why}. For the model, use the model pack or the Model folder instead." for f, why in found])
 
 
 # ---------------------------------------------------------------- routes

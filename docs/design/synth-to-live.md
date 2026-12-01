@@ -19,9 +19,14 @@ person kept (`keep rows: option labels`). Flags name the table and the kind of s
 
 ## Data classes
 
-- **public**: no limits. **internal**: the default; live DAX allowed. **restricted**: the report must sit on the
-  synthetic model (`PBIK_Synthetic`); while it is bound live (`.pbik/bind/state.json`) `pbik desktop screenshot` and
-  run-dax.ps1 refuse (`pbik project class --guard`).
+- **public**: no limits. **internal**: the default; live DAX allowed. **restricted**: the report is designed on the
+  synthetic model (`PBIK_Synthetic`) only. It CAN be bound live to the real published model, but only by a person,
+  through the name-map and go-live approval windows (v1.13.2; a production report has done this). While it is bound
+  live (`.pbik/bind/state.json`), it is locked: `pbik desktop screenshot`, run-dax.ps1, the numbers audit and every
+  other query refuse (`pbik project class --guard`) until a person switches it back to the made-up model (the "Back
+  to the synthetic model" window; `pbik bind local` asks a person too).
+- **not known** (classSource unknown): every pbik step refuses with one plain question until the class is stated
+  (v1.13.2), and it never goes live.
 
 ## Commands
 

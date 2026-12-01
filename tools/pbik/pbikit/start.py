@@ -82,10 +82,10 @@ def say(d):
         out.append(f"You gave me {len(what)} thing(s): " + "; ".join(what) + ".")
     else:
         out.append("There's nothing in the Reference folder yet.")
-    for n in d["refused"]:
-        out.append(f"warning: I won't read {n}: it can hold data. Take it out of the Reference folder"
-                   + (" and save the report as a Power BI project instead." if n.lower().endswith((".pbix", ".pbit"))
-                      else "."))
+    for n in d["refused"]:                       # v1.13.2: set aside, never read; the request carries on
+        out.append(f"{n}: set aside, never read (it can hold data)"
+                   + ("; to use that report, save it as a Power BI project and put its .Report folder here instead."
+                      if n.lower().endswith((".pbix", ".pbit")) else "; nothing else needs to change."))
     out.append(f"Path: {PLAIN[d['path']]}.")
     if d["path"] == "starter layouts" and d["requirements"]:     # v1.13.1: show, don't ask
         out.append("next: I'll take what the report is for from your requirements, pick the starter layout that "
@@ -148,7 +148,7 @@ def check(root):
         lines.append("Reference: empty. (A wireframe, screenshot, requirements or an existing report goes in the "
                      "Reference folder.)")
     for n in d["refused"]:
-        lines.append(f"warning: I won't read {n} in the Reference folder: it can hold data.")
+        lines.append(f"Reference: {n} set aside, never read (it can hold data); the rest carries on.")
     lines += drops.old_lines(root)
     if not model and not contract and not own and route not in ("C", "D"):
         lines.append("next: put the model in the Model folder and say done")

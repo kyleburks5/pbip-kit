@@ -165,13 +165,15 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
     root = pathlib.Path(root).resolve()
     if gate not in SM.GATES:
         raise GateError(f"unknown gate {gate!r}")
-    from . import projects as PJ                # v1.13: route A has no windows; restricted or unknown never goes live
+    from . import projects as PJ                # v1.13: route A has no windows; unknown never goes live
     if PJ.privacy_mode(root) and gate in ("synth-approve", "map-approve", "model-approve", "bind-live", "bind-local"):
         raise GateError("no approval window is needed: this report is built on your own Power BI project and data")
-    if gate == "bind-live" and DC.read_project(root).get("dataClass") == "restricted" or \
-            gate == "bind-live" and DC.read_project(root).get("classSource") == "unknown":
-        raise GateError("this report stays on made-up data: its data is restricted or its classification isn't "
-                        "known, so I won't connect it to the real model")
+    # v1.13.2: restricted data designs on made-up data only, but a person may connect the finished report to the real
+    # published model through the name-map and go-live windows; while live, queries, audits and screenshots stop
+    # (dataclass_.guard) until a person switches back. A project whose class isn't known never goes live.
+    if gate == "bind-live" and DC.read_project(root).get("classSource") == "unknown":
+        raise GateError("this report's data class isn't known yet, so I won't connect it to the real model: say "
+                        "whether its data is public, internal or restricted first")
     args = {k: v for k, v in dict(report=report, pack=pack, from_=from_, workspace=workspace, model=model, mid=mid,
                                   to_class=to_class, to=to).items() if v}
     details = ""
@@ -292,6 +294,24 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
     write_json(gate_dir(root) / f"{gate}.json", doc)
     (gate_dir(root).parent / ".gitignore").write_text("*\n", encoding="utf-8")
     return doc
+
+
+WARN_LINE = ("{n} name(s) here may hold personal data (the company's warning list), e.g. {ex}. Yes also confirms "
+             "that none of them holds personal data; if one does, say No and ask for the data class to be raised.")
+
+
+def warning_check(gate, root, args):
+    """(line, [names]) when the model is (or is about to be) classed internal and has names on the layer's warning
+    list (layer.json policy.warningNames), else None. Names only, never values."""
+    from . import layers as LY
+    cls = args.get("to_class") if gate == "class-lower" else DC.data_class(root)
+    if gate not in ("synth-approve", "model-approve", "class-lower", "bind-live", "pack-register") or cls != "internal":
+        return None
+    c = read_json(specs(root) / "contract.json")
+    hits = LY.warning_matches(root, c)
+    if not hits:
+        return None
+    return WARN_LINE.format(n=len(hits), ex=_first(hits)), [f"Warning name: {x}" for x in hits]
 
 
 def current_hash(gate, root, args):

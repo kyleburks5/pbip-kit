@@ -29,8 +29,15 @@ in the plan list and use it for the build; the person can change it (`--set`). I
 the kit folder itself.
 
 ## 0b. The route (v1.13, before anything else in a project)
-`pbik start route`: say its one line as it is. It refuses data in the Reference folder (pass its lines on and stop
-until the files are moved). Its QUESTION ("What's this report for?", only for an empty project) is the one question
+When the person's first words are a request ("build a report on <model> from this wireframe, use my earlier report
+for measures"), run `pbik start request "<their words>"` first (v1.13.2): it saves the brief, copies (never moves)
+any report or file they name into the Reference folder, cleans every reference, finds the model's pack (and says
+plainly when it needs registering again: then open that one window), picks the route, reads the earlier report's
+measures, and raises the live-connection choice; say its lines as they are, put its Key choice in the plan
+(`pbik plan show --key`), and go on to the plan picture.
+`pbik start route`: say its one line as it is. References never stop the flow (v1.13.2): it cleans them
+(`pbik references`) and sets data files aside unread; pass its lines on and carry on. Read references only from
+.pbik/references, never the Reference folder itself. Its QUESTION ("What's this report for?", only for an empty project) is the one question
 allowed before the plan picture. When the person types what the report is for in the chat, save it as the brief
 (`pbik start brief "<their words>"`); never ask them to make a file. Route A (their own project with its data): no
 approval windows, no screenshots, no data values, no queries; adding a measure to their model is one line in the

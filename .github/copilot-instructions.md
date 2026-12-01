@@ -17,7 +17,11 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
   project is. One folder = one project: a fresh copy of the kit becomes the project (`pbik project setup`); never build
   in the master kit. When someone asks for a dashboard, follow .claude/commands/start.md (the main flow).
 - Never open the Model folder (it may hold data; the old design/reference/model is never read): run
-  `pbik model intake`, which deletes data files first. Never open File Explorer: name the Model or Reference folder.
+  `pbik model intake`, which lists data files and asks (it never deletes or reads them). Never open File Explorer:
+  name the Model or Reference folder.
+- Never move a person's files: anything outside the project (other reports, their folders) is only ever copied in,
+  never moved, renamed, changed or deleted (the hook blocks it). Read references only as cleaned copies
+  (`pbik references`): data values replaced, data files set aside and never read; a reference never stops the flow.
 - Canvas 1920x1080 (custom page size), 32px margin, 12-column grid, 24px gutters. Compute positions from the grid.
 - Read design/tokens.json before styling. Never hardcode colors or fonts.
 - Use only the powerbi-authoring modeling MCP server for model changes, plus the daxlib-mcp server (.mcp.json) only to
@@ -111,8 +115,9 @@ row-level access isn't cleared): /model recommends one and records it in design/
 modes, their provisional thresholds and what every mode keeps are in docs/lessons/audit-modes.md.
 
 ## Lessons
-When a fix works, propose a lesson where docs/lessons/README.md places it (a check first; here only if it applies to
-every session; one in, one out) and wait for approval. Lessons are Rule / Why / Enforced by / Source with an ID, in
+When a fix works, search first (`python tools/lessons.py search "<draft rule>"`), then propose a lesson where
+docs/lessons/README.md places it (a check first; here only if it applies to every session; one in, one out) and wait
+for approval. Lessons are Rule / Why / Enforced by / Source with an ID, in
 docs/lessons/<topic>.md (dax, build, cards, slicers, charts, accessibility, audit-modes), each with an index; update a
 lesson rather than add a duplicate, and never put a PROJECT-ONLY lesson in the kit. `python tools/lessons.py check`
 (in the tests) enforces the format and the budgets. `/tidy` merges, retires and flags, never deletes.
@@ -234,6 +239,20 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   name, `'control.tileRadius'`) took no clicks, and a template's leftover `syncGroup` tied slicers on different
   fields together; the button-slicer template is now a clean harvest of one made in Desktop (no formatting), pbik
   build resolves or rejects token names, and validate flags both.
+- Temp files (v1.13.2, work laptop): an agent's shell may have its own per-session TEMP that PowerShell, Desktop and
+  later sessions can't see (and that is cleared when the session ends). pbik writes query files and other temp files
+  in the kit's own temp folder (`~/.pbik/tmp`, PBIK_TEMP; `pbikit.slicerfit.kit_temp()`), never `tempfile.gettempdir()`.
+- Two Desktops open (v1.13.2): the bridge and the DAX runner can't guess which one: `pbik desktop --pid <id> ...`
+  (the PBIDesktop.exe id from Task Manager > Details), `pbik desktop port --pid <id>`, run-dax.ps1 `-ProcessId <id>`.
+  The port comes from the running Analysis Services process, never from a port file (a closed Desktop leaves one).
+- Screenshot fallback (v1.13.2): page-exact screenshots need the bridge's capture v2 (`--region`). When it isn't
+  there (an older Desktop, or the bridge is off), capture v1 gives the visible canvas with the Filters strip, and
+  without any bridge the person takes one PNG per page by hand (see "When the Desktop Bridge is missing"); either
+  way review.md says "not page-exact" and the fidelity check is skipped.
+- HTML Content (v1.13.2, from the kit's own build rules, still "verify in Desktop"): it is a custom visual (ladder
+  step 4: the IT check and the fallback register first); its measure returns HTML as Text; pbik turns on
+  `compatibility.legacyRendering`; under 43px tall it shows nothing (build and validate warn); a page exported to PDF
+  or PowerPoint draws only certified visuals, so it needs a fallback there.
 
 ---
 

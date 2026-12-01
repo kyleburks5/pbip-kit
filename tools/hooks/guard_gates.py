@@ -5,7 +5,8 @@ r"""Claude Code PreToolUse hook for the approval window (docs/design/phase1-usab
 - While an approval window is open (~/.pbik/gate-window.json), shell commands that drive windows or keys (SendKeys,
   UI Automation, SendInput, AppActivate, pywinauto, pyautogui) are blocked: only a person answers the window.
 
-Copilot has no hooks: it relies on the rule. Exit 2 blocks the tool call and tells the agent why.
+v1.13.2: tools/hooks/agent_hook.py runs it for Claude Code and VS Code Copilot alike. Exit 2 blocks the tool call
+and tells the agent why.
 """
 import datetime, json, os, pathlib, re, sys
 
@@ -28,11 +29,8 @@ def window_open():
     return (datetime.datetime.now() - at).total_seconds() / 60 < WINDOW_MINUTES
 
 
-def main():
-    try:
-        event = json.loads(sys.stdin.read() or "{}")
-    except ValueError:
-        return 0
+def decide(event):
+    """0 (let it run) or 2 (blocked, the reason on stderr) for one tool-call event in Claude Code's shape."""
     tool = str(event.get("tool_name", ""))
     if SCREEN.search(tool):
         d = user_dir()
@@ -47,6 +45,14 @@ def main():
                   "for the answer (pbik gate wait).", file=sys.stderr)
             return 2
     return 0
+
+
+def main():
+    try:
+        event = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        return 0
+    return decide(event)
 
 
 if __name__ == "__main__":

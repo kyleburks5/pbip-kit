@@ -665,7 +665,7 @@ class InteractionCountTests(Tmp):
 
     def test_the_hook_is_registered(self):
         d = json.loads((KIT / ".claude" / "settings.json").read_text(encoding="utf-8"))
-        self.assertIn("count_messages.py", json.dumps(d["hooks"]["UserPromptSubmit"]))
+        self.assertIn("'agent_hook','count'", json.dumps(d["hooks"]["UserPromptSubmit"]).replace("\\", ""))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

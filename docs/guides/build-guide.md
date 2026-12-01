@@ -20,8 +20,10 @@ every approval.
 | Only requirements, pictures or a wireframe | the **Reference** folder, or just say what the report is for in the chat | makes a made-up model from your requirements (no approval window); real data comes later |
 | An existing report to improve (its report folder) | the **Reference** folder | reads it, scores it, then you choose "polish" (keeps its layout, titles and comparisons) or "redesign" |
 
-If the data is restricted, or nobody has said how sensitive it is, the kit never uses the real data: it builds on a
-made-up copy and tells you why.
+If the data is restricted, the kit designs on a made-up copy only; when the report is done, you can connect it to
+the real published model yourself, in the matching and go-live windows. While it is connected, the kit runs no
+queries, checks or screenshots until you switch it back to the made-up copy. If nobody has said how sensitive the
+data is, the kit asks first and does nothing else until you say.
 
 <!-- slot: model-notes -->
 
