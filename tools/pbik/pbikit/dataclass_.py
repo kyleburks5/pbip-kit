@@ -75,8 +75,28 @@ def guard(root, action):
     return None if ok else why
 
 
+LOCKED = ("the report is bound to the live model ({model}), so it is locked: no queries, audits or screenshots "
+          "until a person switches it back to the made-up model (the 'Back to the synthetic model' window)")
+
+
+def live_locked(root):
+    """v1.13.2: the lock after going live on guarded data (restricted, a class the layer guards, or a model holding a
+    name on the layer's restricted-data list): the reason, or None. Only a person lifts it (bind-local window)."""
+    from . import layers as LY
+    st = bind_state(root)
+    if not (st and st.get("mode") == "live"):
+        return None
+    cls = data_class(root)
+    if cls in LY.guarded_classes() or read_project(root).get("classSource") == "unknown" or             LY.restricted_matches(root):
+        return LOCKED.format(model=st.get("model") or "the published model")
+    return None
+
+
 def _class_guard(root, action):
     from . import layers as LY                  # v1.12.6: a layer may guard more classes, and names restricted data
+    locked = live_locked(root)
+    if locked:
+        return f"{data_class(root)} data: {locked}"
     cls = data_class(root)
     hits = LY.restricted_matches(root) if cls != "restricted" else []
     if cls not in LY.guarded_classes() and not hits:
@@ -84,35 +104,82 @@ def _class_guard(root, action):
     if cls != "restricted":
         why = (f"restricted data ({', '.join(hits[:3])}, on the layer's restricted-data list)" if hits else
                f"{cls} project (the layer keeps {cls} reports on the made-up model for screenshots and DAX)")
-        st = bind_state(root)
-        if st and st.get("mode") == "live":
-            return (f"{why}: the report is bound to the live model ({st.get('model')}); no {action} while live. Run "
-                    "`pbik bind local` first")
         if not synthetic_models(root):
             return f"{why}: no synthetic model (`pbik synth generate`), so no {action}"
         return None
-    st = bind_state(root)
-    if st and st.get("mode") == "live":
-        return (f"restricted project: the report is bound to the live model ({st.get('model')}); no {action} "
-                "while live. Run `pbik bind local` first")
     if not synthetic_models(root):
         return f"restricted project: no synthetic model (`pbik synth generate`), so no {action}"
     return None
 
 
+def made_up_only(root):
+    """True when queries and screenshots may only ever see the made-up model (run-dax.ps1 then checks the open
+    model carries the PBIK_Synthetic mark: v1.13.2)."""
+    from . import layers as LY
+    return data_class(root) in LY.guarded_classes() or read_project(root).get("classSource") == "unknown" or         bool(LY.restricted_matches(root))
+
+
+# v1.13.2: environment variables any agent's shell sets. A person answers person-only steps in a terminal of their
+# own (Windows Terminal, PowerShell): never in an editor's or agent's terminal, where an agent could type the answer.
+AGENT_ENV = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "TERM_PROGRAM", "VSCODE_PID", "VSCODE_IPC_HOOK_CLI",
+             "VSCODE_GIT_IPC_HANDLE", "VSCODE_INJECTION", "GITHUB_COPILOT", "COPILOT_AGENT", "COPILOT_CLI",
+             "CURSOR_TRACE_ID", "CURSOR_AGENT", "AIDER", "CODEX_SANDBOX", "CLINE_ACTIVE", "WINDSURF", "PBIK_AGENT")
+# v1.13.2: tests never read the terminal (tools/run_tests.py sets this; so does every test file's runner)
+NO_PROMPT = "PBIK_NO_PROMPT"
+
+
+def agent_terminal(env=None):
+    """The name of the agent or editor terminal this runs in, or None. TERM_PROGRAM counts only for editors
+    (vscode, cursor ...); Windows Terminal and a plain console set none of these."""
+    env = os.environ if env is None else env
+    for k in AGENT_ENV:
+        v = env.get(k)
+        if not v:
+            continue
+        if k == "TERM_PROGRAM" and v.lower() in ("windows_terminal", "apple_terminal", "iterm.app", "wezterm",
+                                                 "tmux", "screen", "alacritty", "ghostty", "kitty"):
+            continue
+        return f"{k}={v}" if k == "TERM_PROGRAM" else k
+    return None
+
+
+def under_test():
+    """True inside the kit's tests: they must never wait for a person."""
+    if os.environ.get(NO_PROMPT):
+        return True
+    main = pathlib.Path(sys.argv[0] if sys.argv and sys.argv[0] else "").name.lower()
+    return main.startswith("test_") or main in ("pytest", "py.test", "unittest") or "unittest" in main
+
+
 def person_present():
-    """True when a person is at the terminal: stdin is a TTY and this isn't an agent's shell (CLAUDECODE)."""
-    return sys.stdin is not None and sys.stdin.isatty() and not os.environ.get("CLAUDECODE")
+    """True only when a person is at a terminal of their own: stdin is a TTY, no agent or editor terminal, not a test.
+    Any doubt counts as an agent (v1.13.2: a Copilot terminal in VS Code used to count as a person)."""
+    if under_test() or agent_terminal():
+        return False
+    try:
+        return sys.stdin is not None and sys.stdin.isatty()
+    except (AttributeError, ValueError, OSError):
+        return False
 
 
 def confirm(prompt, expected, ask=None):
-    """Ask a person to type `expected` (case-sensitive). `ask` (tests) replaces the terminal prompt."""
+    """Ask a person to type `expected` (case-sensitive). `ask` (tests, the approval window) replaces the terminal
+    prompt. Empty input, end of input or an interrupted prompt is "no"."""
     if ask is None:
         if not person_present():
-            raise Refused("person-only step: run it yourself in a terminal (an agent can't approve it)")
+            where = agent_terminal()
+            raise Refused("person-only step: a person approves it in the approval window, or types it in a terminal "
+                          "of their own (an agent can't approve it" + (f"; this is an agent's terminal: {where}"
+                                                                         if where else "") + ")")
         ask = input
-    got = ask(f"{prompt}\nType {expected} to confirm: ")
-    if (got or "").strip() != expected:
+    try:
+        got = ask(f"{prompt}\nType {expected} to confirm: ")
+    except (EOFError, KeyboardInterrupt, OSError):
+        got = ""
+    got = (got or "").strip()
+    if not got:
+        raise Refused("not confirmed (nothing was typed: that counts as no)")
+    if got != expected:
         raise Refused(f"not confirmed (expected {expected!r})")
     return True
 

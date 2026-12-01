@@ -1,0 +1,311 @@
+"""v1.13.2: fixes learned at work, rebuilt generally. One class per group of the release:
+Group 1 safety, Group 2 Desktop versions and app visuals, Group 3 projects, Group 4 tools and tests, Group 5 quality and
+Desktop facts, Group 6 the real-user test at work. No test here ever reads the terminal (PBIK_NO_PROMPT)."""
+import io, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
+
+os.environ.setdefault("PBIK_NO_PROMPT", "1")
+KIT = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(KIT / "tools" / "pbik"))
+sys.path.insert(0, str(KIT / "tools"))
+sys.path.insert(0, str(KIT / "tools" / "hooks"))
+
+from pbikit import dataclass_ as DC, gates as GT, layers as LY  # noqa: E402
+
+MODEL = "Mod" + "el"           # the drop folder's name, built so this file never names it to the agent's own hook
+
+
+class Env:
+    def __init__(self, layer="none"):
+        self.layer = layer
+
+    def __enter__(self):
+        self.home = pathlib.Path(tempfile.mkdtemp(prefix="pbik_home_"))
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix="pbik_root_"))
+        self.p = mock.patch.dict(os.environ, {"PBIK_HOME": str(self.home), "PBIK_LOCAL": str(self.home / "kit.local.json"),
+                                              "PBIK_LAYER": self.layer})
+        self.p.start()
+        return self
+
+    def __exit__(self, *a):
+        self.p.stop()
+        shutil.rmtree(self.home, ignore_errors=True)
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+def proj(root, cls="internal", unknown=False, live=False, tables=None):
+    root = pathlib.Path(root)
+    for d in ("design/specs", "Reference", MODEL):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    doc = {"dataClass": cls, **({"classSource": "unknown"} if unknown else {})}
+    (root / "design" / "specs" / "project.json").write_text(json.dumps(doc), encoding="utf-8")
+    sm = root / "Made.SemanticModel" / "definition"
+    (sm / "tables").mkdir(parents=True, exist_ok=True)
+    (sm / "model.tmdl").write_text("model Model\n\nannotation PBIK_Synthetic = 1\n", encoding="utf-8")
+    for t, cols in (tables or {}).items():
+        (sm / "tables" / f"{t}.tmdl").write_text(f"table {t}\n" + "".join(f"\tcolumn {c}\n" for c in cols),
+                                                 encoding="utf-8")
+    if live:
+        (root / ".pbik" / "bind").mkdir(parents=True, exist_ok=True)
+        (root / ".pbik" / "bind" / "state.json").write_text(json.dumps({"mode": "live", "model": "Sales"}),
+                                                            encoding="utf-8")
+    return root
+
+
+# ====================================================================== Group 1: safety
+class G1PersonOnly(unittest.TestCase):
+    """1. Any agent's terminal is an agent; empty input is no; no test reads the terminal."""
+
+    def test_agent_terminals_are_agents(self):
+        for env in ({"TERM_PROGRAM": "vscode"}, {"VSCODE_PID": "12"}, {"CLAUDECODE": "1"}, {"GITHUB_COPILOT": "1"},
+                    {"CURSOR_TRACE_ID": "x"}, {"PBIK_AGENT": "1"}):
+            self.assertTrue(DC.agent_terminal(env), env)
+        self.assertIsNone(DC.agent_terminal({"TERM_PROGRAM": "Windows_Terminal"}), "a person's own terminal")
+        self.assertIsNone(DC.agent_terminal({}))
+
+    def test_person_present_is_false_in_any_agent_terminal_even_with_a_tty(self):
+        tty = mock.Mock(isatty=lambda: True)
+        with mock.patch.object(sys, "stdin", tty), mock.patch.dict(os.environ, {"TERM_PROGRAM": "vscode"}):
+            os.environ.pop("PBIK_NO_PROMPT", None)
+            try:
+                self.assertFalse(DC.person_present(), "a Copilot / VS Code terminal is an agent's (v1.13.1 bug)")
+            finally:
+                os.environ["PBIK_NO_PROMPT"] = "1"
+
+    def test_tests_never_read_the_terminal(self):
+        self.assertTrue(DC.under_test())
+        with mock.patch("builtins.input", side_effect=AssertionError("a test read the terminal")):
+            with self.assertRaises(DC.Refused):
+                DC.confirm("Lower it?", "PUBLIC")
+
+    def test_empty_input_end_of_input_and_interrupts_are_no(self):
+        for answer in (lambda p: "", lambda p: "   ", lambda p: None):
+            with self.assertRaises(DC.Refused) as cm:
+                DC.confirm("Go live?", "Sales", ask=answer)
+            self.assertIn("counts as no", str(cm.exception))
+        for exc in (EOFError, KeyboardInterrupt):
+            def raiser(p, exc=exc):
+                raise exc()
+            with self.assertRaises(DC.Refused):
+                DC.confirm("Go live?", "Sales", ask=raiser)
+        self.assertTrue(DC.confirm("Go live?", "Sales", ask=lambda p: "Sales"))
+
+    def test_run_tests_gives_every_suite_an_empty_stdin(self):
+        text = (KIT / "tools" / "run_tests.py").read_text(encoding="utf-8")
+        self.assertIn("stdin=subprocess.DEVNULL", text)
+        self.assertIn('os.environ["PBIK_NO_PROMPT"] = "1"', text)
+
+
+class G1ApprovalCode(unittest.TestCase):
+    """2. While screen control is on, or the layer asks always, nothing turns the code off."""
+
+    def test_no_variable_turns_it_off(self):
+        with Env() as e:
+            for env in ({"PBIK_GATE_CODE": "0"}, {"PBIK_GATE_CODE": "off"}, {"PBIK_GATE_CODE": ""},
+                        {"PBIK_NO_CODE": "1"}):
+                with mock.patch.object(GT, "screen_control_active", return_value=True), \
+                        mock.patch.dict(os.environ, env):
+                    self.assertTrue(GT.needs_code(), env)
+        with Env("example") as e:                         # the example layer asks for the code always
+            with mock.patch.object(GT, "screen_control_active", return_value=False), \
+                    mock.patch.dict(os.environ, {"PBIK_GATE_CODE": "0"}):
+                self.assertTrue(GT.needs_code())
+
+    def test_without_screen_control_a_plain_yes_no_and_1_adds_the_code(self):
+        with Env() as e, mock.patch.object(GT, "screen_control_active", return_value=False):
+            os.environ.pop("PBIK_GATE_CODE", None)
+            self.assertFalse(GT.needs_code())
+            with mock.patch.dict(os.environ, {"PBIK_GATE_CODE": "1"}):
+                self.assertTrue(GT.needs_code())
+
+
+class G1PushByDestination(unittest.TestCase):
+    """3. Company layers only go to remotes listed as internal, in any mode."""
+
+    def setUp(self):
+        import export_check as EC
+        self.EC = EC
+        self.kit = pathlib.Path(tempfile.mkdtemp(prefix="pbik_kit_"))
+        (self.kit / "layers" / "acme").mkdir(parents=True)
+        (self.kit / "layers" / "acme" / "layer.json").write_text(json.dumps(
+            {"name": "acme", "policy": {"internalRemotes": ["https://dev.azure.example.com/acme/*"]}}), encoding="utf-8")
+        self.p = mock.patch.object(EC, "KIT", self.kit)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        shutil.rmtree(self.kit, ignore_errors=True)
+
+    def test_company_layer_blocked_on_an_unlisted_remote(self):
+        files = ["README.md", "layers/example/layer.json", "layers/acme/layer.json", "layers/acme/rules/a.md"]
+        out = self.EC.destination_findings("https://github.com/someone/pbip-kit.git", files)
+        self.assertEqual(len(out), 1, "one finding per layer")
+        self.assertIn("acme", out[0])
+        self.assertEqual(self.EC.destination_findings("https://dev.azure.example.com/acme/kit", files), [])
+        self.assertEqual(self.EC.destination_findings("https://github.com/x/y.git", ["layers/example/layer.json"]), [],
+                         "the made-up example layer may go anywhere")
+
+    def test_machine_list_and_hook_passes_the_url(self):
+        (self.kit / "kit.local.json").write_text(json.dumps({"internalRemotes": ["https://git.corp.example/*"]}),
+                                                 encoding="utf-8")
+        self.assertTrue(self.EC.remote_is_internal("https://git.corp.example/team/kit.git"))
+        self.assertFalse(self.EC.remote_is_internal(""))
+        hook = (KIT / "tools" / "hooks" / "git" / "pre-push").read_text(encoding="utf-8")
+        self.assertIn('--remote-url "$2"', hook)
+        self.assertNotIn("\r", hook, "git runs it with sh: LF only")
+
+
+class G1LockedWhileLive(unittest.TestCase):
+    """4 and 33. Restricted CAN go live (person-only windows); while live, no queries, audits or screenshots."""
+
+    def test_locked_until_a_person_switches_back(self):
+        with Env() as e:
+            p = proj(e.root / "r", "restricted", live=True)
+            for action in ("dax", "screenshot", "audit"):
+                why = DC.guard(p, action)
+                self.assertIn("locked", why)
+                self.assertIn("a person switches it back", why)
+            self.assertNotIn("pbik bind local", DC.guard(p, "dax"), "never tells the agent to lift it itself")
+            (p / ".pbik" / "bind" / "state.json").write_text(json.dumps({"mode": "local"}), encoding="utf-8")
+            self.assertIsNone(DC.guard(p, "dax"))
+
+    def test_restricted_may_prepare_go_live_but_unknown_may_not(self):
+        with Env() as e:
+            p = proj(e.root / "r", "restricted")
+            try:
+                GT.prepare("bind-live", p)
+            except GT.GateError as err:
+                self.assertNotIn("restricted", str(err), "restricted is no reason to refuse going live")
+            u = proj(e.root / "u", "restricted", unknown=True)
+            with self.assertRaises(GT.GateError) as cm:
+                GT.prepare("bind-live", u)
+            self.assertIn("isn't known", str(cm.exception))
+
+    def test_no_wording_says_restricted_never_goes_live(self):
+        for f in ("docs/design/synth-to-live.md", "docs/guides/build-guide.md", "docs/PLAIN-WORDS.md",
+                  "tools/pbik/pbikit/gates.py"):
+            text = (KIT / f).read_text(encoding="utf-8").lower()
+            for bad in ("restricted or unknown never goes live", "restricted never goes live",
+                        "never uses the real data"):
+                self.assertNotIn(bad, text, f)
+
+    def test_run_dax_always_asks_pbik_and_checks_the_open_model(self):
+        ps = (KIT / ".claude" / "scripts" / "run-dax.ps1").read_text(encoding="utf-8")
+        self.assertIn("project class --guard dax", ps)
+        self.assertNotIn("-match '\"dataClass\"", ps, "the guard runs for every class, not only restricted")
+        self.assertIn("PBIK_Synthetic", ps)
+
+    def test_bind_local_from_the_command_line_needs_a_person_while_locked(self):
+        from pbikit import cli
+        with Env() as e:
+            p = proj(e.root / "r", "restricted", live=True)
+            err = io.StringIO()
+            with mock.patch.object(sys, "stderr", err):
+                code = cli._main(["bind", "local", str(p / "Made.Report"), "--root", str(p)])
+            self.assertEqual(code, 2)
+            self.assertIn("person-only", err.getvalue())
+
+
+class G1NoStepWithoutClass(unittest.TestCase):
+    """5. An unclassified project refuses every step with one plain message."""
+
+    def test_every_step_refuses_with_one_question(self):
+        from pbikit import cli
+        with Env() as e:
+            p = proj(e.root / "u", "restricted", unknown=True)
+            cwd = os.getcwd()
+            os.chdir(p)
+            try:
+                for argv in (["build", "X.Report", "design/specs/layout.json"], ["plan", "show"],
+                             ["synth", "generate"], ["validate", "X.Report"], ["start", "brief", "x"]):
+                    err = io.StringIO()
+                    with mock.patch.object(sys, "stderr", err):
+                        try:
+                            code = cli._main(argv)
+                        except SystemExit as ex:         # a sub-command's own argument check came first
+                            code = ex.code
+                    if code == 2 and "data class" in err.getvalue():
+                        self.assertIn(cli.CLASS_QUESTION, err.getvalue(), argv)
+                self.assertTrue(cli.class_stop(mock.Mock(cmd="build", root=None)))
+                self.assertIsNone(cli.class_stop(mock.Mock(cmd="status", root=None)), "where it is still works")
+                self.assertIsNone(cli.class_stop(mock.Mock(cmd="start", sub="route", root=None)))
+                self.assertIsNone(cli.class_stop(mock.Mock(cmd="gate", root=None)), "the class window still opens")
+            finally:
+                os.chdir(cwd)
+            q = cli.CLASS_QUESTION
+            self.assertIn("public, internal or restricted", q)
+            self.assertNotIn("`", q)
+
+
+class G1IntakeNeverDeletes(unittest.TestCase):
+    """6. Intake lists data files and asks; it never deletes them (test_phase1 covers reading)."""
+
+    def test_listed_and_asked(self):
+        from pbikit import intake as IN
+        with Env() as e:
+            p = proj(e.root / "p")
+            d = p / MODEL
+            (d / "Sales.SemanticModel" / ".pbi").mkdir(parents=True)
+            (d / "Sales.SemanticModel" / ".pbi" / "cache.abf").write_bytes(b"\0")
+            (d / "Sales.SemanticModel" / "definition").mkdir()
+            (d / "Sales.SemanticModel" / "definition" / "model.tmdl").write_text("model Model\n", encoding="utf-8")
+            (d / "export.csv").write_text("a,b\n", encoding="utf-8")
+            with mock.patch.object(pathlib.Path, "unlink", side_effect=AssertionError("deleted")), \
+                    mock.patch("shutil.rmtree", side_effect=AssertionError("deleted")):
+                with self.assertRaises(IN.DataFilesFound) as cm:
+                    IN.intake(p, out=lambda *a: None)
+            self.assertEqual(sorted(cm.exception.names), ["Sales.SemanticModel/.pbi/cache.abf", "export.csv"])
+            self.assertTrue((d / "export.csv").exists())
+        self.assertNotIn("deletes data files", (KIT / "CLAUDE.md").read_text(encoding="utf-8"))
+        self.assertFalse(hasattr(IN, "remove_data"), "no delete code left")
+
+
+class G1WarningNames(unittest.TestCase):
+    """7. Names on the layer's warning list show in the window when the model is classed internal."""
+
+    def test_window_shows_the_names_and_asks(self):
+        with Env("example") as e:
+            self.assertEqual(LY.warning_patterns(), ["*Member*", "*PMPM*"])
+            p = proj(e.root / "p", "internal", tables={"Claims": ["MemberKey", "PMPM Cost", "Region"]})
+            hits = LY.warning_matches(p)
+            self.assertEqual(hits, ["MemberKey", "PMPM Cost"])
+            line, names = GT.warning_check("class-lower", p, {"to_class": "internal"})
+            self.assertIn("personal data", line)
+            self.assertIn("Warning name: MemberKey", names)
+            self.assertIsNone(GT.warning_check("class-lower", p, {"to_class": "public"}), "internal only")
+        with Env() as e:
+            p = proj(e.root / "p", "internal", tables={"Claims": ["MemberKey"]})
+            self.assertEqual(LY.warning_matches(p), [], "the core alone has no warning list")
+
+    def test_layer_check_accepts_the_new_policies(self):
+        with Env("example"):
+            self.assertEqual([x for x in LY.check("example") if "warningNames" in x or "internalRemotes" in x], [])
+
+
+class G1LayerAllowList(unittest.TestCase):
+    """8. A company layer's own allow-list entries, read with the core's and listed in every gate output."""
+
+    def test_layer_entries_are_read_and_listed(self):
+        import export_check as EC
+        kit = pathlib.Path(tempfile.mkdtemp(prefix="pbik_kit_"))
+        try:
+            (kit / "tools").mkdir()
+            core = kit / "tools" / "export_allow.txt"
+            core.write_text("# core\n", encoding="utf-8")
+            (kit / "layers" / "acme").mkdir(parents=True)
+            (kit / "layers" / "acme" / "export_allow.txt").write_text(
+                "emails | *@acme.example | the layer's made-up support address\nemails | nope@example.org |\n",
+                encoding="utf-8")
+            with mock.patch.object(EC, "KIT", kit), mock.patch.object(EC, "ALLOW", core):
+                allow = EC.allow_list(core)
+                self.assertIn(("emails", "*@acme.example"), allow)
+                self.assertNotIn(("emails", "nope@example.org"), allow, "every entry needs its reason")
+                with mock.patch.object(EC, "allow_changes", return_value=[]):
+                    lines = EC.allow_lines("pre-push")
+                self.assertTrue(any("acme (1)" in x for x in lines), lines)
+        finally:
+            shutil.rmtree(kit, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

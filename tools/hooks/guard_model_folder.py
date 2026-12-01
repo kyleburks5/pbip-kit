@@ -2,7 +2,8 @@ r"""Claude Code PreToolUse hook: the agent never reads the model drop folder its
 
 Blocks Read, Grep and Glob on the Model folder (the project's top-level `Model` drop folder, v1.7 one-folder setup) and
 on design/reference/model (projects made before it), and shell commands naming either unless they run pbik (which
-deletes data files before reading). Exit 2 blocks the tool call and tells the agent why.
+never reads data files; it lists them and asks, and never deletes them). Exit 2 blocks the tool call and tells
+the agent why.
 
 Works from any working folder (v1.7, A10): .claude/settings.json runs it by the project folder ($CLAUDE_PROJECT_DIR),
 relative paths are resolved against the event's `cwd` (so `..\model\x` from design\reference is caught), and it

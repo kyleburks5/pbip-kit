@@ -16,6 +16,8 @@ import argparse, fnmatch, os, pathlib, subprocess, sys, tempfile, time
 
 # v1.12.3: every suite runs with its own pbik home, never this machine's settings (target Desktop, preview visuals)
 os.environ.setdefault("PBIK_HOME", tempfile.mkdtemp(prefix="pbik_home_"))
+# v1.13.2: no test ever waits for a person: person-only prompts refuse, and every suite's stdin is empty
+os.environ["PBIK_NO_PROMPT"] = "1"
 # v1.12.6: nor this machine's kit.local.json. The core suites run on the core alone (no layer); the active layer's
 # own suites run with it (PBIK_LAYER set by the caller wins, e.g. the layers suite's tests).
 _KIT = pathlib.Path(__file__).resolve().parents[1]
@@ -39,7 +41,7 @@ SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests
           ("patterns", "tools/patterns/test_patterns.py"),
           ("wireframe", "design/scripts/test_wireframe.py"), ("design", "design/scripts/test_design.py"),
           ("layers", "tools/pbik/tests/test_layers.py"), ("v113", "tools/pbik/tests/test_v113.py"),
-          ("v1131", "tools/pbik/tests/test_v1131.py"),
+          ("v1131", "tools/pbik/tests/test_v1131.py"), ("v1132", "tools/pbik/tests/test_v1132.py"),
           ("kit", "tools/tests/test_kit.py")]
 
 
@@ -56,7 +58,7 @@ def layer_suites(root=KIT):
 SUITES += layer_suites()
 os.environ["PBIK_LAYER"] = "none"                             # every core suite: the core alone
 ALL = [n for n, _ in SUITES]
-PBIK_CORE = ["pbik", "synth", "bind", "live", "layout", "phase1", "v17", "v111", "v112", "walkthrough", "udf"]
+PBIK_CORE = ["pbik", "synth", "bind", "live", "layout", "phase1", "v17", "v111", "v112", "walkthrough", "udf", "v1132"]
 # a changed path (glob; the first match wins) -> the suites that test it
 RELATED = [("tools/run_tests.py", ALL),
            ("tools/pbik/tests/test_pbik.py", ["pbik"]), ("tools/pbik/tests/test_synth.py", ["synth"]),
@@ -85,6 +87,7 @@ RELATED = [("tools/run_tests.py", ALL),
            ("tools/pbik/pbikit/kpicards.py", ["layout", "pbik"]),
            ("tools/pbik/pbikit/layers.py", ["layers", "kit"]), ("tools/pbik/pbikit/core.py", ["layers", "kit"]),
            ("tools/pbik/tests/test_layers.py", ["layers"]), ("tools/pbik/tests/test_v113.py", ["v113"]),
+           ("tools/pbik/tests/test_v1132.py", ["v1132"]), ("tools/hooks/*", ["v1132", "phase1", "v17"]),
            ("tools/pbik/pbikit/setup.py", ["v113"]), ("tools/pbik/pbikit/updates.py", ["v113"]),
            ("tools/pbik/pbikit/projects.py", ["v113"]), ("tools/pbik/pbikit/selfhelp.py", ["v113"]),
            ("tools/pbik/pbikit/asks.py", ["v113"]), ("tools/pbik/pbikit/knownnumber.py", ["v113"]),
@@ -160,7 +163,8 @@ def main(argv=None):
     for name, cmd in runs:
         t = time.time()
         env = {**os.environ, "PBIK_LAYER": ACTIVE_LAYER} if name.startswith("layer:") else None
-        r = subprocess.run(cmd, cwd=KIT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+        r = subprocess.run(cmd, cwd=KIT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                           stdin=subprocess.DEVNULL)
         out = (r.stdout + r.stderr).strip().splitlines()
         tail = [x for x in out if x.startswith(("Ran ", "OK", "FAILED", "ok ", "FAIL ")) or "case(s) unchanged" in x]
         print(f"{'ok  ' if r.returncode == 0 else 'FAIL'} {name:11} {time.time() - t:5.0f}s  {' | '.join(tail[-3:])}")

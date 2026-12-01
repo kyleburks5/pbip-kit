@@ -10,7 +10,8 @@ The window shows the summary and a plain Yes / No (v1.7 walkthrough: the typed c
 opens in front of every other window. Only when screen control is active (computer use in a Claude Code chat in the
 last few minutes: the hook tools/hooks/guard_gates.py leaves a marker) does it also show a 4-character code drawn as a
 picture (made inside the window's own process, never written to a file, stdout or the log) and a box to type it: Yes
-then needs the code, and three wrong tries close it with nothing changed. PBIK_GATE_CODE=1 asks for the code always.
+then needs the code, and three wrong tries close it with nothing changed. PBIK_GATE_CODE=1 asks for the code always;
+nothing turns it off while screen control is on or the layer asks for it always (v1.13.2).
 On Yes the step is applied, logged in design/reviews/approvals.md, and the answer written to
 .pbik/gates/<gate>.result.json. Refusals: what is approved changed after it was prepared (hash); another approval
 window is open. Honest limit: without screen control an agent can't click the window (the hook also blocks key and
@@ -282,6 +283,10 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
         text = (f"Share the approved setup of {c['model']} (data class {DC.data_class(root)}) in the team folder. "
                 "Only people approved for this data class may do this.")
         h = _h(content_hash(c), str(to))
+    warn = warning_check(gate, root, args)            # v1.13.2: the layer's warning names, classed internal
+    if warn:
+        text = text.rstrip() + "\n\n" + warn[0]
+        details = "\n".join([*warn[1], *([details] if details else [])])
     doc = {"gate": gate, "task": SM.GATES[gate][0], "summary": text, "details": details, "hash": h, "args": args,
            "prepared": datetime.datetime.now().isoformat(timespec="seconds")}
     write_json(gate_dir(root) / f"{gate}.json", doc)
@@ -428,16 +433,14 @@ def screen_control_active():
 
 
 def needs_code():
-    """The typed code only when screen control is active (an agent could click Yes itself); otherwise a plain Yes / No
-    (VS Code with Claude Code or Copilot, the Claude desktop app with computer use off). PBIK_GATE_CODE=1 or 0
-    overrides, for a person who wants the code always, and for tests."""
-    env = os.environ.get("PBIK_GATE_CODE")
-    if env in ("0", "1"):
-        return env == "1"
+    """The typed code when screen control is active (an agent could click Yes itself) or the active layer asks for it
+    always; otherwise a plain Yes / No (VS Code with Claude Code or Copilot, the Claude desktop app with computer use
+    off). v1.13.2: nothing can switch the code off in those two cases: no environment variable (PBIK_GATE_CODE or
+    any other), no setting. PBIK_GATE_CODE=1 only adds it, for a person who wants the code always."""
     from .layers import gate_code_policy        # v1.12.6: a layer may ask for the code always
-    if gate_code_policy() == "always":
+    if screen_control_active() or gate_code_policy() == "always":
         return True
-    return screen_control_active()
+    return os.environ.get("PBIK_GATE_CODE") == "1"
 
 
 def window_open():

@@ -4,6 +4,7 @@
     python tools/export_check.py --names "A B" extra names to look for (git user.name and the login are always used)
     python tools/export_check.py --root <repo>  the same rules on another repository (the examples), as a public one
     python tools/export_check.py --public      this repository as if it were going public (v1.12.6)
+    python tools/export_check.py --hook pre-push --remote-url URL   the push check by destination (v1.13.2)
     python tools/export_check.py --hook <pre-commit|commit-msg|tag|pre-push|release> [--message-file F]
                                                the hard gate (v1.13.1): git's hooks (tools/hooks/git, switched on with
                                                core.hooksPath) and `pbik core release` run it; any finding stops the
@@ -20,11 +21,20 @@ Public checks (--public, and --root, v1.12.6): the private UDF library (design/u
 permission, PRIVATE.md there) never goes public: any file under that folder, any file with the same content as one of
 its files, and any of its function names (Park.SVG.*, Park.Icons.*) is a finding no allow-list entry can pass; so is
 a company layer (layers/<name>/ other than the example).
+
+Push check by destination (v1.13.2): a push to any remote that isn't listed as internal is checked for company layers
+too, whatever the mode: kit.local.json `internalRemotes` (this machine) and each company layer's
+layer.json `policy.internalRemotes` (its own company's git hosts) list them, as globs on the remote's URL.
+
+Layer allow-lists (v1.13.2): a company layer may add allow-list entries in layers/<name>/export_allow.txt (same format,
+each with its reason) without editing the core's file. They are read with the core's list, shown in every gate output,
+and every change to them is listed like a change to tools/export_allow.txt.
 """
 import argparse, fnmatch, getpass, os, pathlib, re, subprocess, sys
 
 KIT = pathlib.Path(__file__).resolve().parents[1]
 ALLOW = KIT / "tools" / "export_allow.txt"
+LAYER_ALLOW = "layers/*/export_allow.txt"                      # v1.13.2: a company layer's own entries
 # v1.12.6: the private UDF library, read from this kit before --root points KIT elsewhere
 PRIVATE_DIR = "design/udf/library/"
 PRIVATE_NAMES = re.compile(r"\bPark\.(?:SVG|Icons)\.[A-Za-z]")
@@ -74,11 +84,22 @@ def git(*args):
     return r.stdout if r.returncode == 0 else ""
 
 
-def allow_list(path=ALLOW):
-    """[(check or *, glob)] from export_allow.txt: `<check> | <glob> | <reason>` per line."""
+def layer_allow_files(kit=None):
+    """v1.13.2: the company layers' own allow-lists (layers/<name>/export_allow.txt)."""
+    return sorted(pathlib.Path(kit or KIT).glob(LAYER_ALLOW))
+
+
+def allow_list(path=ALLOW, layers=True):
+    """[(check or *, glob)] from export_allow.txt (and, for this kit's own list, the company layers' lists):
+    `<check> | <glob> | <reason>` per line."""
     out = []
-    if path.exists():
-        for ln in path.read_text(encoding="utf-8").splitlines():
+    files = [pathlib.Path(path)]
+    if layers and pathlib.Path(path).resolve() == ALLOW.resolve():
+        files += layer_allow_files()
+    for f in files:
+        if not f.exists():
+            continue
+        for ln in f.read_text(encoding="utf-8").splitlines():
             parts = [x.strip() for x in ln.split("|")]
             if ln.strip() and not ln.lstrip().startswith("#") and len(parts) >= 3 and parts[2]:
                 out.append((parts[0], parts[1]))
@@ -267,42 +288,111 @@ def allow_changes(hook):
     """v1.13.1: the allow-list lines this commit, push, tag or release adds or removes: [("added"|"removed", line)].
     A commit: the staged file against the last commit. A push: the commits not yet pushed. A tag or a release: the
     file as it is now against what was last pushed (all of it when nothing was pushed yet)."""
+    paths = (ALLOW_REL, LAYER_ALLOW)                     # v1.13.2: the company layers' lists too
     if hook in ("pre-commit", "commit-msg"):
-        diff = git("diff", "--cached", "-U0", "--", ALLOW_REL)
+        diff = git("diff", "--cached", "-U0", "--", *paths)
     else:
         base = upstream()
         if hook == "pre-push":
-            diff = git("diff", "-U0", f"{base}..HEAD", "--", ALLOW_REL) if base else \
-                git("diff", "-U0", EMPTY_TREE, "HEAD", "--", ALLOW_REL)
+            diff = git("diff", "-U0", f"{base}..HEAD", "--", *paths) if base else \
+                git("diff", "-U0", EMPTY_TREE, "HEAD", "--", *paths)
         else:
-            diff = git("diff", "-U0", base, "--", ALLOW_REL) if base else \
-                git("diff", "-U0", EMPTY_TREE, "--", ALLOW_REL)
-    out = []
+            diff = git("diff", "-U0", base, "--", *paths) if base else \
+                git("diff", "-U0", EMPTY_TREE, "--", *paths)
+    out, where = [], ""
     for ln in diff.splitlines():
-        if ln.startswith(("+++", "---")) or not ln[:1] in ("+", "-"):
+        if ln.startswith("+++ ") or ln.startswith("--- "):
+            p = ln[4:].strip()
+            p = p[2:] if p[:2] in ("a/", "b/") else p
+            if p != "/dev/null":
+                where = f"layer {p.split('/')[1]}: " if p.startswith("layers/") else ""
+            continue
+        if not ln[:1] in ("+", "-"):
             continue
         body = ln[1:].strip()
         if body and not body.startswith("#"):
-            out.append(("added" if ln[0] == "+" else "removed", body))
+            out.append(("added" if ln[0] == "+" else "removed", where + body))
     return out
 
 
 def allow_lines(hook):
     what = ACTIONS.get(hook, ("step", ""))[0]
     ch = allow_changes(hook)
+    used = []
+    for f in layer_allow_files():
+        n = sum(1 for ln in f.read_text(encoding="utf-8").splitlines()
+                if ln.strip() and not ln.lstrip().startswith("#") and len(ln.split("|")) >= 3
+                and ln.split("|")[2].strip())
+        if n:
+            used.append(f"{f.parent.name} ({n})")
+    tail = [f"Export check: company layers' own allow-list entries in use: {', '.join(used)}."] if used else []
     if not ch:
-        return [f"Export check: the allow-list is unchanged in this {what}."]
-    return ([f"Export check: this {what} changes the allow-list ({ALLOW_REL}), {len(ch)} line(s):"] +
-            [f"  {kind}: {line}" for kind, line in ch])
+        return [f"Export check: the allow-list is unchanged in this {what}."] + tail
+    return ([f"Export check: this {what} changes the allow-list ({ALLOW_REL}), {len(ch)} line(s)"
+             + (" (a company layer's own list included)" if any(x.startswith("layer ") for _, x in ch) else "") + ":"] + [f"  {kind}: {line}" for kind, line in ch] + tail)
 
 
-def gate(hook, message_file=None, tag_objects=(), extra_names=(), allow_path=ALLOW):
+def _local():
+    import json
+    try:
+        return json.loads((KIT / "kit.local.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def internal_remotes(layer=None):
+    """v1.13.2: URL globs of the remotes listed as internal: kit.local.json `internalRemotes` (this machine), and the
+    company layers' layer.json `policy.internalRemotes` (`layer` given: that layer's own only)."""
+    import json
+    pats = [str(x) for x in (_local().get("internalRemotes") or []) if x]
+    for f in sorted((KIT / "layers").glob("*/layer.json")):
+        if f.parent.name == "example" or (layer and f.parent.name != layer):
+            continue
+        try:
+            pol = json.loads(f.read_text(encoding="utf-8")).get("policy") or {}
+        except (OSError, ValueError):
+            continue
+        pats += [str(x) for x in (pol.get("internalRemotes") or []) if x]
+    return pats
+
+
+def _norm_url(u):
+    return (u or "").strip().rstrip("/").lower()
+
+
+def remote_is_internal(url, layer=None):
+    u = _norm_url(url)
+    return bool(u) and any(fnmatch.fnmatch(u, _norm_url(p)) for p in internal_remotes(layer))
+
+
+def destination_findings(remote_url, files=None):
+    """v1.13.2: company layers in a push to a remote not listed as internal (for that layer), in any mode."""
+    files = files if files is not None else [f for f in git("ls-files", "-z").split("\0") if f]
+    out, seen = [], set()
+    for f in files:
+        p = f.replace("\\", "/")
+        if p.startswith("layers/") and not p.startswith("layers/example/") and p.count("/") >= 2:
+            layer = p.split("/")[1]
+            if layer not in seen and not remote_is_internal(remote_url, layer):
+                seen.add(layer)
+                out.append(f"layers/{layer}/: company layer {layer!r} would go to {remote_url or 'a remote'}, which "
+                           "isn't listed as internal (kit.local.json internalRemotes, or the layer's "
+                           "policy.internalRemotes)")
+    return out
+
+
+def gate(hook, message_file=None, tag_objects=(), extra_names=(), allow_path=ALLOW, remote_url=None):
     """Run the whole check for a hook; returns (exit code, plain message). The message always lists the allow-list
-    changes, so they are visible in every commit, push, tag and release; on a finding it also says what stopped."""
+    changes, so they are visible in every commit, push, tag and release; on a finding it also says what stopped.
+    v1.13.2: a push also checks its destination (company layers go only to remotes listed as internal)."""
     found = run(extra_names, allow_path=allow_path, out=lambda *a: None)
     more = extra_findings(hook, message_file, tag_objects, extra_names, allow_path)
     for c, v in more.items():
         found.setdefault(c, []).extend(v)
+    if hook == "pre-push":
+        dest = destination_findings(remote_url)
+        if dest:
+            found.setdefault("company layers", []).extend(dest)
     msg = stop_message(found, hook)
     info = "\n".join(allow_lines(hook))
     return (1, msg + "\n" + info) if msg else (0, info)
@@ -318,6 +408,7 @@ def main(argv=None):
     ap.add_argument("--hook", choices=sorted(ACTIONS), help="the hard gate for git's hooks and the release")
     ap.add_argument("--message-file", help="commit-msg: the message being written")
     ap.add_argument("--tag-objects", nargs="*", default=[], help="tag: the tag objects being made")
+    ap.add_argument("--remote-url", help="pre-push: the URL being pushed to (git passes it to the hook)")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")
     allow = ALLOW
@@ -328,7 +419,7 @@ def main(argv=None):
                      KIT / "export_allow.txt")
     names = [x for x in re.split(r"[,\s]+", a.names) if x]
     if a.hook:
-        code, msg = gate(a.hook, a.message_file, a.tag_objects, names, allow)
+        code, msg = gate(a.hook, a.message_file, a.tag_objects, names, allow, a.remote_url)
         if msg:
             print(msg, file=sys.stderr)
         return code

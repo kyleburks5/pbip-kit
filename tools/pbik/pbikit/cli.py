@@ -234,8 +234,11 @@ def _main(argv=None):
     mta.add_argument("--column", action="append", default=[], help="Name:type (int64, double, decimal, string, "
                                                                     "boolean, dateTime); repeat per column")
     mta.add_argument("--replace", action="store_true", help="write over a table the model already has")
-    mi = mo.add_parser("intake", help="the model drop folder: delete data files, detect the format, write the contract")
+    mi = mo.add_parser("intake", help="the model drop folder: list data files (never deleted), detect the format, "
+                                      "write the contract")
     mi.add_argument("--root", default=".")
+    mi.add_argument("--leave-data", action="store_true",
+                    help="the person said 'leave them': read only the model's definition, never the data files")
     mi.add_argument("--folder", help="drop folder (default: the Model folder)")
     mi.add_argument("--open", action="store_true", help="make the drop folder and open it for the user (reads nothing)")
     mpk = mo.add_parser("packs", help="model packs in the project's pack folders (project.json packFolders)")
@@ -302,7 +305,9 @@ def _main(argv=None):
     pcl = pjs.add_parser("class", help="data class: public, internal (default) or restricted (synthetic model only)")
     pcl.add_argument("value", nargs="?", choices=["public", "internal", "restricted"])
     pcl.add_argument("--root", default=".", help="project folder (default: the current folder)")
-    pcl.add_argument("--guard", choices=["dax", "screenshot"], help="exit 2 with the reason when this may not run")
+    pcl.add_argument("--guard", choices=["dax", "screenshot", "audit"],
+                     help="exit 2 with the reason when this may not run; 'ok (made-up model only)' when queries may "
+                          "only see the made-up model")
 
     crd = sub.add_parser("cards", help="the card style library: named card patterns /plan offers").add_subparsers(
         dest="sub", required=True)
@@ -733,6 +738,10 @@ def _main(argv=None):
 
     args = ap.parse_args(argv)
     c = args.cmd
+    why = class_stop(args)
+    if why:                                             # v1.13.2: no step without a data class
+        print(f"pbik: {why}", file=sys.stderr)
+        return 2
     if c == "templates":
         if args.clean:
             from .harvestclean import harvest_clean
@@ -881,7 +890,7 @@ def _main(argv=None):
                   "file), then say done.")
             return 0
         try:
-            IN.intake(args.root, args.folder)
+            IN.intake(args.root, args.folder, leave_data=args.leave_data)
         except (IN.IntakeError, S3.ContractError) as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
@@ -957,7 +966,7 @@ def _main(argv=None):
             from . import dataclass_ as DC
             if args.guard:
                 why = DC.guard(args.root, args.guard)
-                print(why or "ok")
+                print(why or ("ok (made-up model only)" if DC.made_up_only(args.root) else "ok"))
                 return 2 if why else 0
             if args.value:
                 try:
@@ -1660,6 +1669,9 @@ def bind_cmd(args):
             BD.live(args.report, args.by, args.workspace, args.model, args.id, args.from_, args.root)
             return 0
         if args.sub == "local":
+            proj = pathlib.Path(args.root or pathlib.Path(args.report).resolve().parent)
+            if DC.live_locked(proj):              # v1.13.2: only a person lifts the lock (window, or own terminal)
+                DC.confirm("Switch the report back to the made-up model?", "LOCAL")
             BD.local(args.report, args.root, restore_backup=args.restore_backup)
             return 0
         if args.op == "draft":

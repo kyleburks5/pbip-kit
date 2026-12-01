@@ -108,7 +108,7 @@ def open_inputs(root):
 
 def check(root):
     """At the start of every build: one plain line per drop folder, what it holds and what is missing, and one next
-    line. Lists names only: the Model folder is never read here (model intake deletes data files first)."""
+    line. Lists names only: the Model folder is never read here (model intake lists data files and asks first; it never deletes them)."""
     from . import drops, synth as S
     root = pathlib.Path(root)
     drops.make(root)

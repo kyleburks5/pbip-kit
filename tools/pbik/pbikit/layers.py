@@ -41,7 +41,9 @@ ORG_LAYOUTS = ("flextree", "d3tree")
 GATE_CODES = ("screen-control", "always")
 DEFAULT_KEYS = ("honestData", "routes", "customVisuals", "catalog", "dataClass")
 POLICY_KEYS = ("approvalWindow", "dataClassification", "restrictedData", "harnessBrowser", "orgChartLayout",
-               "updateSource")                       # v1.13: where a company kit's core updates come from
+               "updateSource",                       # v1.13: where a company kit's core updates come from
+               "warningNames",                       # v1.13.2: names to confirm when a model is classed internal
+               "internalRemotes")                    # v1.13.2: git remotes a company layer may be pushed to
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 # files `pbik layer sync` writes (git-ignored; never core files, never edited by hand)
 GEN_RULES = pathlib.Path(".claude") / "rules" / "layer"
@@ -241,6 +243,36 @@ def restricted_matches(project_root, root=None):
     return found
 
 
+def warning_patterns(root=None):
+    """v1.13.2: the layer's warning names (globs such as *Member*, *PMPM*): field names that may hold personal data."""
+    v = policy("warningNames", [], root)
+    return [str(x) for x in v] if isinstance(v, list) else []
+
+
+def warning_matches(project_root=None, contract=None, root=None):
+    """v1.13.2: field, table and measure names (no values) matching the layer's warning names, from the contract
+    (when given) and the project's models."""
+    pats = [p.lower() for p in warning_patterns(root)]
+    if not pats:
+        return []
+    names = []
+    for t, tv in ((contract or {}).get("tables") or {}).items():
+        names += [t] + [f"{t}[{c}]" for c in (tv.get("columns") or {})] + [f"[{m}]" for m in (tv.get("measures") or {})]
+    if project_root:
+        for f in sorted(pathlib.Path(project_root).glob("*.SemanticModel/definition/tables/*.tmdl")):
+            try:
+                text = f.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            names += [m.group(2).strip() for m in COLUMN_RE.finditer(text)]
+    found = []
+    for n in names:
+        bare = n.split("[")[-1].rstrip("]") if "[" in n else n
+        if any(fnmatch.fnmatch(bare.lower(), p) for p in pats) and n not in found:
+            found.append(n)
+    return found
+
+
 def harness_browser(root=None):
     """kit.local.json (this machine) wins, then the layer's policy, then Playwright's own Chromium."""
     loc, src = local_settings(root, with_source=True)
@@ -364,6 +396,9 @@ def check(name=None, root=None):
             out.append(f"layers/{name}/layer.json policy.{k}: not a plug-in point ({', '.join(POLICY_KEYS)})")
     if (pol.get("approvalWindow") or {}).get("code", "screen-control") not in GATE_CODES:
         out.append(f"policy.approvalWindow.code: {' or '.join(GATE_CODES)}")
+    for k in ("warningNames", "internalRemotes", "restrictedData"):
+        if k in pol and not (isinstance(pol[k], list) and all(isinstance(x, str) and x for x in pol[k])):
+            out.append(f"policy.{k}: a list of names or globs")
     if pol.get("harnessBrowser", "chromium") not in HARNESS_BROWSERS:
         out.append(f"policy.harnessBrowser: one of {', '.join(HARNESS_BROWSERS)}")
     if pol.get("orgChartLayout", "flextree") not in ORG_LAYOUTS:

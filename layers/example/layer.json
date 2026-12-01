@@ -33,6 +33,13 @@
       "Patient*"
     ],
     "harnessBrowser": "chromium",
-    "orgChartLayout": "d3tree"
+    "orgChartLayout": "d3tree",
+    "warningNames": [
+      "*Member*",
+      "*PMPM*"
+    ],
+    "internalRemotes": [
+      "https://git.example.com/*"
+    ]
   }
 }

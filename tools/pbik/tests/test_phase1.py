@@ -166,7 +166,7 @@ class GateTests(Tmp):
 
 
 class IntakeTests(Tmp):
-    """Stage (c): the model drop folder: data files deleted before anything reads it, every format detected."""
+    """Stage (c): the model drop folder: data files listed, never deleted or read (v1.13.2), every format detected."""
 
     def drop(self):
         d = self.tmp / "Model"
@@ -181,42 +181,46 @@ class IntakeTests(Tmp):
             shutil.rmtree(self.tmp, ignore_errors=True)
             d = self.drop()
             BM.write(d, fmt)
-            r = IN.intake(self.tmp, out=lambda *a: None)
+            r = IN.intake(self.tmp, out=lambda *a: None, leave_data=True)
             self.assertEqual(r["format"], name)
             self.assertEqual(len(r["contract"]["tables"]), 66, fmt)
             self.assertEqual((d / ".gitignore").read_text(encoding="utf-8").strip(), "*")
 
-    def test_data_deleted_before_any_read(self):
+    def test_data_files_listed_never_deleted_or_read(self):
         from pbikit import intake as IN
         d = self.drop()
         BM.write(d, "semanticmodel")
         (d / "Example Big.SemanticModel" / "data").mkdir()
         (d / "Example Big.SemanticModel" / "data" / "rows.parquet").write_bytes(b"PAR1")
         (d / "old report.pbix").write_bytes(b"PK made up")
-        events = []
-        real_unlink, real_read = pathlib.Path.unlink, pathlib.Path.read_text
-
-        def unlink(p, *a, **k):
-            events.append(("delete", p.name))
-            return real_unlink(p, *a, **k)
+        before = sorted(p for p in d.rglob("*") if p.is_file() and p.name != ".gitignore")
+        with self.assertRaises(IN.DataFilesFound) as cm:                      # v1.13.2: list and ask first
+            IN.intake(self.tmp, out=lambda *a: None)
+        self.assertIn("old report.pbix", str(cm.exception))
+        self.assertIn("never delete", str(cm.exception))
+        self.assertEqual(sorted(p for p in d.rglob("*") if p.is_file() and p.name != ".gitignore"), before,
+                         "nothing deleted")
+        opened = []
+        real_read, real_bytes = pathlib.Path.read_text, pathlib.Path.read_bytes
 
         def read(p, *a, **k):
-            events.append(("read", p.name))
+            opened.append(p.name)
             return real_read(p, *a, **k)
+
+        def rbytes(p, *a, **k):
+            opened.append(p.name)
+            return real_bytes(p, *a, **k)
         said = []
-        with mock.patch.object(pathlib.Path, "unlink", unlink), mock.patch.object(pathlib.Path, "read_text", read):
-            r = IN.intake(self.tmp, out=said.append)
-        self.assertEqual(sorted(r["removed"]), sorted(["Example Big.SemanticModel/.pbi/cache.abf",
-                                                       "Example Big.SemanticModel/.pbi/localSettings.json",
-                                                       "Example Big.SemanticModel/data/rows.parquet",
-                                                       "old report.pbix"]))
-        first_read = next(k for k, e in enumerate(events) if e[0] == "read")
-        self.assertTrue(all(e[0] == "delete" for e in events[:first_read]))
-        self.assertEqual(sum(1 for e in events[:first_read]), 4, "all four deleted before the first read")
-        self.assertFalse((d / "Example Big.SemanticModel" / ".pbi").exists())
-        self.assertIn("never your only file", said[0])
+        with mock.patch.object(pathlib.Path, "unlink", side_effect=AssertionError("intake deleted a file")), \
+                mock.patch.object(pathlib.Path, "read_text", read), mock.patch.object(pathlib.Path, "read_bytes", rbytes):
+            r = IN.intake(self.tmp, out=said.append, leave_data=True)
+        self.assertEqual(r["removed"], [])
+        for name in ("cache.abf", "rows.parquet", "old report.pbix"):
+            self.assertNotIn(name, opened, f"{name} was read")
+        self.assertTrue((d / "Example Big.SemanticModel" / ".pbi" / "cache.abf").exists())
+        self.assertIn("left 4 data file(s)", said[0])
         log = (self.tmp / "design/reviews/model-intake.md").read_text(encoding="utf-8")
-        self.assertIn("`old report.pbix`", log)
+        self.assertIn("Deleted: nothing", log)
 
     def test_open_drop_reads_nothing(self):
         from pbikit import intake as IN

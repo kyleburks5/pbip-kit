@@ -1,6 +1,6 @@
 """The project's two drop folders (one folder = one project, v1.7):
 
-    Model\\       a copy of the semantic model export (git-ignored; `pbik model intake` deletes data files before reading)
+    Model\\       a copy of the semantic model export (git-ignored; `pbik model intake` lists data files and asks: it never deletes them)
     Reference\\   a wireframe, screenshot, requirements or an existing report's folder (git-ignored)
 
 Both sit at the top of the project folder with plain names, made on first run (`pbik project setup`). The agent never
@@ -18,8 +18,8 @@ OLD_MODEL = pathlib.Path("design") / "reference" / "model"
 OLD_REFERENCE = pathlib.Path("design") / "reference" / "inputs"
 README = {
     MODEL: "Put a copy of your semantic model export here (a .SemanticModel folder, a TMDL folder or script, or a "
-           "TMSL export), never your only file.\nThe kit deletes any data files in it before reading anything, and "
-           "nothing in this folder is saved to git.\n",
+           "TMSL export), never your only file.\nThe kit never deletes anything here: if data files are in it, "
+           "it lists them and asks you first, and it never reads them. Nothing in this folder is saved to git.\n",
     REFERENCE: "Put a copy of what the report should look like here: a wireframe (HTML), screenshots or pictures, "
                "requirements (text, Markdown or Word), or an existing report's .Report folder.\nNothing in this "
                "folder is saved to git. Leave it empty to choose from starter layouts.\n",

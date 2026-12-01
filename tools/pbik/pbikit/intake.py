@@ -1,10 +1,12 @@
 """`pbik model intake`: the model drop folder (docs/design/phase1-usability.md, section 3).
 
 The user drops a copy of the model into the project's Model folder (never the old design/reference/model): a TMDL folder, a single TMDL createOrReplace script, a
-.SemanticModel folder or a TMSL / JSON export (.bim, .json). Intake first deletes every data file in the folder
-(permanently: cache.abf and any .abf, .pbi folders, data folders, .pbix / .pbit, .parquet, .csv, .xlsx, .xls, .cache)
-before anything reads it, then detects the format, git-ignores the folder, writes the contract (synth contract) and
-logs what it did in design/reviews/model-intake.md. Users drop a copy, never their only file.
+.SemanticModel folder or a TMSL / JSON export (.bim, .json). v1.13.2: intake never deletes anything. It first lists
+the data files in the folder from their names only (cache.abf and any .abf, .pbi folders, data folders, .pbix / .pbit,
+.parquet, .csv, .xlsx, .xls, .cache) and stops with one question: take them out of the Model folder, or say "leave
+them" (`--leave-data`) and intake reads only the model's definition files, never the data files. Then it detects the
+format, git-ignores the folder, writes the contract (synth contract) and logs what it did in
+design/reviews/model-intake.md (file names only).
 """
 import datetime, json, pathlib, shutil
 
@@ -19,7 +21,7 @@ class IntakeError(Exception):
 
 
 def data_files(folder):
-    """Files to delete, found from names only (nothing is opened)."""
+    """Data files in the drop folder, found from names only (nothing is opened, nothing is deleted)."""
     out = []
     for f in sorted(folder.rglob("*")):
         if not f.is_file():
@@ -30,24 +32,22 @@ def data_files(folder):
     return out
 
 
-def remove_data(folder):
-    """Delete the data files and the folders they leave empty; return their relative names."""
-    gone = []
-    for f in data_files(folder):
-        gone.append(str(f.relative_to(folder)).replace("\\", "/"))
-        f.unlink()
-    for d in sorted((x for x in folder.rglob("*") if x.is_dir()), key=lambda x: -len(x.parts)):
-        if d.name.lower() in DATA_DIRS or not any(d.iterdir()):
-            if not any(p.is_file() for p in d.rglob("*")):
-                shutil.rmtree(d, ignore_errors=True)
-    return gone
+class DataFilesFound(IntakeError):
+    """v1.13.2: data files sit in the Model folder: listed, never deleted; the person decides."""
+
+    def __init__(self, names):
+        self.names = names
+        shown = ", ".join(names[:8]) + (f" and {len(names) - 8} more" if len(names) > 8 else "")
+        super().__init__(f"the Model folder holds {len(names)} data file(s): {shown}. I never delete your files. "
+                         "Take them out of the Model folder (only the model's definition is needed), or say "
+                         "'leave them' and I'll read only the model's definition files, never these")
 
 
-def detect(folder):
-    """[(format, path)] of the models in the drop folder."""
+def detect(folder, skip=()):
+    """[(format, path)] of the models in the drop folder (data files in `skip` are never opened)."""
     found = []
     for p in sorted(folder.iterdir()):
-        if p.name.startswith("."):
+        if p.name.startswith(".") or p.name in skip or p.suffix.lower() in DATA_SUFFIX:
             continue
         if p.is_dir():
             if p.name.endswith(".SemanticModel"):
@@ -85,8 +85,9 @@ def open_drop(root=".", open_folder=False):
     return d
 
 
-def intake(root=".", folder=None, out=print):
-    """Delete data files, detect the model, write the contract. Returns {format, removed, contract}."""
+def intake(root=".", folder=None, out=print, leave_data=False):
+    """List data files (never delete them: v1.13.2), detect the model, write the contract. Returns {format, removed,
+    contract}; `removed` is always [] now and `left` names the data files left in place (with leave_data)."""
     from . import synth as S
     root = pathlib.Path(root).resolve()
     from . import drops
@@ -96,14 +97,17 @@ def intake(root=".", folder=None, out=print):
     if not folder.is_dir() or not drops.entries(folder):
         raise IntakeError("put a copy of the model in the Model folder first")
     (folder / ".gitignore").write_text("*\n", encoding="utf-8")
-    removed = remove_data(folder)                   # before anything reads the folder
-    if removed:
-        out(f"warning: the model folder held {len(removed)} data file(s); they were deleted before anything read "
-            "them. Always drop a copy of the model, never your only file.")
-    models = detect(folder)
+    left = [str(x.relative_to(folder)).replace("\\", "/") for x in data_files(folder)]   # names only
+    models = detect(folder, skip=set(left))         # names and definition files only, never a data file
     if not models:
         raise IntakeError("no model found: drop a TMDL folder, a TMDL script, a .SemanticModel folder or a TMSL "
-                          "export (a .pbix or .pbit can't be read: save the report as a Power BI project first)")
+                          "export (a .pbix or .pbit can't be read: save the report as a Power BI project first)"
+                          + (f". I left the {len(left)} data file(s) there as they are" if left else ""))
+    if left and not leave_data:
+        raise DataFilesFound(left)
+    if left:
+        out(f"left {len(left)} data file(s) in the Model folder as they are; I read only the model's definition.")
+    removed = []                                    # v1.13.2: nothing is ever deleted
     if len(models) > 1:
         raise IntakeError(f"{len(models)} models found; drop one at a time")
     fmt, path = models[0]
@@ -120,7 +124,7 @@ def intake(root=".", folder=None, out=print):
     log(root, fmt, path.name, removed, c)
     seen = recognise(root, c, out)                    # a model approved before: its pack, no model approval (A2)
     if seen:
-        return intake(root, folder, out) if seen == "newer" else {"format": fmt, "removed": removed,
+        return intake(root, folder, out, leave_data) if seen == "newer" else {"format": fmt, "removed": removed,
                                                                   "contract": S.read_json(S.specs(root) /
                                                                                           "contract.json"),
                                                                   "pack": True}
@@ -214,9 +218,9 @@ def span(names):
 def log(root, fmt, name, removed, c):
     f = root / "design" / "reviews" / "model-intake.md"
     f.parent.mkdir(parents=True, exist_ok=True)
-    text = f.read_text(encoding="utf-8") if f.exists() else ("# Model intake\n\nWhat `pbik model intake` read and "
-                                                              "deleted (file names only).\n")
+    text = f.read_text(encoding="utf-8") if f.exists() else ("# Model intake\n\nWhat `pbik model intake` read "
+                                                              "(file names only; it never deletes anything).\n")
     text += (f"\n## {datetime.datetime.now().isoformat(timespec='minutes')}: {fmt} `{name}`\n\n"
              f"- Contract: {len(c['tables'])} tables, {len(c['flags'])} flags.\n"
-             f"- Deleted before reading: {', '.join(f'`{x}`' for x in removed) if removed else 'nothing'}.\n")
+             "- Deleted: nothing (intake never deletes files).\n")
     f.write_text(text, encoding="utf-8")

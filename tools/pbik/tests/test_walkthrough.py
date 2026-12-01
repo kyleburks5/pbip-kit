@@ -549,16 +549,19 @@ class DropFolderTests(Tmp):
             from pbikit import intake as IN
             IN.open_drop(self.tmp)
 
-    def test_intake_reads_the_model_folder_and_deletes_the_cache_first(self):
+    def test_intake_reads_the_model_folder_and_never_deletes_the_cache(self):
         from pbikit import intake as IN, drops
         import big_model as BM
         drops.make(self.tmp)
         BM.write(self.tmp / "Model", "semanticmodel")
+        with self.assertRaises(IN.DataFilesFound) as cm:            # v1.13.2: listed and asked, never deleted
+            IN.intake(self.tmp, out=lambda *a: None)
+        self.assertIn(".pbi/cache.abf", " ".join(cm.exception.names))
         said = []
-        r = IN.intake(self.tmp, out=said.append)
-        self.assertIn(".pbi/cache.abf", " ".join(r["removed"]))
-        self.assertTrue(said[0].startswith("warning: the model folder held"))
-        self.assertFalse((self.tmp / "Model" / "Example Big.SemanticModel" / ".pbi").exists())
+        r = IN.intake(self.tmp, out=said.append, leave_data=True)
+        self.assertEqual(r["removed"], [])
+        self.assertTrue(said[0].startswith("left 2 data file(s)"))
+        self.assertTrue((self.tmp / "Model" / "Example Big.SemanticModel" / ".pbi" / "cache.abf").exists())
 
     def test_the_old_places_are_never_read(self):
         from pbikit import drops

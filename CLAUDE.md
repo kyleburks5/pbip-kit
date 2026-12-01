@@ -9,7 +9,11 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
   project is. One folder = one project: a fresh copy of the kit becomes the project (`pbik project setup`); never build
   in the master kit. When someone asks for a dashboard, follow .claude/commands/start.md (the main flow).
 - Never open the Model folder (it may hold data; the old design/reference/model is never read): run
-  `pbik model intake`, which deletes data files first. Never open File Explorer: name the Model or Reference folder.
+  `pbik model intake`, which lists data files and asks (it never deletes or reads them). Never open File Explorer:
+  name the Model or Reference folder.
+- Never move a person's files: anything outside the project (other reports, their folders) is only ever copied in,
+  never moved, renamed, changed or deleted (the hook blocks it). Read references only as cleaned copies
+  (`pbik references`): data values replaced, data files set aside and never read; a reference never stops the flow.
 - Canvas 1920x1080 (custom page size), 32px margin, 12-column grid, 24px gutters. Compute positions from the grid.
 - Read design/tokens.json before styling. Never hardcode colors or fonts.
 - Use only the powerbi-authoring modeling MCP server for model changes, plus the daxlib-mcp server (.mcp.json) only to

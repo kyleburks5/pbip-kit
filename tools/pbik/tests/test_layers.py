@@ -92,7 +92,7 @@ class ExampleLayerHooks(unittest.TestCase):
             with mock.patch.object(gates, "screen_control_active", return_value=False):
                 self.assertTrue(gates.needs_code())
             with mock.patch.dict(os.environ, {"PBIK_GATE_CODE": "0"}):
-                self.assertFalse(gates.needs_code(), "the env override still wins (tests)")
+                self.assertTrue(gates.needs_code(), "v1.13.2: no variable turns the layer's code off")
 
     def test_data_class_and_restricted_data(self):
         with Env("example"):
