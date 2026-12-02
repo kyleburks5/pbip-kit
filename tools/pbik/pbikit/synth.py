@@ -121,19 +121,55 @@ def read_model(source):
                 if '"' in m.group(2) or CONN_TEXT.search(m.group(2)):
                     params.append(tmdl.split_decl(m.group(1))[0])
         name = p.name[:-len(".SemanticModel")] if p.name.endswith(".SemanticModel") else p.name
+        if not model.tables:
+            raise ContractError(f"I found no tables in the model folder {p.name}, so I stopped: export the whole model "
+                                "again (TMDL or TMSL) and drop it in the Model folder")
         return model, roles, params, name
     text = p.read_text(encoding="utf-8-sig")
     if text.lstrip().startswith("{"):
-        return _from_tmsl(json.loads(text))
-    lines = text.splitlines()
-    body = [ln for ln in lines if ln.strip() != "createOrReplace"]
-    ded = [ln[1:] if ln.startswith("\t") else ln[4:] if ln.startswith("    ") else ln for ln in body]
-    with tempfile.TemporaryDirectory() as d:
-        f = pathlib.Path(d) / "script.tmdl"
-        f.write_text("\n".join(ded), encoding="utf-8")
-        model = tmdl.Model(pathlib.Path(d))
-        tmdl._parse(model, f)
-    return model, _roles_tmdl(["\n".join(ded)]), [], p.stem
+        out = _from_tmsl(json.loads(text))
+    else:
+        ded = script_lines(text)
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d) / "script.tmdl"
+            f.write_text("\n".join(ded), encoding="utf-8")
+            model = tmdl.Model(pathlib.Path(d))
+            tmdl._parse(model, f)
+        db = re.search(r"^[ \t]*database[ \t]+(.+?)[ \t]*$", text, re.M)     # a whole-model script names its model
+        out = (model, _roles_tmdl(["\n".join(ded)]), [], tmdl.unquote(db.group(1)) if db else p.stem)
+    if not out[0].tables:
+        raise ContractError(f"I read the model script {p.name} but found no tables in it, so I stopped: it may be cut "
+                            "short or not a model script. Export the whole model again (TMDL or TMSL) and drop it in "
+                            "the Model folder")
+    return out
+
+
+TOP_DECL = re.compile(r"^(table|relationship|role)\s")
+
+
+def _dedent(line, n):
+    """`line` with n indentation levels (a tab or 4 spaces each) taken off the front."""
+    k = 0
+    while n and k < len(line):
+        if line[k] == "\t":
+            k, n = k + 1, n - 1
+        elif line.startswith("    ", k):
+            k, n = k + 4, n - 1
+        else:
+            break
+    return line[k:]
+
+
+def script_lines(text):
+    """v1.13.5: a TMDL script in any layout (`createOrReplace` around one object, several objects, or the whole
+    database > model > tables nesting) as plain TMDL lines with tables and relationships at the top level. The
+    lines above that level (createOrReplace, database, model and their properties) are left out."""
+    lines = [ln for ln in text.splitlines() if ln.strip() not in ("createOrReplace", "create", "alter")]
+    levels = [tmdl.level(ln) for ln in lines if TOP_DECL.match(ln.strip())]
+    if not levels:
+        return lines
+    top = min(levels)
+    return [_dedent(ln, top) if ln.strip() else "" for ln in lines if not ln.strip() or tmdl.level(ln) >= top]
 
 
 # ---------------------------------------------------------------- the contract
@@ -419,7 +455,16 @@ REF_RE = re.compile(r"((?:'(?:[^']|'')+')|[^\[\]\(\),\"'{}:]*?)\[([^\[\]]+)\]")
 # v1.13.4: prose in layout.json (alt text, build notes, the plan's reasons, notes) is never read as a field reference:
 # "Members [all years]" in alt text is words, not a column
 PROSE_KEYS = {"altText", "alt", "notes", "note", "comment", "comments", "description", "build", "nativeTried", "reason",
-              "why", "_why", "register", "caption", "tooltipText", "help", "purpose", "question"}
+              "why", "_why", "register", "caption", "tooltipText", "help", "purpose", "question", "title", "subtitle",
+              "heading", "summary", "assumptions", "assume", "buildNotes", "descriptions"}
+PROSE_ENDS = ("note", "notes", "text", "description", "reason", "why", "comment", "comments", "caption", "help")
+
+
+def is_prose_key(k):
+    """v1.13.5: a layout.json key whose text is words for people (alt text, build notes, descriptions, titles), never
+    field references, whatever its exact spelling (buildNote, altText, visualDescription, ...)."""
+    kl = str(k).lower().lstrip("_")
+    return k in PROSE_KEYS or kl in {x.lower() for x in PROSE_KEYS} or kl.endswith(PROSE_ENDS)
 
 
 def layout_refs(layout):
@@ -430,7 +475,7 @@ def layout_refs(layout):
     def walk(x):
         if isinstance(x, dict):
             for k, v in x.items():
-                if k not in PROSE_KEYS:
+                if not is_prose_key(k):
                     walk(v)
             return
         if isinstance(x, str):

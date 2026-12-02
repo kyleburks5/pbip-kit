@@ -1,0 +1,22 @@
+{
+  "grid": {"canvas": [1920, 1080], "margin": 32, "columns": 12, "gutter": 24},
+  "pages": {"P1": {"displayName": "Made-up claims", "active": true, "purpose": "Spend by group [all years] and band"}},
+  "visuals": [
+    {"id": "P1-V01", "name": "paid-card", "page": "P1", "type": "cardVisual", "x": 32, "y": 32, "w": 300, "h": 160,
+     "altText": "Total paid for Members [all years]", "buildNote": "Provider[ProviderKey] comes in a later rep",
+     "bindings": {"Data": ["[Total Paid]", "[Drug Paid]", "[Female Members]", "[Readmit Rate]", "[Paid by Paid Date]",
+                           "[Paid LY]", "[Senior Paid]", "[Spouse Paid]", "[Members in Groups]", "[High Drug Claims]",
+                           "[Selected Year Paid]", "[Paid Header]", "[Claim Type Count]"]}},
+    {"id": "P1-V02", "name": "group-slicer", "page": "P1", "type": "advancedSlicerVisual", "x": 356, "y": 32, "w": 300,
+     "h": 80, "bindings": {"Values": ["Groups[Group Label]"]}},
+    {"id": "P1-V03", "name": "year-slicer", "page": "P1", "type": "advancedSlicerVisual", "x": 680, "y": 32, "w": 300,
+     "h": 80, "bindings": {"Values": ["'Report Years'[Year]"]}},
+    {"id": "P1-V04", "name": "paid-by-band", "page": "P1", "type": "barChart", "x": 32, "y": 216, "w": 900, "h": 400,
+     "description": "Bars by 'Age Band'[Age Band]; see Provider[ProviderKey] in the notes",
+     "bindings": {"Category": ["'Age Band'[Age Band]"], "Y": ["[Total Paid]"]}},
+    {"id": "P1-V05", "name": "paid-by-month", "page": "P1", "type": "lineChart", "x": 956, "y": 216, "w": 932, "h": 400,
+     "bindings": {"Category": ["'Date'[Month]"], "Y": ["[Total Paid]", "[Paid LY]"]}},
+    {"id": "P1-V06", "name": "header-slicer", "page": "P1", "type": "advancedSlicerVisual", "x": 1004, "y": 32, "w": 300,
+     "h": 80, "bindings": {"Values": ["'Amount Headers'[Header]"]}}
+  ]
+}
