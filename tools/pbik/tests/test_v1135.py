@@ -73,5 +73,101 @@ class ReadScript(Tmp):
             self.assertFalse(S.is_prose_key(k), k)
 
 
+def made_up(root, layout=LAYOUT, date_range=("2022-01-01", "2026-11-30")):
+    """The fixture's contract, every flag resolved, approved, sliced from the layout and generated."""
+    from pbikit import synthgen as G
+    S.contract(SCRIPT, root)
+    for kind, res in (("m-code", "synthesize"), ("connection", "synthesize"), ("entity", "synthesize"),
+                      ("rls", "not reproduced"), ("enter-data", "synthesize")):
+        try:
+            S.resolve(root, kind, res, every=True, out=lambda *a: None)
+        except S.ContractError:
+            pass
+    S.approve(root, "Test Person", ask=say("Made Up Health"), out=lambda *a: None)
+    S.write_json(root / "design/specs/generate.json", {"seed": 3, "dateRange": list(date_range), "hints": {},
+                                                      "plannedMeasures": {}, "deviations": []})
+    S.slice_(root, layout)
+    notes = []
+    folder = G.generate(root, "MadeUp", notes=notes)
+    return folder, notes
+
+
+# ---------------------------------------------------------------- Group B: copy the structure
+class CopyStructure(Tmp):
+    def test_only_used_tables_and_what_they_need(self):
+        folder, _ = made_up(self.root)
+        names = {f.stem for f in (folder / "definition" / "tables").glob("*.tmdl")}
+        self.assertNotIn("Provider", names)              # unused (named only in a build note)
+        for t in ("Claims", "Members", "Gender", "Age Band", "Member Group", "Groups", "Date", "Report Years",
+                  "Amount Headers", "Claim Types", "_Measures"):
+            self.assertIn(t, names)
+
+    def test_bridge_on_the_path(self):
+        c = S.build_contract(SCRIPT)
+        self.assertEqual(S.bridge_tables(c, ["Groups", "Claims"]), ["Member Group", "Members"])
+        self.assertEqual(S.bridge_tables(c, ["Gender", "Members"]), [])
+
+    def test_relationships_copied(self):
+        c = S.build_contract(SCRIPT)
+        rels = {r["from"]: r for r in c["relationships"]}
+        self.assertEqual(rels["Member Group[MemberKey]"].get("crossFilter"), "both")
+        self.assertIs(rels["Claims[PaidDateKey]"].get("active"), False)
+        self.assertNotIn("active", rels["Claims[ServiceDateKey]"])
+        folder, _ = made_up(self.root)
+        m = tmdl.load(folder)
+        got = {r.from_column: r for r in m.relationships}
+        self.assertTrue(got[("Member Group", "MemberKey")].both_ways)
+        self.assertFalse(got[("Claims", "PaidDateKey")].active)
+        self.assertTrue(got[("Claims", "ServiceDateKey")].active)
+        self.assertEqual(len(m.relationships), 7)
+
+    def test_types_kept_or_taken_from_the_source(self):
+        c = S.build_contract(SCRIPT)
+        self.assertEqual(c["tables"]["Report Years"]["columns"]["Year"]["type"], "int64")      # GENERATESERIES
+        self.assertEqual(c["tables"]["Claim Types"]["columns"]["Claim Type"]["type"], "string")  # from Claims
+        self.assertEqual(c["tables"]["Claims"]["columns"]["Paid Amount"]["type"], "decimal")
+        self.assertEqual(c["tables"]["Date"].get("dataCategory"), "Time")
+        folder, _ = made_up(self.root)
+        from pbikit import synthgen as G
+        self.assertEqual(G.verify(self.root, folder), ([], []))
+
+    def test_calculated_column_and_its_columns(self):
+        folder, _ = made_up(self.root)
+        text = (folder / "definition/tables/Claims.tmdl").read_text(encoding="utf-8")
+        self.assertIn("\tcolumn 'Cost Band' =\n\t\t\tVAR amt", text)    # never on the column's own line
+        m = tmdl.load(folder)
+        cols = m.tables["Claims"].columns
+        self.assertIn("Paid Amount", cols)
+        self.assertIn("Claim Type", cols)
+        self.assertIn("RETURN", cols["Cost Band"].expression)
+        self.assertEqual(cols["Cost Band"].data_type, "string")
+
+    def test_dax_tables_keep_their_dax(self):
+        folder, _ = made_up(self.root)
+        d = folder / "definition/tables"
+        years = (d / "Report Years.tmdl").read_text(encoding="utf-8")
+        self.assertIn("GENERATESERIES ( YEAR ( TODAY () ) - 4", years)
+        self.assertIn("sourceColumn: [Value]", years)
+        self.assertNotIn("Year 1", years)
+        self.assertIn('{ { "Paid", 1 }, { "Allowed", 2 } }', (d / "Amount Headers.tmdl").read_text(encoding="utf-8"))
+        self.assertIn("DISTINCT ( SELECTCOLUMNS ( Claims", (d / "Claim Types.tmdl").read_text(encoding="utf-8"))
+
+    def test_sort_by_ids_unique(self):
+        from pbikit import synthgen as G
+        ids = [3, 1, 2, 2, 5]
+        labels = G.labels_by_id(ids, ["65-74", "18-34", "0-17", "0-17", "75+"], "Age Band")
+        self.assertEqual(labels, ["65-74", "0-17", "18-34", "18-34", "75+"])
+        self.assertEqual(G.labels_by_id([1, 2, 3], ["A"], "X"), ["A", "X 1", "X 2"])
+        c = S.build_contract(SCRIPT)
+        g = {"slice": {"Age Band": {"columns": ["AgeBandID", "Age Band"], "measures": []},
+                       "Members": {"columns": ["MemberKey", "AgeBandID"], "measures": []}},
+             "dateRange": ["2024-01-01", "2024-12-31"], "seed": 1}
+        vals = G.generate_values(c, g)["Age Band"]
+        pairs = set(zip(vals["AgeBandID"], vals["Age Band"]))
+        self.assertEqual(len(pairs), len(set(vals["AgeBandID"])))       # one label per ID
+        self.assertEqual(len(pairs), len(set(vals["Age Band"])))        # and one ID per label
+        self.assertEqual(sorted(vals["AgeBandID"]), list(range(1, len(vals["AgeBandID"]) + 1)))   # IDs untouched
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

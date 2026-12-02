@@ -40,6 +40,8 @@ class Column:
         self.sort_by = None
         self.description = None
         self.hidden = False
+        self.source_column = None       # v1.13.5: a DAX table's column names its output column ([Value])
+        self.data_category = None
 
 
 class Table:
@@ -48,6 +50,7 @@ class Table:
         # names match case-insensitively, as in DAX (CIDict keeps the TMDL spelling)
         self.columns, self.measures, self.partitions = CIDict(), CIDict(), []   # partitions: (kind, expression, line)
         self.description = None
+        self.data_category = None       # v1.13.5: Time marks a date table
 
 
 class Relationship:
@@ -55,6 +58,7 @@ class Relationship:
         self.name, self.file, self.line = name, file, line
         self.from_column = self.to_column = None    # (table, column)
         self.both_ways, self.active = False, True    # crossFilteringBehavior bothDirections, isActive
+        self.from_card, self.to_card = "many", "one" # fromCardinality, toCardinality (v1.13.5)
 
 
 class Model:
@@ -239,6 +243,12 @@ def _parse(model, f):
                 obj.data_type = val
             elif key == "sortByColumn":
                 obj.sort_by = unquote(val)
+            elif key == "sourceColumn":
+                obj.source_column = val
+            elif key == "dataCategory":
+                obj.data_category = val
+        elif obj is None and table is not None and lv == 1 and key == "dataCategory":
+            table.data_category = val
         elif isinstance(obj, Relationship):
             if key == "fromColumn":
                 obj.from_column = split_ref(val)
@@ -248,6 +258,10 @@ def _parse(model, f):
                 obj.both_ways = val.strip() == "bothDirections"
             elif key == "isActive":
                 obj.active = val.strip().lower() != "false"
+            elif key == "fromCardinality":
+                obj.from_card = val.strip()
+            elif key == "toCardinality":
+                obj.to_card = val.strip()
 
 
 def filter_reach(model, table):

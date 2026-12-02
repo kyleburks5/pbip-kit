@@ -86,9 +86,11 @@ def _from_tmsl(d):
     expr = lambda e: "\n".join(e) if isinstance(e, list) else (e or "")          # noqa: E731
     for t in mod.get("tables", []):
         tb = model.tables.setdefault(t["name"], tmdl.Table(t["name"], "tmsl"))
+        tb.data_category = t.get("dataCategory")
         for c in t.get("columns", []):
             col = tmdl.Column(t["name"], c["name"], expr(c.get("expression")) or None, "tmsl", 0)
             col.data_type, col.sort_by = c.get("dataType"), c.get("sortByColumn")
+            col.source_column = c.get("sourceColumn")
             tb.columns[c["name"]] = col
         for m in t.get("measures", []):
             ms = tmdl.Measure(t["name"], m["name"], expr(m.get("expression")), "tmsl", 0)
@@ -100,6 +102,9 @@ def _from_tmsl(d):
     for r in mod.get("relationships", []):
         rel = tmdl.Relationship(r.get("name", ""), "tmsl", 0)
         rel.from_column, rel.to_column = (r["fromTable"], r["fromColumn"]), (r["toTable"], r["toColumn"])
+        rel.both_ways = str(r.get("crossFilteringBehavior", "")).lower() == "bothdirections"
+        rel.active = r.get("isActive", True) is not False
+        rel.from_card, rel.to_card = r.get("fromCardinality", "many"), r.get("toCardinality", "one")
         model.relationships.append(rel)
     roles = [(ro["name"], tp["name"]) for ro in mod.get("roles", []) for tp in ro.get("tablePermissions", [])]
     params = [e["name"] for e in mod.get("expressions", []) if CONN_TEXT.search(expr(e.get("expression")))
@@ -173,8 +178,149 @@ def script_lines(text):
 
 
 # ---------------------------------------------------------------- the contract
+TYPE_FN = {"int64": r"YEAR|MONTH|DAY|QUARTER|WEEKDAY|WEEKNUM|HOUR|MINUTE|SECOND|INT|TRUNC|COUNTROWS|COUNT|COUNTA|"
+                     r"DISTINCTCOUNT|DATEDIFF|LEN|RANKX|ROWNUMBER|RANK",
+           "dateTime": r"DATE|EOMONTH|EDATE|TODAY|NOW|DATEVALUE|STARTOFMONTH|ENDOFMONTH|STARTOFYEAR|ENDOFYEAR",
+           "string": r"FORMAT|CONCATENATE|CONCATENATEX|LEFT|RIGHT|MID|UPPER|LOWER|TRIM|SUBSTITUTE|REPLACE|COMBINEVALUES|"
+                     r"UNICHAR|REPT|FIXED",
+           "boolean": r"ISBLANK|ISERROR|ISNUMBER|ISTEXT|AND|OR|NOT|CONTAINSSTRING|HASONEVALUE|ISFILTERED",
+           "double": r"DIVIDE|AVERAGE|AVERAGEX|SQRT|POWER|LN|LOG|EXP|ROUND|ROUNDUP|ROUNDDOWN|PERCENTILE\.\w+|MEDIAN"}
+
+
+def _col_type(model, table, name):
+    t = model.tables.get(table) if table else None
+    c = t.columns.get(name) if t else None
+    return c.data_type if c else None
+
+
+def expr_type(model, expr, home=None):
+    """v1.13.5: the data type a DAX expression returns, read from its form (a column it copies, the function it
+    starts with, its literals), or None. For columns a script states no type for (DAX tables, calculated columns)."""
+    code, strings = tmdl.strip_dax(expr or "")
+    e = code.strip()
+    while e.startswith("(") and e.endswith(")"):
+        e = e[1:-1].strip()
+    m = re.fullmatch(r"(?:RELATED\s*\(\s*)?('(?:[^']|'')+'|[\w.]+)?\s*\[([^\]]+)\]\s*\)?", e, re.I)
+    if m:
+        return _col_type(model, tmdl.unquote(m.group(1)) if m.group(1) else home, m.group(2))
+    if re.fullmatch(r'""', e):
+        return "string"
+    if re.fullmatch(r"-?\d+", e):
+        return "int64"
+    if re.fullmatch(r"-?\d*\.\d+", e):
+        return "double"
+    if re.fullmatch(r"(TRUE|FALSE)\s*(\(\s*\))?", e, re.I):
+        return "boolean"
+    fn = re.match(r"([A-Z][A-Z0-9.]*)\s*\(", e, re.I)
+    if fn:
+        name = fn.group(1).upper()
+        for typ, pat in TYPE_FN.items():
+            if re.fullmatch(pat, name):
+                return typ
+        if name in ("IF", "SWITCH", "COALESCE", "IF.EAGER"):
+            return "string" if strings else None
+    if "&" in e and strings:
+        return "string"
+    if re.search(r"(?<![<>=!])=(?!=)|<>|>=|<=|[<>]", e) and not re.search(r"[A-Z]\s*\(", e, re.I):
+        return "boolean"
+    if "/" in e:
+        return "double"
+    return None
+
+
+def _named_exprs(code_with_strings):
+    """{"name": expression} for `"name", expression` pairs in ADDCOLUMNS / SELECTCOLUMNS / SUMMARIZE / ROW and the
+    like (the expression up to the next top-level comma)."""
+    out, text = {}, code_with_strings
+    for m in re.finditer(r'"((?:[^"]|"")+)"\s*,', text):
+        k, depth, j = m.end(), 0, m.end()
+        while j < len(text):
+            ch = text[j]
+            if ch == '"':
+                j = text.find('"', j + 1)
+                if j < 0:
+                    break
+            elif ch in "({[":
+                depth += 1
+            elif ch in ")}]":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif ch == "," and depth == 0:
+                break
+            j += 1
+        out.setdefault(m.group(1).replace('""', '"'), text[k:j].strip())
+    return out
+
+
+def table_column_type(model, t, col):
+    """v1.13.5: the type of a DAX table's column when the script doesn't state it, from where the column comes from:
+    the model column it copies (VALUES ( T[C] ), SELECTCOLUMNS ( T, "C", T[C] )), DATATABLE's declared type,
+    GENERATESERIES / CALENDAR, or the expression that makes it."""
+    expr = t.partitions[0][1] if t.partitions else ""
+    src = (col.source_column or col.name).strip()
+    m = re.fullmatch(r"('(?:[^']|'')+'|[\w.]+)\s*\[([^\]]+)\]", src)
+    if m:                                           # sourceColumn: 'Sales'[Region]
+        return _col_type(model, tmdl.unquote(m.group(1)), m.group(2))
+    name = src[1:-1] if src.startswith("[") and src.endswith("]") else src
+    nocomment = re.sub(r"(//|--)[^\n]*", "", expr or "")
+    dt_ = re.search(r'"' + re.escape(name) + r'"\s*,\s*(INTEGER|STRING|DOUBLE|CURRENCY|DATETIME|BOOLEAN)\b', nocomment, re.I)
+    if dt_ and re.match(r"\s*DATATABLE\b", nocomment, re.I):
+        return {"INTEGER": "int64", "STRING": "string", "DOUBLE": "double", "CURRENCY": "decimal",
+                "DATETIME": "dateTime", "BOOLEAN": "boolean"}[dt_.group(1).upper()]
+    pairs = _named_exprs(nocomment)
+    hit = next((v for k, v in pairs.items() if k.casefold() == name.casefold()), None)
+    if hit:
+        return expr_type(model, hit)
+    if name.casefold() == "value" and re.search(r"\bGENERATESERIES\s*\(", nocomment, re.I):
+        args = re.search(r"GENERATESERIES\s*\((.*)\)", nocomment, re.I | re.S).group(1)
+        return "double" if re.search(r"\d\.\d", args) else "int64"
+    if name.casefold() == "date" and re.search(r"\bCALENDAR(AUTO)?\s*\(", nocomment, re.I):
+        return "dateTime"
+    for m in re.finditer(r"('(?:[^']|'')+'|[\w.]+)\s*\[([^\]]+)\]", tmdl.strip_dax(nocomment)[0]):
+        if m.group(2).casefold() == name.casefold():  # VALUES ( T[C] ), SUMMARIZE ( T, T[C] ), a table constructor's column
+            typ = _col_type(model, tmdl.unquote(m.group(1)), m.group(2))
+            if typ:
+                return typ
+    return None
+
+
+def infer_types(model):
+    """v1.13.5: types the script doesn't state (DAX tables' columns, some calculated columns), from their source.
+    Two passes, so a DAX table built from another one gets its types too. Returns {(table, column)} filled."""
+    filled = set()
+    for _ in range(3):
+        for t in model.tables.values():
+            calc = bool(t.partitions) and (t.partitions[0][0] or "").lower() == "calculated"
+            for col in t.columns.values():
+                if col.data_type:
+                    continue
+                typ = (expr_type(model, col.expression, t.name) if col.expression else
+                       table_column_type(model, t, col) if calc else None)
+                if typ:
+                    col.data_type = typ
+                    filled.add((t.name, col.name))
+    return filled
+
+
+def rel_entry(r):
+    """A relationship in the contract: its two columns, and (only when not the default) both-way filtering, inactive,
+    and the cardinality (v1.13.5)."""
+    e = {"from": f"{r.from_column[0]}[{r.from_column[1]}]", "to": f"{r.to_column[0]}[{r.to_column[1]}]"}
+    if r.both_ways:
+        e["crossFilter"] = "both"
+    if not r.active:
+        e["active"] = False
+    if (r.from_card or "many").lower() != "many":
+        e["fromCardinality"] = r.from_card.lower()
+    if (r.to_card or "one").lower() != "one":
+        e["toCardinality"] = r.to_card.lower()
+    return e
+
+
 def build_contract(source, root=None):
     model, roles, params, name = read_model(source)
+    infer_types(model)
     src = pathlib.Path(source)
     try:
         rel = str(src.resolve().relative_to(pathlib.Path(root or ".").resolve())).replace("\\", "/")
@@ -193,12 +339,16 @@ def build_contract(source, root=None):
         rows = decode_enter_data(srcx) if kind == "m" else None
         entry["source"] = "enter-data" if rows is not None else "calculated" if kind == "calculated" else \
             "m" if kind == "m" else kind or "none"
+        if t.data_category:                            # v1.13.5: a date table stays marked as one
+            entry["dataCategory"] = t.data_category
         for c in t.columns.values():
             col = {"type": c.data_type or "string"}
             if c.sort_by:
                 col["sortBy"] = c.sort_by
             if c.expression:
                 col["expression"] = c.expression
+            if kind == "calculated" and c.source_column and not c.expression:
+                col["sourceColumn"] = c.source_column  # a DAX table's output column ([Value] for a year list)
             entry["columns"][c.name] = col
         for m in t.measures.values():
             ms = {"expression": m.expression}
@@ -230,7 +380,7 @@ def build_contract(source, root=None):
     rels = []
     for r in model.relationships:
         if r.from_column and r.to_column:
-            rels.append({"from": f"{r.from_column[0]}[{r.from_column[1]}]", "to": f"{r.to_column[0]}[{r.to_column[1]}]"})
+            rels.append(rel_entry(r))
     out = {"version": 1, "model": name, "source": rel, "tables": tables, "relationships": rels, "flags": flags,
            "rules": [], "approval": None}
     if src.is_dir():                                   # DAX functions (UDF study G-04): names and the kit's mark
@@ -636,24 +786,47 @@ def slice_contract(c, layout, planned=None):
             e[key].append(n)
             if kind != "column":
                 todo.append((t, n, kind == "planned"))
-    while todo:
-        t, n, is_planned = todo.pop()
-        expr = (planned or {}).get(n, {}).get("expression") if is_planned else c["tables"][t]["measures"][n]["expression"]
-        todo += _expr_refs(ix, expr, out)
-    for col_owner in list(out):                     # calculated columns' own references, and sort-by columns
-        cols = c["tables"][col_owner]["columns"] if col_owner in c["tables"] else {}
-        for cn in list(out[col_owner]["columns"]):
-            if cols.get(cn, {}).get("expression"):
-                _expr_refs(ix, cols[cn]["expression"], out)
-            sb = cols.get(cn, {}).get("sortBy")
-            if sb and N.find(cols, sb) and N.find(cols, sb) not in out[col_owner]["columns"]:
-                out[col_owner]["columns"].append(N.find(cols, sb))
-    for r in c["relationships"]:
-        (ft, fc), (tt, tc) = split_field(r["from"]), split_field(r["to"])
-        if ft in out and tt in out:
-            for t, col in ((ft, fc), (tt, tc)):
-                if col not in out[t]["columns"]:
-                    out[t]["columns"].append(col)
+    done_cols, done_tables = set(), set()
+    while True:                                      # v1.13.5: followed to the end, whatever pulls in what
+        while todo:
+            t, n, is_planned = todo.pop()
+            expr = ((planned or {}).get(n, {}).get("expression") if is_planned
+                    else c["tables"][t]["measures"][n]["expression"])
+            todo += _expr_refs(ix, expr, out)
+        grew = False
+        for t in list(out):                         # a DAX table: all its columns and what its DAX reads
+            tb = c["tables"].get(t) or {}
+            if tb.get("source") == "calculated" and tb.get("expression") and t not in done_tables:
+                done_tables.add(t)
+                grew = True
+                for cn in tb["columns"]:
+                    if cn not in out[t]["columns"]:
+                        out[t]["columns"].append(cn)
+                todo += _expr_refs(ix, tb["expression"], out)
+        for col_owner in list(out):                 # calculated columns' own references (to the end), sort-by columns
+            cols = c["tables"][col_owner]["columns"] if col_owner in c["tables"] else {}
+            for cn in list(out[col_owner]["columns"]):
+                if (col_owner, cn) in done_cols:
+                    continue
+                done_cols.add((col_owner, cn))
+                grew = True
+                if cols.get(cn, {}).get("expression"):
+                    todo += _expr_refs(ix, cols[cn]["expression"], out)
+                sb = cols.get(cn, {}).get("sortBy")
+                if sb and N.find(cols, sb) and N.find(cols, sb) not in out[col_owner]["columns"]:
+                    out[col_owner]["columns"].append(N.find(cols, sb))
+        for t in bridge_tables(c, out):              # tables on the relationship path between two used tables
+            out.setdefault(t, {"columns": [], "measures": []})
+            grew = True
+        for r in c["relationships"]:
+            (ft, fc), (tt, tc) = split_field(r["from"]), split_field(r["to"])
+            if ft in out and tt in out:
+                for t, col in ((ft, fc), (tt, tc)):
+                    if col not in out[t]["columns"]:
+                        out[t]["columns"].append(col)
+                        grew = True
+        if not grew and not todo:
+            break
     for t, e in out.items():                         # a table referenced on its own needs one column
         if not e["columns"] and c["tables"].get(t, {}).get("columns"):
             e["columns"].append(next(iter(c["tables"][t]["columns"])))
@@ -661,6 +834,36 @@ def slice_contract(c, layout, planned=None):
         for k in ("columns", "measures"):            # contract order, so files don't move between runs
             e[k].sort(key=lambda x: order.index(x) if x in order else len(order))
     return {t: out[t] for t in sorted(out)}, list(dict.fromkeys(missing))
+
+
+def bridge_tables(c, used):
+    """v1.13.5: tables not yet in `used` that sit on the shortest relationship path (either direction, active or not)
+    between two used tables: a bridge between members and groups, a dimension between two facts."""
+    adj = {}
+    for r in c["relationships"]:
+        a, b = split_field(r["from"])[0], split_field(r["to"])[0]
+        if a and b and a != b:
+            adj.setdefault(a, set()).add(b)
+            adj.setdefault(b, set()).add(a)
+    used = [t for t in used if t in adj]
+    add = set()
+    for i, a in enumerate(used):
+        prev, todo = {a: None}, [a]
+        while todo:                                     # breadth first: the shortest path to every table
+            nxt = []
+            for t in todo:
+                for u in sorted(adj.get(t, ())):
+                    if u not in prev:
+                        prev[u] = t
+                        nxt.append(u)
+            todo = nxt
+        for b in used[i + 1:]:
+            t = prev.get(b) if b in prev else None
+            while t is not None and t != a:
+                if t not in used:
+                    add.add(t)
+                t = prev[t]
+    return sorted(add)
 
 
 def split_field(text):

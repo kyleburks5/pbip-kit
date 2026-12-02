@@ -261,16 +261,56 @@ def literal_rows(c, t):
     return None
 
 
+def fmt_expr(expr, tabs):
+    """v1.13.5: a DAX expression as TMDL lines under its object, every line at `tabs` tabs (relative indentation
+    kept), so a multi-line formula never starts on the column's own line and its lines never fall out of the block."""
+    lines = (expr or "").replace("\r", "").split("\n")
+    first, rest = lines[0].strip(), [ln.expandtabs(4) for ln in lines[1:]]
+    widths = [len(ln) - len(ln.lstrip(" ")) for ln in rest if ln.strip()]
+    cut = min(widths) if widths else 0
+    out = [first] if first else []
+    out += [ln[cut:].rstrip() if ln.strip() else "" for ln in rest]
+    while out and not out[-1]:
+        out.pop()
+    return ["\t" * tabs + ln if ln else "" for ln in out]
+
+
+def dax_tables(c, expr):
+    """Contract tables a DAX expression names (Table[Column], 'A b'[x], or the table on its own)."""
+    code = tmdl.strip_dax(expr or "")[0]
+    out = set()
+    for t in c["tables"]:
+        pat = r"'" + re.escape(t.replace("'", "''")) + r"'" if not re.fullmatch(r"\w+", t) else \
+            r"(?<![\w'\[])" + re.escape(t) + r"\b(?!\s*\()"
+        if re.search(pat, code, re.I):
+            out.add(t)
+    return out
+
+
+def keeps_dax(c, g, t):
+    """v1.13.5: a DAX-built (calculated) table keeps its own DAX in the made-up model (a year list, column headers, a
+    field parameter, a calendar) unless a person kept its rows or a table its DAX reads isn't in the made-up model."""
+    tb = c["tables"].get(t) or {}
+    if tb.get("source") != "calculated" or not tb.get("expression") or tb.get("rows"):
+        return False
+    if not re.search(r"[A-Za-z_][\w.]*\s*\(|\{", tmdl.strip_dax(tb["expression"])[0]):
+        return False                                   # not DAX we can keep (a bare template name)
+    sl = g.get("slice", {})
+    return all(x in sl or x == t for x in dax_tables(c, tb["expression"]))
+
+
 def calculated_tables(c, g):
-    """In memory, for the made-up model only (the approved contract is unchanged): option tables keep the rows their
-    DAX writes (literal_rows), and a calculated date table (CALENDAR, a date template) on the one side of a
-    relationship from a date column gets date types (its key a date, Year / Month Number numbers), so it fills from
-    the date range like any date table. Returns plain lines."""
+    """In memory, for the made-up model only (the approved contract is unchanged): which DAX tables keep their own
+    DAX (keeps_dax), and the rows the simple ones give (a literal list, a series, a calendar) so a fact's keys match
+    them. A DAX table that can't keep its DAX keeps the labels its DAX writes (literal_rows). Returns plain lines."""
     notes = []
     sl = g.get("slice", {})
     for t in sl:
         tb = c["tables"].get(t) or {}
         if tb.get("source") != "calculated" or tb.get("rows"):
+            continue
+        if keeps_dax(c, g, t):
+            tb["keepDax"] = True
             continue
         lit = literal_rows(c, t)
         if lit:
@@ -280,10 +320,10 @@ def calculated_tables(c, g):
                     tb["columns"][x]["type"] = ty
             tb["rows"] = rows
             notes.append(f"{t}: its {len(rows['rows'])} label(s) kept as the model writes them")
-    for r in c["relationships"]:
+    for r in c["relationships"]:                       # a date table whose DAX can't be kept: from the date range
         (ft, fc), (tt, tc) = split_field(r["from"]), split_field(r["to"])
         tb = c["tables"].get(tt) or {}
-        if tt not in sl or tb.get("source") != "calculated" or tb.get("rows"):
+        if tt not in sl or tb.get("source") != "calculated" or tb.get("rows") or tb.get("keepDax"):
             continue
         if (c["tables"].get(ft, {}).get("columns", {}).get(fc) or {}).get("type") != "dateTime":
             continue
@@ -296,6 +336,28 @@ def calculated_tables(c, g):
                 col["type"] = "int64"
         notes.append(f"{tt}: a date table, filled from the date range")
     return notes
+
+
+def dax_rows(c, g, t, made=None):
+    """{column: [values]} of a kept DAX table, worked out here for the simple forms (DATATABLE or a literal list, a
+    GENERATESERIES of whole numbers, CALENDAR between two dates, the date range for CALENDARAUTO), else None. With
+    `made` (the made-up values so far), the full evaluator works it out (daxeval)."""
+    tb = c["tables"][t]
+    lit = literal_rows(c, t)
+    if lit:
+        _, rows = lit
+        by_src = {}
+        for name, col in tb["columns"].items():
+            src = (col.get("sourceColumn") or name).strip("[]")
+            if src in rows["columns"]:
+                by_src[name] = [r[rows["columns"].index(src)] for r in rows["rows"]]
+        if by_src:
+            return by_src
+    try:
+        from . import daxeval as DE
+        return DE.table_values(c, g, t, made or {})
+    except Exception:                                  # noqa: BLE001  not worked out: no pool, said by the check
+        return None
 
 
 ID_RE = re.compile(r"(\bid|\bkey|\bnumber|\bno\.?)$", re.I)
@@ -376,8 +438,15 @@ def generate_values(c, g):
     keys_to, keys_from = relations(c, sl)
     facts = {ft for (ft, _) in keys_from}
     out = {}
+    for t in sl:                                       # v1.13.5: DAX tables keep their DAX; their rows key the facts
+        if c["tables"][t].get("keepDax"):
+            rows = dax_rows(c, g, t)
+            if rows:
+                out[t] = rows
     for t in table_order(sl, c["relationships"]):
         tcols = c["tables"][t]["columns"]
+        if c["tables"][t].get("keepDax"):
+            continue
         cols = [x for x in sl[t]["columns"] if not tcols[x].get("expression")]
         if not cols:
             continue
@@ -455,13 +524,52 @@ def generate_values(c, g):
                 vals[x] = spread_periods(vals[x], g)
         consistent_rows(vals, types, keys_to.get(t, ()), {x for (ft, x) in keys_from if ft == t}, n, rng(seed, t, "rows"))
         shaped_rows(vals, types, hint, n, rng(seed, t, "shaped"))
+        fks = {x for (ft, x) in keys_from if ft == t}
         for x in cols:                                       # sort-by columns follow their column's order
             sb = N.find(cols, tcols[x].get("sortBy") or "")
-            if sb and not (days and date_part(sb, days[0]) is not None):
-                order = sorted(set(vals[x]), key=lambda v: (MONTHS.index(v) if v in MONTHS else 99, str(v)))
+            if not sb or (days and date_part(sb, days[0]) is not None):
+                continue
+            if sb in keys_to.get(t, ()) or sb in fks or ID_RE.search(sb):
+                vals[x] = labels_by_id(vals[sb], vals[x], x)  # v1.13.5: one label per ID; the IDs are never rewritten
+            else:
+                order = sorted(set(vals[x]), key=label_key)
                 vals[sb] = [order.index(v) + 1 for v in vals[x]]
         out[t] = vals
+    for t in sl:                                       # DAX tables built from made-up tables, for the measure check
+        if c["tables"][t].get("keepDax") and t not in out:
+            rows = dax_rows(c, g, t, out)
+            if rows:
+                out[t] = rows
     return out
+
+
+def label_key(v):
+    """Labels in their natural order: months, then a leading number (0-17 before 18-34 before 65+), then A to Z."""
+    s = str(v)
+    if s in MONTHS:
+        return (0, MONTHS.index(s), "")
+    m = re.match(r"\s*[<>≤≥]?\s*(\d+(?:\.\d+)?)", s)
+    if m:
+        return (1 if not s.lstrip().startswith("<") else 0.5, float(m.group(1)), s)
+    return (2, 0, s.casefold())
+
+
+def labels_by_id(ids, labels, col):
+    """v1.13.5: a label column sorted by an ID column: one label per ID, in ID order (labels in their natural order,
+    made unique), so Desktop's one-sort-value-per-label rule holds and keys and relationships stay as they are."""
+    uniq = sorted({v for v in ids if v is not None}, key=lambda v: (str(type(v)), v))
+    have = []
+    for v in sorted(set(x for x in labels if x is not None), key=label_key):
+        if v not in have:
+            have.append(v)
+    k = 1
+    while len(have) < len(uniq):
+        cand = f"{col} {k}"
+        if cand not in have:
+            have.append(cand)
+        k += 1
+    m = dict(zip(uniq, have))
+    return [m.get(v) for v in ids]
 
 
 def fact_keys(r, g, hint, pool, n, col=None):
@@ -518,18 +626,30 @@ def table_tmdl(c, g, t, vals):
     tb, sl = c["tables"][t], g["slice"][t]
     planned = g.get("plannedMeasures", {})
     keys = {split_field(r[k])[1] for r in c["relationships"] for k in ("from", "to") if split_field(r[k])[0] == t}
-    L = [f"table {q(t)}", f"\tlineageTag: {tag(t)}", ""]
+    L = [f"table {q(t)}", f"\tlineageTag: {tag(t)}"]
+    if tb.get("dataCategory"):
+        L.append(f"\tdataCategory: {tb['dataCategory']}")  # v1.13.5: still marked as a date table
+    L.append("")
+    dax = bool(tb.get("keepDax"))
     data_cols = [x for x in sl["columns"] if not tb["columns"][x].get("expression")]
-    for x in sl["columns"]:
+    for x in (list(tb["columns"]) if dax else sl["columns"]):
         col, typ = tb["columns"][x], tb["columns"][x]["type"]
-        L += [f"\tcolumn {q(x)}" + (f" = {col['expression']}" if col.get("expression") else ""),
-              f"\t\tdataType: {typ if typ in DAX_TYPE else 'string'}", f"\t\tlineageTag: {tag(t, x)}",
+        body = fmt_expr(col.get("expression"), 3) if col.get("expression") else []
+        if len(body) == 1:                               # one line: on the column's line
+            L.append(f"\tcolumn {q(x)} = {body[0].strip()}")
+        elif body:                                       # v1.13.5: several lines: under it, never on its line
+            L += [f"\tcolumn {q(x)} ="] + body
+        else:
+            L.append(f"\tcolumn {q(x)}")
+        L += [f"\t\tdataType: {typ if typ in DAX_TYPE else 'string'}", f"\t\tlineageTag: {tag(t, x)}",
               f"\t\tsummarizeBy: {'sum' if typ in ('int64', 'double', 'decimal') and x not in keys else 'none'}"]
         if typ == "dateTime" and not col.get("formatString"):
             L.append("\t\tformatString: m/d/yyyy")           # v1.12: dates as 4/21/2025, not with 12:00:00 AM
         elif col.get("formatString"):
             L.append(f"\t\tformatString: {tmdl_value(col['formatString'])}")
-        if not col.get("expression"):
+        if dax and not col.get("expression"):
+            L.append(f"\t\tsourceColumn: {col.get('sourceColumn') or '[' + x + ']'}")
+        elif not col.get("expression"):
             L.append(f"\t\tsourceColumn: [{x}]")
         if col.get("sortBy"):
             L.append(f"\t\tsortByColumn: {q(col['sortBy'])}")
@@ -545,6 +665,11 @@ def table_tmdl(c, g, t, vals):
               f"\tpartition {q(t)} = calculated", "\t\tmode: import",
               '\t\tsource = DATATABLE ( "_", STRING, { { BLANK () } } )', ""]
         return "\n".join(L)
+    if dax:                                             # v1.13.5: the table's own DAX, as the model has it
+        body = fmt_expr(tb["expression"], 4)
+        L += [f"\tpartition {q(t)} = calculated", "\t\tmode: import"]
+        L += ([f"\t\tsource = {body[0].strip()}"] if len(body) == 1 else ["\t\tsource ="] + body)
+        return "\n".join(L + [""])
     types = [tb["columns"][x]["type"] for x in data_cols]
     n = len(vals[data_cols[0]])
     L += [f"\tpartition {q(t)} = calculated", "\t\tmode: import", "\t\tsource =", "\t\t\t\tDATATABLE ("]
@@ -554,6 +679,20 @@ def table_tmdl(c, g, t, vals):
         row = ", ".join(dax_value(vals[x][k], ty) for x, ty in zip(data_cols, types))
         L.append(f"\t\t\t\t\t\t{{ {row} }}" + ("," if k < n - 1 else ""))
     return "\n".join(L + ["\t\t\t\t\t}", "\t\t\t\t)", ""])
+
+
+def rel_props(r):
+    """v1.13.5: a relationship's settings as the real model has them: both-way filtering, inactive, cardinality."""
+    L = []
+    if r.get("crossFilter") == "both":
+        L.append("\tcrossFilteringBehavior: bothDirections")
+    if r.get("active") is False:
+        L.append("\tisActive: false")
+    if r.get("fromCardinality"):
+        L.append(f"\tfromCardinality: {r['fromCardinality']}")
+    if r.get("toCardinality"):
+        L.append(f"\ttoCardinality: {r['toCardinality']}")
+    return L
 
 
 def write_text(f, text):
@@ -656,8 +795,8 @@ def generate(root, name, out_folder=None, notes=None):
     for r in c["relationships"]:
         (ft, fc), (tt, tc) = split_field(r["from"]), split_field(r["to"])
         if ft in g["slice"] and tt in g["slice"]:
-            rels += [f"relationship {tag('rel', r['from'], r['to'])}", f"\tfromColumn: {q(ft)}.{q(fc)}",
-                     f"\ttoColumn: {q(tt)}.{q(tc)}", ""]
+            rels += [f"relationship {tag('rel', r['from'], r['to'])}"] + rel_props(r) + [
+                f"\tfromColumn: {q(ft)}.{q(fc)}", f"\ttoColumn: {q(tt)}.{q(tc)}", ""]
     write_text(d / "relationships.tmdl", "\n".join(rels))
     from . import udf as U                       # UDFs installed for the synthetic model (pbik udf install)
     wanted = [n for n, v in U.state(root).get("installed", {}).items() if v.get("model") == "synthetic"]
@@ -756,10 +895,16 @@ def verify(root, model_folder):
                 errs.append(f"{t}[{x}]: measure missing")
             elif norm_dax(m.tables[mt].measures[ms].expression) != norm_dax(want):
                 errs.append(f"{t}[{x}]: DAX differs from the contract")
-    have = {tuple(N.key(v) for v in r.from_column + r.to_column) for r in m.relationships
+    have = {tuple(N.key(v) for v in r.from_column + r.to_column): r for r in m.relationships
             if r.from_column and r.to_column}
     for r in c["relationships"]:
         (ft, fc), (tt, tc) = split_field(r["from"]), split_field(r["to"])
-        if ft in sl and tt in sl and tuple(N.key(v) for v in (ft, fc, tt, tc)) not in have:
+        got = have.get(tuple(N.key(v) for v in (ft, fc, tt, tc)))
+        if ft in sl and tt in sl and not got:
             errs.append(f"relationship {r['from']} -> {r['to']}: missing")
+        elif got:                                     # v1.13.5: direction and active state as the real model has them
+            if got.both_ways != (r.get("crossFilter") == "both"):
+                errs.append(f"relationship {r['from']} -> {r['to']}: filter direction differs from the model")
+            if got.active != (r.get("active") is not False):
+                errs.append(f"relationship {r['from']} -> {r['to']}: active state differs from the model")
     return errs, notes
