@@ -1119,6 +1119,13 @@
           "Value": "'center'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -2505,6 +2512,13 @@
           "Value": "'left'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -3289,6 +3303,13 @@
           }
          }
         }
+       },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -3687,6 +3708,13 @@
           "Value": "'left'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -3929,6 +3957,13 @@
             "Value": "'#5A6577'"
            }
           }
+         }
+        }
+       },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -4354,6 +4389,13 @@
           "Value": "'left'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -4546,6 +4588,13 @@
             "Value": "'#5A6577'"
            }
           }
+         }
+        }
+       },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -4969,6 +5018,13 @@
         "expr": {
          "Literal": {
           "Value": "'left'"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -5702,6 +5758,13 @@
           }
          }
         }
+       },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -6107,6 +6170,13 @@
           "Value": "'–'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -6349,6 +6419,13 @@
             "Value": "'#5A6577'"
            }
           }
+         }
+        }
+       },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -7277,6 +7354,13 @@
         "expr": {
          "Literal": {
           "Value": "'left'"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -13314,6 +13398,13 @@
           "Value": "'left'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -15461,6 +15552,12 @@
      "show"
     ],
     [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
+    ],
+    [
      "visualContainerObjects",
      "general",
      null,
@@ -16117,6 +16214,12 @@
      "show"
     ],
     [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
+    ],
+    [
      "visualContainerObjects",
      "general",
      null,
@@ -16385,6 +16488,12 @@
      "referenceLabelValue",
      "{\"id\": \"field-d7368b95-2139-5948-ad26-20d181d81d6f\", \"metadata\": \"_Measures.1_Headcount\"}",
      "valueFontColor"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-d7368b95-2139-5948-ad26-20d181d81d6f\", \"metadata\": \"_Measures.1_Headcount\"}",
+     "valueDisplayUnits"
     ],
     [
      "objects",
@@ -16657,6 +16766,12 @@
      "show"
     ],
     [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
+    ],
+    [
      "visualContainerObjects",
      "general",
      null,
@@ -16693,6 +16808,12 @@
      "referenceLabelValue",
      "{\"id\": \"field-85276f13-e50e-5bc5-b347-a8e06bf5589a\", \"metadata\": \"_Measures.2_Hires\"}",
      "valueFontColor"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-85276f13-e50e-5bc5-b347-a8e06bf5589a\", \"metadata\": \"_Measures.2_Hires\"}",
+     "valueDisplayUnits"
     ],
     [
      "objects",
@@ -16951,6 +17072,12 @@
      "dropShadow",
      null,
      "show"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -16992,6 +17119,12 @@
     ],
     [
      "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-744cffad-e0d6-569e-abd2-3b72c31c8125\", \"metadata\": \"_Measures.4_Terminations\"}",
+     "valueDisplayUnits"
+    ],
+    [
+     "objects",
      "referenceLabelDetail",
      "{\"data\": [{\"dataViewWildcard\": {\"matchingOption\": 0}}], \"id\": \"field-744cffad-e0d6-569e-abd2-3b72c31c8125\", \"metadata\": \"_Measures.4_Terminations\"}",
      "show"
@@ -17247,6 +17380,12 @@
      "dropShadow",
      null,
      "show"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -17560,6 +17699,12 @@
     ],
     [
      "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-d9f11ca8-c153-5eb2-84be-71e711609599\", \"metadata\": \"_Measures.Termination rate from 2021\"}",
+     "valueDisplayUnits"
+    ],
+    [
+     "objects",
      "referenceLabelDetail",
      "{\"data\": [{\"dataViewWildcard\": {\"matchingOption\": 0}}], \"id\": \"field-d9f11ca8-c153-5eb2-84be-71e711609599\", \"metadata\": \"_Measures.Termination rate from 2021\"}",
      "show"
@@ -17835,6 +17980,12 @@
      "show"
     ],
     [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
+    ],
+    [
      "visualContainerObjects",
      "general",
      null,
@@ -17871,6 +18022,12 @@
      "referenceLabelValue",
      "{\"id\": \"field-519c4762-caf6-528c-a240-1c4a274421c0\", \"metadata\": \"_Measures.3_TotalSalary\"}",
      "valueFontColor"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-519c4762-caf6-528c-a240-1c4a274421c0\", \"metadata\": \"_Measures.3_TotalSalary\"}",
+     "valueDisplayUnits"
     ],
     [
      "objects",
@@ -18417,6 +18574,12 @@
      "dropShadow",
      null,
      "show"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -21357,6 +21520,12 @@
      "show"
     ],
     [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
+    ],
+    [
      "visualContainerObjects",
      "general",
      null,
@@ -22282,5 +22451,5 @@
    "groups": []
   }
  },
- "_validate": "2 page(s), 35 visual(s): 31 error(s), 11 warning(s)"
+ "_validate": "2 page(s), 35 visual(s): 31 error(s), 12 warning(s)"
 }

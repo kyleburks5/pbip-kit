@@ -101,6 +101,10 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   there (an older Desktop, or the bridge is off), capture v1 gives the visible canvas with the Filters strip, and
   without any bridge the person takes one PNG per page by hand (see "When the Desktop Bridge is missing"); either
   way review.md says "not page-exact" and the fidelity check is skipped.
+- Desktop 2.155 limits (v1.13.4, work; design/known-gaps.md D155-1 to 3): no page-exact screenshots (`--region` falls
+  back to the visible canvas and says "not page-exact": note it in review.md, skip the fidelity check); no error log
+  the agent can read (ask the person to copy Desktop's error message, Copy details, into the chat); a card's label
+  can't be bound to a measure (put the year in the subtitle or a text box; validate warns on a 2.155 target).
 - HTML Content (v1.13.2, from the kit's own build rules, still "verify in Desktop"): it is a custom visual (ladder
   step 4: the IT check and the fallback register first); its measure returns HTML as Text; pbik turns on
   `compatibility.legacyRendering`; under 43px tall it shows nothing (build and validate warn); a page exported to PDF

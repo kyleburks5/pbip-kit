@@ -913,6 +913,13 @@
           "Value": "'center'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -2297,6 +2304,13 @@
         "expr": {
          "Literal": {
           "Value": "'left'"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -5244,6 +5258,13 @@
         "expr": {
          "Literal": {
           "Value": "'left'"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -10113,6 +10134,12 @@
      "show"
     ],
     [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
+    ],
+    [
      "visualContainerObjects",
      "general",
      null,
@@ -10767,6 +10794,12 @@
      "dropShadow",
      null,
      "show"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -12169,6 +12202,12 @@
      "dropShadow",
      null,
      "show"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",

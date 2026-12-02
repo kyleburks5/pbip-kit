@@ -71,9 +71,10 @@ def stop_edge(profile):
     subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
 
 
-def dom(page, delay_ms=200, timeout=None, hash_=""):
+def dom(page, delay_ms=200, timeout=None, hash_="", height=1200):
     """The page's DOM after its scripts ran (and window.pageReady settled), as text. Raises RuntimeError if Edge
-    doesn't post it back within timeout seconds (default EDGE_WAIT)."""
+    doesn't post it back within timeout seconds (default EDGE_WAIT). `height`: the window's height (v1.13.4: a check
+    that reads what is on screen passes the tallest page, so nothing below 1200px is left out)."""
     text = page.replace("</body>", POST_BACK % delay_ms + "</body>", 1) if "</body>" in page \
         else page + POST_BACK % delay_ms
     srv, url, got, box = _serve(text)
@@ -81,7 +82,7 @@ def dom(page, delay_ms=200, timeout=None, hash_=""):
     try:
         subprocess.Popen([EDGE, "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars",
                           "--run-all-compositor-stages-before-draw",   # every tile painted before the shot (v1.12)
-                          f"--user-data-dir={tmp / 'profile'}", "--window-size=1920,1200", url + hash_],
+                          f"--user-data-dir={tmp / 'profile'}", f"--window-size=1920,{max(int(height), 600)}", url + hash_],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not got.wait(WAIT if timeout is None else timeout):
             raise RuntimeError("Edge didn't post the page back (set EDGE_WAIT to wait longer)")

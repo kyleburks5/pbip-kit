@@ -352,5 +352,170 @@ class B8WholeNumbersOnCards(unittest.TestCase):
         self.assertIn('display_units=spec.get("displayUnits", 1)', src)
 
 
+# ---------------------------------------------------------------- Group C
+def draw(layout, out):
+    """The plan picture's HTML for a layout (gen_wireframe_hf), with the kit's sample tokens and theme."""
+    lf = out / "design" / "specs" / "layout.json"
+    lf.parent.mkdir(parents=True, exist_ok=True)
+    lf.write_text(json.dumps(layout), encoding="utf-8")
+    html_ = out / "plan.html"
+    r = subprocess.run([sys.executable, str(KIT / "design" / "scripts" / "gen_wireframe_hf.py"), "--layout", str(lf),
+                        "--tokens", str(SAMPLE / "tokens.json"), "--theme", str(SAMPLE / "pbip-polish.json"),
+                        "--data", "example", "--out", str(html_), "--vega", "offline"],
+                       capture_output=True, text=True, encoding="utf-8", cwd=out,
+                       env={**os.environ, "PBIK_PROJECT": str(out)})
+    return r, html_
+
+
+class C9BackgroundOn(unittest.TestCase):
+    """9. A background of "on" / true draws in the scheme's colour; nothing crashes."""
+
+    def test_box_part(self):
+        from pbikit import build as B
+        self.assertEqual([B.box_part(x) for x in (True, "on", "On", None, False, "off", "card", {"color": "x"})],
+                         [{}, {}, {}, {}, False, False, {"color": "card"}, {"color": "x"}])
+
+    def test_plan_picture_draws(self):
+        t = tmpdir()
+        try:
+            lay = {"pages": {"P1": {"displayName": "Overview", "background": "on"},
+                             "P2": {"displayName": "Detail", "background": True}},
+                   "visuals": [{"id": "P1-V01", "page": "P1", "type": "textbox", "x": 32, "y": 32, "w": 600, "h": 60,
+                                "text": "Hello", "container": {"background": "on", "border": True}},
+                               {"id": "P2-V01", "page": "P2", "type": "cardVisual", "x": 32, "y": 32, "w": 300,
+                                "h": 160, "bindings": {"Data": ["[Members]"]},
+                                "container": {"background": True, "border": "off"}}]}
+            r, h = draw(lay, t)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(h.exists())
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
+
+
+class C10WholeCanvasHeight(unittest.TestCase):
+    """10. The plan picture's readability check covers the whole canvas height, not a fixed 1200px window."""
+
+    def test_window_height_from_the_tallest_page(self):
+        sys.path.insert(0, str(KIT / "design" / "scripts"))
+        import check_contrast as CC
+        page = '<div class="page" data-page="P1" data-h="1080"></div><div class="page" data-page="P2" data-h="2400">'
+        self.assertEqual(CC.window_height(page), 2520)
+        self.assertEqual(CC.window_height("<div></div>"), 1200)
+
+    def test_text_low_on_a_tall_page_is_measured(self):
+        sys.path.insert(0, str(KIT / "design" / "scripts"))
+        import check_contrast as CC, edge_page
+        if not edge_page.available():
+            self.skipTest("Edge isn't available")
+        t = tmpdir()
+        try:
+            lay = {"pages": {"P1": {"displayName": "Long", "height": 2000}},
+                   "visuals": [{"id": "P1-V01", "page": "P1", "type": "textbox", "x": 32, "y": 1700, "w": 600,
+                                "h": 60, "text": "Low down"}]}
+            r, h = draw(lay, t)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            rows = CC.measure(h.read_text(encoding="utf-8"))
+            low = [x for x in rows if x["id"] == "P1-V01"]
+            self.assertTrue(low, "the text at y=1700 is measured")
+            self.assertNotEqual(low[0]["bg"], "", low)
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
+
+
+class C11Desktop155(unittest.TestCase):
+    """11. Desktop 2.155 limits: written down, a card label bound to a measure warned, screenshots fall back."""
+
+    def test_written_down(self):
+        rules = (KIT / ".claude" / "rules" / "pbik.md").read_text(encoding="utf-8")
+        gaps = (KIT / "design" / "known-gaps.md").read_text(encoding="utf-8")
+        for want in ("not page-exact", "copy Desktop's error message", "subtitle or a text box"):
+            self.assertIn(want, rules)
+        for gid in ("D155-1", "D155-2", "D155-3"):
+            self.assertIn(gid, gaps)
+
+    def test_label_bound_to_a_measure_on_2155(self):
+        from pbikit import units as UN
+        d = {"visual": {"visualType": "cardVisual", "objects": {"label": [{"properties": {"text": {"expr": {
+            "Measure": {"Expression": {"SourceRef": {"Entity": "_Measures"}}, "Property": "Year label"}}}}}]}}}
+        self.assertTrue(UN.label_measure_findings(d, "2.155.756.0"))
+        self.assertEqual(UN.label_measure_findings(d, "2.160.1151.0"), [])
+
+    def test_screenshot_falls_back_to_the_visible_canvas(self):
+        from pbikit import desktop as D
+        calls = []
+
+        def fake_call(ps, script, action, args):
+            calls.append(list(args))
+            return 1, "", "error: Unknown method report.snapshot.capture/v2"
+        with mock.patch.object(D, "_call", side_effect=fake_call), \
+                mock.patch.object(D, "run", return_value="saved shot.png") as run, \
+                mock.patch.object(D, "find_bridge", return_value=KIT / ".claude" / "scripts" / "pbi-bridge.ps1"), \
+                mock.patch("pbikit.dataclass_.guard", return_value=None), \
+                mock.patch("builtins.print") as said:
+            D.screenshot("p1", str(tmpdir() / "shot.png"), region="0,0,1920,1080")
+        self.assertIn("-Region", calls[0])
+        self.assertNotIn("-Region", run.call_args[0])
+        self.assertTrue(any("not page-exact" in str(c) for c in said.call_args_list))
+
+    def test_desktop_errors_ask_for_the_message(self):
+        from pbikit import desktop as D
+        self.assertIn("Copy details", D.plain_desktop_error("HRESULT 0x80004005"))
+
+
+class C12PublishedAddress(unittest.TestCase):
+    """12. After the first go-live that works, the published model's address is saved in the model pack; unknown, the
+    workspace and model names are asked for in plain words."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(KIT / "tools" / "pbik" / "tests"))
+        import test_live
+        cls.TL = test_live
+
+    def setUp(self):
+        TL = self.TL
+        self.case = TL.LiveBase("go_live")
+        self.case.setUp()
+        self.root = self.case.root
+        from pbikit import dataclass_ as DC, synth as S
+        self.pack = tmpdir() / "Example"
+        self.pack.mkdir()
+        S.write_json(self.pack / "pack.json", {"name": "Example", "versions": [1], "current": 1})
+        p = DC.read_project(self.root)
+        p["pack"] = {"path": str(self.pack)}
+        S.write_json(DC.project_file(self.root), p)
+
+    def tearDown(self):
+        self.case.tearDown()
+        shutil.rmtree(self.pack.parent, ignore_errors=True)
+
+    def test_saved_after_the_first_go_live_and_used_next_time(self):
+        from pbikit import gates as GT, packs as PK, bind as BD, picker as PKR
+        self.assertEqual(self.case.go_live(), "approved")
+        pub = PK.published(self.pack)
+        self.assertEqual((pub["workspace"], pub["model"]), ("Sample Workspace", "Example Live"))
+        self.assertTrue(pub.get("id"))
+        self.assertNotIn("rows", json.dumps(pub), "identifiers only")
+        BD.local(self.case.rep, self.root, out=lambda *a: None)
+        shutil.rmtree(PKR.folder(self.root))                 # nothing picked this time
+        doc = GT.prepare("bind-live", self.root, from_="picked")
+        self.assertIn("saved after the first switch", doc["summary"])
+        self.assertEqual(doc["args"]["model"], "Example Live")
+
+    def test_unknown_address_is_asked_in_plain_words(self):
+        from pbikit import gates as GT, picker as PKR
+        shutil.rmtree(PKR.folder(self.root))
+        with self.assertRaises(GT.GateError) as e:
+            GT.prepare("bind-live", self.root, from_="picked")
+        self.assertIn("workspace and the model's name", str(e.exception))
+        self.assertNotIn("blank", str(e.exception).lower())
+
+    def test_names_alone_are_enough(self):
+        from pbikit import bind as BD
+        cs = BD.connection_string("Finance Reports", "Claims")
+        self.assertNotIn("semanticmodelid", cs)
+        self.assertEqual(BD.parse_connection(cs)[:2], ("Finance Reports", "Claims"))
+
+
 if __name__ == "__main__":
     unittest.main()

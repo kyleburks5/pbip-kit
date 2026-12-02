@@ -134,9 +134,12 @@ do (their files say how), with a check after each step and one fix and recheck w
   comparison line), and item 11 when a card compares with last year but no year is chosen on the page.
 Result: the before and after screenshots (shown or opened as the plan pictures), the polish score, and what you
 couldn't fix with its Desktop click steps (design/known-gaps.md). Then offer "Switch to live?". With a person's yes:
-1. Prepare first: `pbik gate prepare bind-live --from picked` (after the Desktop model pick, or from the pack). It
-   moves the report-only measures into the report and runs the bind check; if anything would fail it says why and
-   opens no window: say that reason plainly and stop there (never open the window anyway).
+1. Prepare first: `pbik gate prepare bind-live --from picked` (a Desktop model pick, else the published model's
+   address the pack saved at the first go-live). If it says it doesn't know where the published model is, ask for the
+   workspace and the model's name in plain words (one question) and run `pbik gate prepare bind-live --workspace <w>
+   --model <m>`; never ask for a blank live-connected report. It moves the report-only measures into the report and
+   runs the bind check; if anything would fail it says why and opens no window: say that reason plainly and stop
+   there (never open the window anyway).
 2. Open the window and wait (`pbik gate open`, then `pbik gate wait` in the background, passing on its "Still ..."
    lines). After the answer, say within a minute what happened: done and checked, not approved, or failed with its
    reason and "the report is exactly as it was". Never say "done" from anything but the wait's result.

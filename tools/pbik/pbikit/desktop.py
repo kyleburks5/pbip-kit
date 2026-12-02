@@ -129,7 +129,9 @@ def plain_desktop_error(text):
     for pat, said in DESKTOP_ERRORS:
         if _re.search(pat, low):
             return f"error: {said}. I'll check it before going on."
-    return "error: Power BI Desktop couldn't do that step. I'll look at what it said before going on."
+    return ("error: Power BI Desktop couldn't do that step. I'll look at what it said before going on. If Desktop "
+            "shows an error box, copy its message (Copy details) and paste it here: Desktop keeps no error log I can "
+            "read")
 
 
 def wait_ready(bridge=None, wait=None, tries=30, pause=3.0):
@@ -240,8 +242,28 @@ def screenshot(page, out, report=None, region=None, scale=1, bridge=None):
     pathlib.Path(out).resolve().parent.mkdir(parents=True, exist_ok=True)     # e.g. a new project's _snapshots
     args = ["-PageId", page_id, "-Out", str(pathlib.Path(out).resolve()), "-Scale", str(scale)]
     if region:
-        args += ["-Region", region]
+        ps = shutil.which("powershell") or shutil.which("powershell.exe") or shutil.which("pwsh")
+        script = pathlib.Path(bridge) if bridge else find_bridge()
+        if ps and script and script.exists():
+            code, stdout, raw = _call(ps, script, "screenshot", [*args, "-Region", region])
+            if code == 0:
+                print(stdout.strip())
+                return
+            if not NO_PAGE_EXACT.search(raw or ""):
+                args += ["-Region", region]              # any other error: the usual plain handling below
+            else:
+                print(PAGE_EXACT_NOTE)
+        else:
+            args += ["-Region", region]
     print(run("screenshot", *args, bridge=bridge).strip())
+
+
+# v1.13.4, Desktop 2.155 (work): the bridge has no page-exact capture (report.snapshot.capture/v2); the screenshot is the
+# visible canvas (capture v1, with the Filters strip) and review.md says "not page-exact"
+NO_PAGE_EXACT = __import__("re").compile(r"(?i)capture/v2|unknown method|method not found|-32601|not supported|"
+                                         r"no handler|unrecognized method")
+PAGE_EXACT_NOTE = ("note: not page-exact: this Desktop has no page-exact capture (Desktop 2.155), so the screenshot is "
+                   "the visible canvas (Filters strip included); say so in review.md and skip the fidelity check")
 
 
 # ---------------------------------------------------------------- closing Desktop (v1.7, decision D1)

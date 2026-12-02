@@ -193,6 +193,14 @@ From the six Desktop-saved bookmarks in Rep 5 (`definition/bookmarks/*.bookmark.
 - **Calculated columns written to the TMDL on disk have no values** until a Calculate-only recalculation after
   Desktop reopens.
 
+## Desktop 2.155 limits (v1.13.4, from a real build at work)
+
+| ID | Limit on 2.155 | What the kit does instead |
+| --- | --- | --- |
+| D155-1 | No page-exact screenshots: the Desktop Bridge has no `report.snapshot.capture/v2` (`--region`). | `pbik desktop screenshot --region` falls back to the visible canvas (capture v1, Filters strip included) and says "not page-exact"; review.md says so and the fidelity check is skipped. |
+| D155-2 | No error log the agent can read. | When Desktop shows an error box, ask the person to copy its message (Copy details) and paste it in the chat; never guess at a log file. |
+| D155-3 | A new card's label can't be bound to a measure (it shows the field name). | Put the year (or other changing text) in the card's subtitle, or a text box above the card. `pbik validate` warns on a 2.155 target. |
+
 ## Open Desktop questions (v1.13.2, from the work laptop): each with its test steps
 
 Made-up data only (the kit sample, or a /smoke report). Record each answer here with the Desktop version and date,

@@ -315,6 +315,25 @@ def theme_val(x):
 
 
 # ---------------------------------------------------------------- the render spec of one visual
+def box_part(x):
+    """v1.13.4: a container background or border as layout.json may give it: false / "off" -> False (none),
+    true / "on" -> {} (the theme's colour), a colour name or hex -> {"color": it}, a dict as it is. Never a crash."""
+    if x is None or x is True:
+        return {}
+    if x is False:
+        return False
+    if isinstance(x, (int, float)):
+        return {} if x else False
+    if isinstance(x, str):
+        low = x.strip().lower()
+        if low in ("off", "false", "no", "none", "hide", "hidden", ""):
+            return False
+        if low in ("on", "true", "yes", "show", "default", "theme"):
+            return {}
+        return {"color": x}
+    return x if isinstance(x, dict) else {}
+
+
 def container(R, v):
     """Box style: theme visualStyles defaults, then layout container, then container: props."""
     c = v.get("container")
@@ -338,15 +357,15 @@ def container(R, v):
         return {**box, "bg": None, "border": None, "shadow": False, "pad": [0, 0, 0, 0]}
     c = c or {}
     if "background" in c:
-        b_ = c["background"]
-        box["bg"] = None if b_ is False else R.colour(b_.get("color", "card"), "#FFFFFF")
+        b_ = box_part(c["background"])
+        box["bg"] = None if b_ is False else R.colour(b_.get("color", "card"), R.C.get("card", "#FFFFFF"))
         if b_ and b_.get("transparency"):
             box["bgAlpha"] = 1 - b_["transparency"] / 100
         if b_ and b_.get("image") and getattr(R, "images", None):     # a background image file under the content
             box["bgImage"] = {"src": R.images.key(b_["image"]), "name": b_["image"],
                               "scaling": SCALING.get(str(b_.get("scaling", "Fill")).lower(), "cover")}
     if "border" in c:
-        b_ = c["border"]
+        b_ = box_part(c["border"])
         if b_ is False:
             box["border"] = None
         else:
@@ -889,6 +908,9 @@ def image_of(imgs, v):
 
 def page_bg(R, p):
     bg = p.get("background")
+    if bg is True or bg is False or (isinstance(bg, str) and bg.strip().lower() in ("on", "off", "true", "false",
+                                                                                   "yes", "no", "default", "theme")):
+        return R.theme.get("background", R.C.get("background", "#FFFFFF"))     # v1.13.4: "on" is the theme's
     if isinstance(bg, dict) and "theme" not in bg:
         return R.colour(bg.get("color"), "#FFFFFF")
     return R.colour(bg, R.theme.get("background", "#FFFFFF"))
@@ -937,7 +959,7 @@ def build_html(layout, tokens, theme, data, title="Wireframe", vega=None):
         cls = "grp" if s["type"] == "group" else "v"
         return f'<div class="{cls}" data-id="{s["id"]}"{" hidden" if s["hidden"] else ""}>{inner}</div>'
 
-    static = "".join(f'<div class="page" data-page="{html.escape(p["key"])}">' +
+    static = "".join(f'<div class="page" data-page="{html.escape(p["key"])}" data-h="{int(p["h"] or 1080)}">' +
                      "".join(el(s) for s in specs if s["page"] == p["key"] and not s["group"]) + "</div>" for p in pages)
     fam = tokens.get("font", {}).get("family", "Segoe UI")
     tags = tokens.get("tags", {})

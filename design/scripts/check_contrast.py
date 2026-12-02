@@ -77,6 +77,13 @@ var pre = document.createElement('script'); pre.type = 'application/json'; pre.i
 window.contrastDone = true; }, 100); }); });</script>"""
 
 
+def window_height(html_text):
+    """v1.13.4: the whole canvas height: the tallest page (data-h) plus room for the page's own margins, never a fixed
+    1200px window (text lower down was measured against nothing)."""
+    hs = [int(h) for h in re.findall(r'class="page"[^>]*\bdata-h="(\d+)"', html_text)]
+    return max(hs + [1080]) + 120
+
+
 def measure(html_text):
     import edge_page
     page = html_text.replace("</body>", JS + "</body>", 1)
@@ -84,7 +91,7 @@ def measure(html_text):
                         "window.pageReady0 = Promise.allSettled(READY); window.pageReady = window.pageReady0.then("
                         "function () { return new Promise("
                         "function (ok) { (function w() { window.contrastDone ? ok() : setTimeout(w, 50); })(); }); });")
-    dom = edge_page.dom(page, delay_ms=400, hash_="#labels=off&shot")
+    dom = edge_page.dom(page, delay_ms=400, hash_="#labels=off&shot", height=window_height(html_text))
     m = re.search(r'<script type="application/json" id="pbik-contrast">(.*?)</script>', dom, re.S)
     if not m:
         raise RuntimeError("Edge didn't return the contrast results")

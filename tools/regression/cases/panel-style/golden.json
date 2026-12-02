@@ -3961,6 +3961,13 @@
           "Value": "'left'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -4587,6 +4594,13 @@
         "expr": {
          "Literal": {
           "Value": "'''Segoe UI Semibold'', helvetica, arial, sans-serif'"
+         }
+        }
+       },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -7976,6 +7990,13 @@
           "Value": "'left'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -8602,6 +8623,13 @@
         "expr": {
          "Literal": {
           "Value": "'''Segoe UI Semibold'', helvetica, arial, sans-serif'"
+         }
+        }
+       },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -11991,6 +12019,13 @@
           "Value": "'left'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -12617,6 +12652,13 @@
         "expr": {
          "Literal": {
           "Value": "'''Segoe UI Semibold'', helvetica, arial, sans-serif'"
+         }
+        }
+       },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -16006,6 +16048,13 @@
           "Value": "'left'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -16632,6 +16681,13 @@
         "expr": {
          "Literal": {
           "Value": "'''Segoe UI Semibold'', helvetica, arial, sans-serif'"
+         }
+        }
+       },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -20436,6 +20492,12 @@
      "layout",
      null,
      "alignment"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ]
    ],
    "P1-V10": [
@@ -20626,6 +20688,12 @@
      "referenceLabelValue",
      "{\"id\": \"field-2180171f-13fe-5c01-8e8a-d8856495acab\", \"metadata\": \"DataTable.Interactions\"}",
      "valueFontFamily"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-2180171f-13fe-5c01-8e8a-d8856495acab\", \"metadata\": \"DataTable.Interactions\"}",
+     "valueDisplayUnits"
     ],
     [
      "objects",
@@ -22178,6 +22246,12 @@
      "layout",
      null,
      "alignment"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ]
    ],
    "P1-V20": [
@@ -22368,6 +22442,12 @@
      "referenceLabelValue",
      "{\"id\": \"field-0ce7bd91-6d6b-5d01-af1c-ba9e162aa140\", \"metadata\": \"DataTable.Interactions\"}",
      "valueFontFamily"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-0ce7bd91-6d6b-5d01-af1c-ba9e162aa140\", \"metadata\": \"DataTable.Interactions\"}",
+     "valueDisplayUnits"
     ],
     [
      "objects",
@@ -23920,6 +24000,12 @@
      "layout",
      null,
      "alignment"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ]
    ],
    "P1-V30": [
@@ -24110,6 +24196,12 @@
      "referenceLabelValue",
      "{\"id\": \"field-319d69d9-800f-58d3-96c2-20db32d114e2\", \"metadata\": \"DataTable.Interactions\"}",
      "valueFontFamily"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-319d69d9-800f-58d3-96c2-20db32d114e2\", \"metadata\": \"DataTable.Interactions\"}",
+     "valueDisplayUnits"
     ],
     [
      "objects",
@@ -25662,6 +25754,12 @@
      "layout",
      null,
      "alignment"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ]
    ],
    "P1-V40": [
@@ -25852,6 +25950,12 @@
      "referenceLabelValue",
      "{\"id\": \"field-57b64288-3869-59a7-8110-69ad05da49d0\", \"metadata\": \"DataTable.Interactions\"}",
      "valueFontFamily"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-57b64288-3869-59a7-8110-69ad05da49d0\", \"metadata\": \"DataTable.Interactions\"}",
+     "valueDisplayUnits"
     ],
     [
      "objects",

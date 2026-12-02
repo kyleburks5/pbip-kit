@@ -400,3 +400,41 @@ def match(root, c, near=0.8):
         if share >= near and (not best or share > best[0]):
             best = (share, folder)
     return ("newer", best[1], pack_info(best[1])) if best else None
+
+
+# ---------------------------------------------------------------- v1.13.4: where the published model is
+def project_pack(root):
+    """The model pack this project uses: project.json `pack.path`, else the pack named like its contract's model."""
+    p = (DC.read_project(root).get("pack") or {}).get("path")
+    if p and (pathlib.Path(p) / "pack.json").exists():
+        return pathlib.Path(p)
+    try:
+        from .synth import specs
+        c = read_json(specs(root) / "contract.json") or {}
+        return find(root, c["model"]) if c.get("model") else None
+    except (PackError, KeyError, OSError, ImportError):
+        return None
+
+
+def published(pack):
+    """{workspace, model, id} of the published model this pack describes (saved at the first go-live), or None."""
+    try:
+        p = (read_json(pathlib.Path(pack) / "pack.json") or {}).get("published")
+    except OSError:
+        return None
+    return p if isinstance(p, dict) and p.get("workspace") and p.get("model") else None
+
+
+def remember_published(root, workspace, model, mid=None, today=None):
+    """After the first go-live that worked: the published model's address in the pack (identifiers only: the workspace
+    and model names and the model ID, never data). Packs live outside every repository, so it is never made public.
+    Returns the pack, or None when there is no pack or it already holds an address."""
+    import datetime
+    pack = project_pack(root)
+    if not pack or published(pack) or not (workspace and model):
+        return None
+    info = read_json(pack / "pack.json") or {}
+    info["published"] = {"workspace": workspace, "model": model, **({"id": mid} if mid else {}),
+                         "since": today or datetime.date.today().isoformat()}
+    write_json(pack / "pack.json", info)
+    return pack

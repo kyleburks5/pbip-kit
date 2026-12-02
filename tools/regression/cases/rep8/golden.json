@@ -2648,6 +2648,13 @@
          }
         }
        },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
+       },
        "showBlankAs": {
         "expr": {
          "Literal": {
@@ -2809,6 +2816,13 @@
         "expr": {
          "Literal": {
           "Value": "27D"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -3161,6 +3175,13 @@
          }
         }
        },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
+       },
        "showBlankAs": {
         "expr": {
          "Literal": {
@@ -3322,6 +3343,13 @@
         "expr": {
          "Literal": {
           "Value": "27D"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -3674,6 +3702,13 @@
          }
         }
        },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
+       },
        "showBlankAs": {
         "expr": {
          "Literal": {
@@ -3835,6 +3870,13 @@
         "expr": {
          "Literal": {
           "Value": "27D"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -4187,6 +4229,13 @@
          }
         }
        },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
+       },
        "showBlankAs": {
         "expr": {
          "Literal": {
@@ -4348,6 +4397,13 @@
         "expr": {
          "Literal": {
           "Value": "27D"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -4700,6 +4756,13 @@
          }
         }
        },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
+       },
        "showBlankAs": {
         "expr": {
          "Literal": {
@@ -4861,6 +4924,13 @@
         "expr": {
          "Literal": {
           "Value": "27D"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -5213,6 +5283,13 @@
          }
         }
        },
+       "valueDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
+       },
        "showBlankAs": {
         "expr": {
          "Literal": {
@@ -5374,6 +5451,13 @@
         "expr": {
          "Literal": {
           "Value": "27D"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -8608,6 +8692,13 @@
           "Value": "'center'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -11465,6 +11556,13 @@
           "Value": "27D"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -11795,6 +11893,13 @@
           "Value": "27D"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -12123,6 +12228,13 @@
         "expr": {
          "Literal": {
           "Value": "27D"
+         }
+        }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
          }
         }
        }
@@ -17001,6 +17113,13 @@
           "Value": "'center'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -21806,6 +21925,13 @@
           "Value": "'center'"
          }
         }
+       },
+       "labelDisplayUnits": {
+        "expr": {
+         "Literal": {
+          "Value": "1D"
+         }
+        }
        }
       },
       "selector": {
@@ -23392,6 +23518,12 @@
      "objects",
      "referenceLabelValue",
      "{\"id\": \"field-53696e1d-7fac-56d7-a857-9d37e0ed0fe4\", \"metadata\": \"_Measures.Headcount\"}",
+     "valueDisplayUnits"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-53696e1d-7fac-56d7-a857-9d37e0ed0fe4\", \"metadata\": \"_Measures.Headcount\"}",
      "showBlankAs"
     ],
     [
@@ -23501,6 +23633,12 @@
      "value",
      "{\"id\": \"default\"}",
      "fontSize"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -23664,6 +23802,12 @@
      "objects",
      "referenceLabelValue",
      "{\"id\": \"field-b307ba00-4e02-56f5-8e69-fc8be8bd1f91\", \"metadata\": \"_Measures.Hires\"}",
+     "valueDisplayUnits"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-b307ba00-4e02-56f5-8e69-fc8be8bd1f91\", \"metadata\": \"_Measures.Hires\"}",
      "showBlankAs"
     ],
     [
@@ -23773,6 +23917,12 @@
      "value",
      "{\"id\": \"default\"}",
      "fontSize"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -23936,6 +24086,12 @@
      "objects",
      "referenceLabelValue",
      "{\"id\": \"field-31b20278-6b8d-5c03-942b-f6ed688b9839\", \"metadata\": \"_Measures.Leavers\"}",
+     "valueDisplayUnits"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-31b20278-6b8d-5c03-942b-f6ed688b9839\", \"metadata\": \"_Measures.Leavers\"}",
      "showBlankAs"
     ],
     [
@@ -24045,6 +24201,12 @@
      "value",
      "{\"id\": \"default\"}",
      "fontSize"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -24208,6 +24370,12 @@
      "objects",
      "referenceLabelValue",
      "{\"id\": \"field-2a64ad4d-0d90-5142-b72f-b42c0ab469b8\", \"metadata\": \"_Measures.Net Change\"}",
+     "valueDisplayUnits"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-2a64ad4d-0d90-5142-b72f-b42c0ab469b8\", \"metadata\": \"_Measures.Net Change\"}",
      "showBlankAs"
     ],
     [
@@ -24317,6 +24485,12 @@
      "value",
      "{\"id\": \"default\"}",
      "fontSize"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -24480,6 +24654,12 @@
      "objects",
      "referenceLabelValue",
      "{\"id\": \"field-315d2027-ae4e-5430-b7ff-8312bffab524\", \"metadata\": \"_Measures.Turnover Rate\"}",
+     "valueDisplayUnits"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-315d2027-ae4e-5430-b7ff-8312bffab524\", \"metadata\": \"_Measures.Turnover Rate\"}",
      "showBlankAs"
     ],
     [
@@ -24589,6 +24769,12 @@
      "value",
      "{\"id\": \"default\"}",
      "fontSize"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -24752,6 +24938,12 @@
      "objects",
      "referenceLabelValue",
      "{\"id\": \"field-6840d04d-d056-5a1c-b65b-fe4ff06c4cd2\", \"metadata\": \"_Measures.Hire Rate\"}",
+     "valueDisplayUnits"
+    ],
+    [
+     "objects",
+     "referenceLabelValue",
+     "{\"id\": \"field-6840d04d-d056-5a1c-b65b-fe4ff06c4cd2\", \"metadata\": \"_Measures.Hire Rate\"}",
      "showBlankAs"
     ],
     [
@@ -24861,6 +25053,12 @@
      "value",
      "{\"id\": \"default\"}",
      "fontSize"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -26485,6 +26683,12 @@
      "alignment"
     ],
     [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
+    ],
+    [
      "visualContainerObjects",
      "general",
      null,
@@ -27721,6 +27925,12 @@
      "fontSize"
     ],
     [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
+    ],
+    [
      "visualContainerObjects",
      "general",
      null,
@@ -27897,6 +28107,12 @@
      "fontSize"
     ],
     [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
+    ],
+    [
      "visualContainerObjects",
      "general",
      null,
@@ -28071,6 +28287,12 @@
      "value",
      "{\"id\": \"default\"}",
      "fontSize"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",
@@ -30319,6 +30541,12 @@
      "alignment"
     ],
     [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
+    ],
+    [
      "visualContainerObjects",
      "general",
      null,
@@ -32453,6 +32681,12 @@
      "layout",
      null,
      "alignment"
+    ],
+    [
+     "objects",
+     "value",
+     "{\"id\": \"default\"}",
+     "labelDisplayUnits"
     ],
     [
      "visualContainerObjects",

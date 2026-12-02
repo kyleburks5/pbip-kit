@@ -74,3 +74,29 @@ def card_findings(d):
         return [f"the value is shown in display units {what} but its label and title don't say so: use whole "
                 "numbers, or name the unit in the label (\"Revenue ($M)\")"]
     return []
+
+
+# ---------------------------------------------------------------- Desktop 2.155 (v1.13.4, work)
+def _has_measure(x):
+    if isinstance(x, dict):
+        return "Measure" in x or any(_has_measure(v) for v in x.values())
+    if isinstance(x, list):
+        return any(_has_measure(v) for v in x)
+    return False
+
+
+def label_measure_findings(d, desktop):
+    """Desktop 2.155 can't bind a new card's label to a measure (the label shows the field name): put the year in the
+    card's subtitle or a text box instead. [] on a newer target, or when the label is plain text."""
+    from . import versions
+    try:
+        old = desktop and versions.vtuple(desktop) < (2, 156)
+    except Exception:                              # noqa: BLE001  an unknown version: no claim either way
+        old = False
+    vis = d.get("visual") or {}
+    if not old or vis.get("visualType") != "cardVisual":
+        return []
+    if any(_has_measure(e.get("properties")) for e in (vis.get("objects") or {}).get("label") or []):
+        return [f"Desktop {desktop} can't bind a card's label to a measure (it shows the field name): put the year in "
+                "the card's subtitle, or a text box above it"]
+    return []

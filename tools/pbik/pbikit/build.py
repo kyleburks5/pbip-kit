@@ -708,6 +708,25 @@ def shadow_props(ctx, spec):
                        spec.get("transparency", pbi.get("transparency", 90)))[0]["properties"]
 
 
+def box_part(x):
+    """v1.13.4: a container background or border as layout.json may give it: false / "off" -> False (none),
+    true / "on" -> {} (the theme's colour), a colour name or hex -> {"color": it}, a dict as it is. Never a crash."""
+    if x is None or x is True:
+        return {}
+    if x is False:
+        return False
+    if isinstance(x, (int, float)):
+        return {} if x else False
+    if isinstance(x, str):
+        low = x.strip().lower()
+        if low in ("off", "false", "no", "none", "hide", "hidden", ""):
+            return False
+        if low in ("on", "true", "yes", "show", "default", "theme"):
+            return {}
+        return {"color": x}
+    return x if isinstance(x, dict) else {}
+
+
 def apply_container(ctx, vid, v, d):
     c = v.get("container")
     if c is None:
@@ -727,11 +746,11 @@ def apply_container(ctx, vid, v, d):
             set_prop(ctx, vid, d, "visualContainerObjects", key, None, prop, val)
 
     if "background" in c:
-        bg = c["background"]
+        bg = box_part(c["background"])
         put("background", {"show": b(False)} if bg is False else
             {"show": b(True), "color": solid(ctx.colour(bg.get("color", "card"))), "transparency": n(bg.get("transparency", 0))})
     if "border" in c:
-        bd = c["border"]
+        bd = box_part(c["border"])
         props = {"show": b(False)} if bd is False else {"show": b(True), "color": solid(ctx.colour(bd.get("color", "border"))),
                                                         "width": n(bd.get("width", 1))}
         if bd and "radius" in bd:
@@ -1420,6 +1439,11 @@ def page_background(ctx, spec):
     bg = spec.get("background")
     if bg is None:
         return None
+    part = box_part(bg) if not isinstance(bg, dict) else bg       # v1.13.4: "on" / true is the scheme's background
+    if part is False:
+        return None
+    if part == {}:
+        bg = "background"
     if isinstance(bg, dict) and "theme" not in bg:
         colour, tr = bg.get("color"), bg.get("transparency", 0)
     else:

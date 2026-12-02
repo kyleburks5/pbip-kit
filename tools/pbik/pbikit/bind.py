@@ -452,9 +452,13 @@ def workspace_warnings(ws, known=()):
     return out
 
 
-def connection_string(workspace, model, mid):
+ASK_ADDRESS = "I don't know where the published model is yet. Tell me the workspace and the model's name as they show in the Power BI service (for example: workspace 'Finance Reports', model 'Claims'); I'll remember them in the model pack after the first switch that works"
+
+
+def connection_string(workspace, model, mid=None):
+    """Desktop's live connection. v1.13.4: the model ID is optional (the workspace and model names find it)."""
     return (f'Data Source="powerbi://api.powerbi.com/v1.0/myorg/{workspace}";initial catalog={model};'
-            f"access mode=readonly;integrated security=ClaimsToken;semanticmodelid={mid}")
+            f"access mode=readonly;integrated security=ClaimsToken" + (f";semanticmodelid={mid}" if mid else ""))
 
 
 def parse_connection(cs):
@@ -512,9 +516,14 @@ def live(report, by, workspace=None, model=None, mid=None, from_=None, root=None
     if from_:
         workspace, model, mid, cs = from_report(from_)
     else:
-        if not (workspace and model and mid):
-            raise BindError("give --workspace, --model and --id (a link or the ID), or --from <Desktop-saved report>")
-        mid = model_id(mid)
+        if not (workspace and model):                 # v1.13.4: the address saved at the first go-live
+            from . import packs as PK
+            pub = PK.published(PK.project_pack(ctx.root)) if PK.project_pack(ctx.root) else None
+            if pub:
+                workspace, model, mid = pub["workspace"], pub["model"], mid or pub.get("id")
+        if not (workspace and model):
+            raise BindError(ASK_ADDRESS)
+        mid = model_id(mid) if mid else None
         warns = workspace_warnings(workspace, known_workspaces(ctx.root))
         for w in warns:
             out(f"warning: workspace name {workspace!r} {w}. Safer: connect Desktop to the model (Get data > Power BI "
@@ -562,6 +571,12 @@ def live(report, by, workspace=None, model=None, mid=None, from_=None, root=None
         why = str(e) if isinstance(e, BindError) else f"{type(e).__name__}: {e}"
         raise SwitchFailed(f"the switch to live didn't finish ({why}); the report is exactly as it was") from e
     remember_workspace(ctx.root, workspace)
+    try:                                               # v1.13.4: the first go-live that worked: its address in the pack
+        from . import packs as PK
+        if PK.remember_published(ctx.root, workspace, model, mid):
+            out("The published model's address (workspace and model) is saved in the model pack for next time.")
+    except Exception:                                  # noqa: BLE001  remembering never undoes a switch that worked
+        pass
     out(f"Live, checked: the report connects to {model!r}. A backup is kept; `pbik bind local` goes back.")
     return state
 
@@ -606,7 +621,8 @@ def verify_live(report, root, mid):
     rep = Report(report)
     ref, probs = _pbir_ref(rep), []
     cs = (ref.get("byConnection") or {}).get("connectionString", "")
-    if "byPath" in ref or f"semanticmodelid={mid}".lower() not in cs.lower():
+    want = f"semanticmodelid={mid}" if mid else f"initial catalog={(DC.bind_state(root) or {}).get('model', '')}"
+    if "byPath" in ref or want.lower() not in cs.lower():
         probs.append("the report's connection doesn't point at the live model")
     st = DC.bind_state(root)
     if not st or st.get("mode") != "live":

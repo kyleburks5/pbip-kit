@@ -1034,6 +1034,8 @@ def validate(report_path, layout=None, strict_schema=False, port=None, catalog=N
         for d, f in rep.visuals(folder):
             for line in UN.card_findings(d):
                 fd.warn("display units", f"{pd.get('displayName', name)}/{f.parent.name}: {line}")
+            for line in UN.label_measure_findings(d, getattr(rep.target, "desktop", None)):
+                fd.warn("Desktop 2.155", f"{pd.get('displayName', name)}/{f.parent.name}: {line}")
     from . import kpicards as KC
     KC.check(fd, rep, pages, load(layout) if layout else None)
 

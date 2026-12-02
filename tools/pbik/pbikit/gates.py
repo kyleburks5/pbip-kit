@@ -207,9 +207,10 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
             from . import picker as PK_
             try:
                 ws, mdl, mi, rep_folder = PK_.picked(root)
-            except PK_.PickError as e:
-                raise GateError(str(e)) from e
-            args["from_"] = from_ = str(rep_folder)
+                args["from_"] = from_ = str(rep_folder)
+            except PK_.PickError:                          # v1.13.4: nothing picked: the saved address, else ask
+                args.pop("from_", None)
+                from_ = None
         try:
             if from_:
                 ws, mdl, mi, _ = BD.from_report(from_)
@@ -217,8 +218,16 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
                 ws, mdl, mi = workspace, model, BD.model_id(mid) if mid else None
         except BD.BindError as e:
             raise GateError(f"the model you picked can't be read: {e}") from e
-        if not (ws and mdl and mi):
-            raise GateError("pick the live model in Desktop first (the model picker), or give workspace, model and ID")
+        saved = False
+        if not (ws and mdl):                              # v1.13.4: the address saved at the first go-live
+            from . import packs as PKS
+            pk = PKS.project_pack(root)
+            pub = PKS.published(pk) if pk else None
+            if pub:
+                ws, mdl, mi = pub["workspace"], pub["model"], mi or pub.get("id")
+                saved = True
+        if not (ws and mdl):
+            raise GateError(BD.ASK_ADDRESS)       # asked in plain words, never "save a blank live report"
         rep = report or (str(BD.default_report(root)) if BD.default_report(root) else None)
         if not rep:
             raise GateError("there is no built report to switch yet")
@@ -227,7 +236,9 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
         probs = BD.ready(rep, root, desktop_open=desktop_open)
         if probs:
             raise GateError("I can't switch to live yet, so I didn't open the window: " + "; ".join(probs))
-        text = (f"You picked {mdl} in workspace {ws}.\n\nConnect the report to it. A backup is kept, and "
+        text = ((f"The published model {mdl} in workspace {ws} (saved after the first switch to live)." if saved else
+                 f"You picked {mdl} in workspace {ws}." if from_ else f"The model {mdl} in workspace {ws}.") +
+                "\n\nConnect the report to it. A backup is kept, and "
                 "'Back to the synthetic model' undoes it. No real data is copied into the project.")
         h = _h(ws, mdl, mi, read_json(specs(root) / "bind-map.json", {}))
     elif gate == "bind-local":
