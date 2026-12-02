@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.3
+# Merge notes: v1.5 to v1.13.4
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,51 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.4 (pbik 0.35.0): fixes found in a real build at work
+
+Fixes from a real build at work, rebuilt generally in the core (no work content). The made-up model generator
+redesign is the next release.
+
+**Added**: tools/pbik/pbikit/agenthook.py (`pbik hook check`: the VS Code safety hook run as VS Code runs it),
+units.py (whole numbers on cards; the Desktop 2.155 card-label check), design/scripts/project_root.py (design scripts
+write into the project), `pbik project refresh` ("refresh project"); tools/pbik/tests/test_v1134.py (suite `v1134`).
+
+**Changed**:
+- Safety hook: every VS Code "windows" hook command (.github/hooks/pbik-guards.json, and the one a linked project
+  gets) is `& 'tools\hooks\agent_hook.cmd' <check>; if ($null -eq $LASTEXITCODE) { exit 2 }; exit $LASTEXITCODE`:
+  Windows PowerShell 5.1 -Command turned exit 2 (block) into 1, a warning, and a missing script into 0.
+- Doctor and setup show "Safety hook: active / not active (reason)", checked through `powershell -NoProfile -Command`
+  with a step that must be blocked.
+- The test browser finds Chrome under Program Files (x86) before falling back to Edge.
+- Alt text, build notes and other prose in layout.json are never read as field references (synth.layout_refs).
+- Polish rewrites only the measures it made (`madeBy: "polish"` in generate.json, or a colour measure in its exact
+  shape from before); never a model's or report's own measure, and never a planned measure of the same name.
+- Design and layout scripts write into the project whatever folder they run from: PBIK_PROJECT, else the project
+  around the current folder (a linked project's .pbik/kit.json, a *.pbip, design/specs/layout.json); outside any
+  project a script refuses with the reason.
+- "refresh project": a project copied from the kit before v1.13.2 becomes a linked project (its copies of kit files
+  set aside in .pbik/old-kit-copy/<date>/, nothing deleted; changed ones listed); a linked project gets its safety
+  hooks and agent files again. Setup records where the installed kit is.
+- New cards show whole numbers (display units None on the value and the reference-label values); validate warns on a
+  card that abbreviates a count, or abbreviates without its label naming the unit ("Revenue ($M)").
+- The plan-picture renderer and the build take a container or page background (and border) of "on" / true (the
+  scheme's colour) or "off" / false; nothing crashes on them.
+- The plan picture's readability (contrast) check opens a window as tall as the tallest page, not 1200px.
+- Desktop 2.155 limits written down (design/known-gaps.md D155-1 to 3, .claude/rules/pbik.md): screenshots fall back
+  to the visible canvas and say "not page-exact"; no error log (ask the person to copy Desktop's message); a card
+  label can't be bound to a measure (subtitle or a text box; validate warns on a 2.155 target).
+- Going live: after the first switch that works, the published model's address (workspace, model, ID: identifiers
+  only) is saved in the model pack (pack.json `published`, outside every repository) and used next time; when it
+  isn't known, the kit asks for the workspace and model names in plain words, never for a blank live-connected
+  report. The model ID is optional in the connection.
+
+**Copilot**: `python tools/copilot/sync.py` (CLAUDE.md "refresh project", the 2.155 rule, the go-live step in start.md).
+
+**At work after the import**: say "refresh project" in each existing project (older copied ones become linked; linked
+ones get the fixed hook), then "check my setup": "Safety hook: active" must show.
+
+**Tests**: every suite and the regression suite; the new `v1134` suite.
 
 ## v1.13.3 (pbik 0.34.0): from a report polished by hand
 
