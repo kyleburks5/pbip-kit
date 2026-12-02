@@ -111,11 +111,12 @@ def _agent_files(target, kit):
         f"Follow the kit's instructions in `{kp}/.github/copilot-instructions.md` and its prompts in\n"
         f"`{kp}/.github/prompts/`. Run pbik as `pbik` or `{py}`; design scripts as `pbik script <name>`.\n",
         encoding="utf-8")
+    from . import agenthook as AH
     gh_hooks = json.loads(src_of(".github/hooks/pbik-guards.json").read_text(encoding="utf-8"))
     for h in gh_hooks["hooks"]["PreToolUse"]:
         check = h["command"].split()[-1]
         h["command"] = f'python3 "{kp}/tools/hooks/agent_hook.py" {check}'
-        h["windows"] = f'"{k}\\tools\\hooks\\agent_hook.cmd" {check}'
+        h["windows"] = AH.windows_command(check, k)      # v1.13.4: passes on exit 2 (PowerShell -Command)
     (gh / "hooks" / "pbik-guards.json").write_text(json.dumps(gh_hooks, indent=2) + "\n", encoding="utf-8")
     vs = target / ".vscode"
     vs.mkdir(exist_ok=True)

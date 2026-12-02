@@ -4,14 +4,14 @@
       {
         "type": "command",
         "command": "python3 tools/hooks/agent_hook.py model-folder",
-        "windows": "tools\\hooks\\agent_hook.cmd model-folder",
+        "windows": "& 'tools\\hooks\\agent_hook.cmd' model-folder; if ($null -eq $LASTEXITCODE) { exit 2 }; exit $LASTEXITCODE",
         "cwd": ".",
         "timeout": 20
       },
       {
         "type": "command",
         "command": "python3 tools/hooks/agent_hook.py gates",
-        "windows": "tools\\hooks\\agent_hook.cmd gates",
+        "windows": "& 'tools\\hooks\\agent_hook.cmd' gates; if ($null -eq $LASTEXITCODE) { exit 2 }; exit $LASTEXITCODE",
         "cwd": ".",
         "timeout": 20
       }

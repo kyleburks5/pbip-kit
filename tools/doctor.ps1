@@ -224,6 +224,13 @@ if ($py) {
     } else { Report 'WARN' 'Target Desktop' 'pbik machine show failed' 'set it: pbik machine set targetDesktop <your Desktop version>' }
 }
 
+# Safety hook (v1.13.4): run the VS Code hook the way VS Code runs it (Windows PowerShell -Command), expecting a block
+if ($py) {
+    $hk = ((& python (Join-Path $root 'tools\pbik\pbik.py') hook check --root $root 2>&1) | Select-Object -First 1) -as [string]
+    if ($hk -match '^Safety hook: active') { Report 'PASS' 'Safety hook' 'active (checked the way VS Code runs it)' }
+    else { Report 'WARN' 'Safety hook' (($hk -replace '^Safety hook: ', '').Trim()) 'the agent runs: python tools\pbik\pbik.py project refresh (it writes the hook file again from the installed kit), then start a new chat' }
+}
+
 # Core and layer (v1.12.6, docs/architecture/core-and-layers.md): the active layer, the core against its release
 # record, and the layer's open bring-home items
 if ($py) {

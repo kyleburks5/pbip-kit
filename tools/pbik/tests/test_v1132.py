@@ -821,7 +821,8 @@ class G6HookEverywhere(unittest.TestCase):
     def test_copilot_hook_file_and_vscode_settings(self):
         h = json.loads((KIT / ".github" / "hooks" / "pbik-guards.json").read_text(encoding="utf-8"))
         cmds = h["hooks"]["PreToolUse"]
-        self.assertEqual({c["windows"].split()[-1] for c in cmds}, {"model-folder", "gates"})
+        self.assertEqual({c["command"].split()[-1] for c in cmds}, {"model-folder", "gates"})
+        self.assertTrue(all("exit $LASTEXITCODE" in c["windows"] for c in cmds), "v1.13.4: exit 2 passed on")
         cmd = (KIT / "tools" / "hooks" / "agent_hook.cmd").read_text(encoding="utf-8")
         self.assertIn("Python was not found", cmd)
         self.assertIn("exit /b 2", cmd)

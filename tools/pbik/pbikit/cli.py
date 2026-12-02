@@ -735,6 +735,10 @@ def _main(argv=None):
                                          "this project (a linked project has none of its own)")
     scr.add_argument("name", help="the script's name, e.g. audit_ids or gen_wireframe_hf")
     scr.add_argument("args", nargs=argparse.REMAINDER)
+    hk = sub.add_parser("hook", help="v1.13.4: the VS Code safety hook, run as VS Code runs it")
+    hks = hk.add_subparsers(dest="sub", required=True)
+    hkc = hks.add_parser("check", help="one line: 'Safety hook: active' or 'Safety hook: not active (reason)'")
+    hkc.add_argument("--root", default=".")
     tl = sub.add_parser("tools", help="the app-visual toolchain outside the repo (docs/design/app-visuals.md)")
     tls = tl.add_subparsers(dest="sub", required=True)
     tlc = tls.add_parser("check", help="each item: installed / missing / wrong version, and the fix")
@@ -881,6 +885,11 @@ def _main(argv=None):
             return 2
         env = {**os.environ, "PBIK_PROJECT": str(pathlib.Path.cwd())}
         return subprocess.run([sys.executable, str(f), *args.args], env=env).returncode
+    elif c == "hook":
+        from . import agenthook as AH
+        ok, why = AH.status(pathlib.Path(args.root).resolve())
+        print("Safety hook: active" if ok else f"Safety hook: not active ({why})")
+        return 0 if ok else 1
     elif c == "tools":
         from . import apptools as AT
         if args.sub == "check":

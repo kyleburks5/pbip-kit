@@ -42,7 +42,7 @@ SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests
           ("wireframe", "design/scripts/test_wireframe.py"), ("design", "design/scripts/test_design.py"),
           ("layers", "tools/pbik/tests/test_layers.py"), ("v113", "tools/pbik/tests/test_v113.py"),
           ("v1131", "tools/pbik/tests/test_v1131.py"), ("v1132", "tools/pbik/tests/test_v1132.py"),
-          ("v1133", "tools/pbik/tests/test_v1133.py"),
+          ("v1133", "tools/pbik/tests/test_v1133.py"), ("v1134", "tools/pbik/tests/test_v1134.py"),
           ("kit", "tools/tests/test_kit.py")]
 
 
@@ -89,6 +89,7 @@ RELATED = [("tools/run_tests.py", ALL),
            ("tools/pbik/pbikit/layers.py", ["layers", "kit"]), ("tools/pbik/pbikit/core.py", ["layers", "kit"]),
            ("tools/pbik/tests/test_layers.py", ["layers"]), ("tools/pbik/tests/test_v113.py", ["v113"]),
            ("tools/pbik/tests/test_v1132.py", ["v1132"]), ("tools/pbik/tests/test_v1133.py", ["v1133"]),
+           ("tools/pbik/tests/test_v1134.py", ["v1134"]), ("tools/pbik/pbikit/agenthook.py", ["v1134", "v1132"]),
            ("tools/pbik/pbikit/handpolish.py", ["v1133", "pbik"]), ("tools/pbik/pbikit/knownnumber.py", ["v1133", "v113"]), ("tools/hooks/*", ["v1132", "phase1", "v17"]),
            ("tools/pbik/pbikit/setup.py", ["v113"]), ("tools/pbik/pbikit/updates.py", ["v113"]),
            ("tools/pbik/pbikit/projects.py", ["v113"]), ("tools/pbik/pbikit/selfhelp.py", ["v113"]),

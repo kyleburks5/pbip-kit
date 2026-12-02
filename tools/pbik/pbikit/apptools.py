@@ -179,6 +179,10 @@ def env():
 BROWSER_EXES = {"msedge": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
                            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"],
                 "chrome": [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                           # v1.13.4: a 32-bit or older Chrome install (work laptops) before falling back to Edge
+                           r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                           r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+                           r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
                            r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"]}
 
 

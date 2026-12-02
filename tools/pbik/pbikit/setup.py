@@ -40,7 +40,7 @@ DOCTOR = {"Power BI Desktop": ("Power BI Desktop", "desktop"), "Target Desktop":
           "DAX Lib (daxlib-mcp)": ("Chart helper library", "software"), "Deneb": ("Deneb visual", "software"),
           "Compatibility level 1702": ("Model features", "desktop"), "Copilot files": ("Copilot prompts", "editor"),
           "Kit folder": ("Kit folder", "folders"), "Layer": ("Company layer", "kit"), "Layer files": ("Company layer", "kit"),
-          "Core": ("Kit files", "kit"), "Bring-home items": ("Kit improvements to share", "kit"),
+          "Core": ("Kit files", "kit"), "Safety hook": ("Safety hook", "kit"), "Bring-home items": ("Kit improvements to share", "kit"),
           "Proxy": ("Network", "network"), "pip index access": ("Network: Python packages", "network"),
           "npm registry access": ("Network: Node packages", "network"),
           "pip offline install": ("Python packages", "software"), "pbik schema cache": ("Report file checker", "software"),
@@ -66,6 +66,7 @@ NEXT = {"Power BI Desktop": "Install Power BI Desktop from the Microsoft Store o
         "Company layer": "Say 'fix my setup' to turn on your company's layer.",
         "PowerShell scripts": "Ask IT to allow PowerShell scripts for your user (the request text is ready).",
         "Network": "Nothing to do unless something else is red.",
+        "Safety hook": "Say 'refresh project' (it writes the safety hook again from the installed kit), then start a new chat.",
         "Kit files": "Send the setup report to the person who looks after the kit."}
 
 
@@ -199,6 +200,14 @@ def check_app_visuals():
     return Item(GREEN if ok else YELLOW, "App visuals", detail,
                 "" if ok else ("Ask IT for Node.js 20 or newer (the kit then uses it; nothing is downloaded)."
                                if "no Node.js" in line else "Say 'fix my setup'."), "software")
+
+
+def check_safety_hook(root=KIT):
+    """v1.13.4: "Safety hook: active / not active (reason)", run the way VS Code runs it (agenthook.status)."""
+    from . import agenthook as AH
+    ok, why = AH.status(root)
+    return Item(GREEN if ok else YELLOW, "Safety hook", "active" if ok else f"not active ({why})",
+                "" if ok else NEXT["Safety hook"], "kit")
 
 
 def check_layer(root=KIT):
@@ -473,7 +482,7 @@ def last_report_anywhere():
 ORDER = ["desktop", "software", "editor", "kit", "folders", "network", "more"]
 MAIN = {"Power BI Desktop", "Desktop version to build for", "Desktop's base theme", "Desktop project format",
         "Desktop Bridge", "Python", "Git (saves versions)", "Node.js", "VS Code and Copilot", "Kit visual tools",
-        "Test browser", "Company layer", "Kit folder", "Where reports are saved", "Build test", "Kit update"}
+        "Test browser", "Safety hook", "Company layer", "Kit folder", "Where reports are saved", "Build test", "Kit update"}
 
 
 def run(root=KIT, check_only=False, reports=None, offline=False, desktop=True, build=True, out=print, doctor=None,
@@ -488,9 +497,9 @@ def run(root=KIT, check_only=False, reports=None, offline=False, desktop=True, b
             return 2, [], None
         LY.set_local("reportsFolder", str(p.resolve()), root)
         LY.set_person("reportsFolder", str(p.resolve()))      # v1.13.1: projects see it too
-    items = from_doctor(doctor() if doctor else run_doctor(root, offline))
+    items = [i for i in from_doctor(doctor() if doctor else run_doctor(root, offline)) if i.name != "Safety hook"]
     items += [check_reports_folder(root), check_harness_browser(root), check_app_visuals(), check_layer(root),
-                  check_vscode()]
+                  check_vscode(), check_safety_hook(root)]
     if not check_only:
         done = install(items, root, out, runner)
         for what, ok, text in done:
@@ -498,9 +507,10 @@ def run(root=KIT, check_only=False, reports=None, offline=False, desktop=True, b
         if not done:
             out("Nothing here needed fixing that I can fix myself; the yellow items below each say what to do.")
         if done:                                  # re-check what was installed: green only if the check says so
-            items = from_doctor(doctor() if doctor else run_doctor(root, offline))
+            items = [i for i in from_doctor(doctor() if doctor else run_doctor(root, offline))
+                     if i.name != "Safety hook"]
             items += [check_reports_folder(root), check_harness_browser(root), check_app_visuals(), check_layer(root),
-                  check_vscode()]
+                  check_vscode(), check_safety_hook(root)]
         for what, ok, text in done:
             if not ok and BLOCKED.search(text or ""):
                 for i in items:
