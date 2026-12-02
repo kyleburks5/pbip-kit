@@ -282,7 +282,7 @@ def add_comparisons(layout, c, key):
         cmp_name = f"{base} vs LY"
         v["referenceLabels"] = {"labels": [{"title": "vs last year", "value": f"[{cmp_name}]"}]}
         planned[cmp_name] = {"table": homes.get(base) or layout.get("measureTable") or "_Measures",
-                             "expression": f"VAR cur = [{base}] VAR ly = CALCULATE ( [{base}], SAMEPERIODLASTYEAR ( "
+                             "madeBy": "start", "expression": f"VAR cur = [{base}] VAR ly = CALCULATE ( [{base}], SAMEPERIODLASTYEAR ( "
                                            f"{key} ) ) RETURN DIVIDE ( cur - ly, ly )", "formatString": "0.0%"}
     return planned
 

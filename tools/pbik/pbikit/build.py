@@ -1059,7 +1059,7 @@ def apply_reference_labels(ctx, vid, v, d):
     tmp = {}
     ref_labels(tmp, vid, tile_ref, labels, fonts, colors, size("titleSize"), size("valueSize"), blanks,
                layout=spec.get("layout"), title_off=spec.get("titleOff", False), detail_size=size("detailSize"),
-               backgrounds=backgrounds, display_units=spec.get("displayUnits"))
+               backgrounds=backgrounds, display_units=spec.get("displayUnits", 1))   # v1.13.4: whole numbers
     for key, entries in tmp.items():
         set_entries(ctx, vid, d, "objects", key, entries)
 
@@ -1353,8 +1353,9 @@ def custom_fill_props(ctx, v):
 
 
 def apply_props(ctx, vid, v, d):
+    from . import units as UN
     fills = custom_fill_props(ctx, v)
-    for key, val in (v.get("props") or {}).items():
+    for key, val in UN.card_props(v).items():       # v1.13.4: a new card's value in whole numbers unless asked
         where = "objects"
         if key.startswith("container:"):
             where, key = "visualContainerObjects", key[len("container:"):]

@@ -12,7 +12,18 @@ up to EDGE_WAIT seconds (default 30), keeping the page Edge reads in place until
 """
 import argparse, os, pathlib, re, shutil, subprocess, tempfile, time
 
-ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])  # v1.13.2: a linked project (pbik script)
+
+def _project_root():  # v1.13.4: the project, never the kit (project_root.py)
+    import sys
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    try:
+        import project_root
+    except ImportError:                  # a script copied on its own: the folder above design/scripts
+        return pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])
+    return project_root.ROOT
+
+
+ROOT = _project_root()  # v1.13.2: a linked project (pbik script)
 EDGE = os.environ.get("EDGE", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 WAIT = float(os.environ.get("EDGE_WAIT", "30"))
 PNG_SIGNATURE = bytes([137, 80, 78, 71, 13, 10, 26, 10])

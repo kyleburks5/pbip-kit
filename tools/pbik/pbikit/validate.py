@@ -1029,6 +1029,11 @@ def validate(report_path, layout=None, strict_schema=False, port=None, catalog=N
     # ---- KPI cards: the card is the container; rows equal, spanning the content width (C-10)
     from . import handpolish as HP                 # v1.13.3: view switchers, lone panels, matrix year widths
     HP.check(fd, rep, pages)
+    from . import units as UN                      # v1.13.4: whole numbers on cards unless the label names the unit
+    for name, pd, folder in pages:
+        for d, f in rep.visuals(folder):
+            for line in UN.card_findings(d):
+                fd.warn("display units", f"{pd.get('displayName', name)}/{f.parent.name}: {line}")
     from . import kpicards as KC
     KC.check(fd, rep, pages, load(layout) if layout else None)
 

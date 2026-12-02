@@ -53,6 +53,30 @@ def _colour(cmp_name, good, bad, lower):
     return (f'IF ( ISBLANK ( [{cmp_name}] ), BLANK (), IF ( [{cmp_name}] {op} 0, "{good}", "{bad}" ) )')
 
 
+MADE_BY = "madeBy"         # v1.13.4: a planned measure the kit made ("polish", "start"); polish rewrites only its own
+COLOUR_SHAPE = re.compile(r'IF \( ISBLANK \( \[(.+?)\] \), BLANK \(\), IF \( \[\1\] (?:<=|>=) 0, "[^"]*", "[^"]*" \) \)')
+
+
+def ours(planned, name):
+    """True when polish made this planned measure: marked madeBy polish, or (made before v1.13.4) a colour measure in
+    exactly the shape polish writes."""
+    e = (planned or {}).get(name)
+    if not isinstance(e, dict):
+        return False
+    if e.get(MADE_BY) == "polish":
+        return True
+    return name.endswith(" colour") and bool(COLOUR_SHAPE.fullmatch(e.get("expression") or ""))
+
+
+def free(planned, name, protected=()):
+    """A name polish may (re)write: not a model or report measure, and either unused or polish's own."""
+    return name not in (protected or ()) and (name not in (planned or {}) or ours(planned, name))
+
+
+def _mine(entry):
+    return {**entry, MADE_BY: "polish"}
+
+
 def _field(x):
     return (x.get("field") if isinstance(x, dict) else x) or ""
 
@@ -96,6 +120,7 @@ def _date_of(field, planned):
 def polish(layout, tokens=None, planned=None, measures=None, expressions=None):
     """Apply the defaults in place. Returns plain lines: what changed, and what it couldn't do and why."""
     tokens, planned = tokens or {}, planned if planned is not None else {}
+    protected = set(measures or ())        # v1.13.4: the model's and the report's own measures are never rewritten
     colors = tokens.get("colors", {})
     good, bad = colors.get("good", "#197982"), colors.get("bad", "#B94642")
     said, why_not = [], []
@@ -149,9 +174,13 @@ def polish(layout, tokens=None, planned=None, measures=None, expressions=None):
                         base = re.sub(r"\s+(PY|LY)$", "", name_of(lab.get("value", "")))
                         lower = lower_is_better(layout, base) or lower_is_better(layout, cmp_name) or bool(lab.get("lowerIsBetter"))
                         col = f"{cmp_name} colour"
-                        planned[col] = {"table": table_of(lab["detail"]) or (planned.get(cmp_name) or {}).get("table")
-                                        or layout.get("measureTable") or "_Measures",
-                                        "expression": _colour(cmp_name, good, bad, lower), "dataType": "string"}
+                        if not free(planned, col, protected):
+                            why_not.append(f"{v['id']}: the change isn't coloured: [{col}] is a measure I didn't make, "
+                                           "so I left it as it is")
+                            continue
+                        planned[col] = _mine({"table": table_of(lab["detail"]) or (planned.get(cmp_name) or {}).get("table")
+                                              or layout.get("measureTable") or "_Measures",
+                                              "expression": _colour(cmp_name, good, bad, lower), "dataType": "string"})
                         lab["detailColor"] = f"[{col}]"
                         said.append(f"{v['id']}: the change coloured by direction ({'a fall' if lower else 'a rise'} is good)")
                     if lab.get("detailColor") and lab.get("detail"):        # polished before: the direction may change
@@ -159,8 +188,9 @@ def polish(layout, tokens=None, planned=None, measures=None, expressions=None):
                         base = name_of(lab.get("value", "")).removesuffix(" LY")
                         lower = lower_is_better(layout, base) or lower_is_better(layout, cmp_name)
                         col = name_of(lab["detailColor"])
-                        if col in planned:
+                        if ours(planned, col) and col not in protected:      # only a colour measure polish made
                             planned[col]["expression"] = _colour(cmp_name, good, bad, lower)
+                            planned[col][MADE_BY] = "polish"
                         if lower:
                             lab["lowerIsBetter"] = True
                         else:
@@ -177,18 +207,25 @@ def polish(layout, tokens=None, planned=None, measures=None, expressions=None):
                                        "(it isn't a measure I planned)")
                         continue
                     ly = f"{base} LY"
-                    planned.setdefault(ly, {"table": table, "expression":
-                                            f"CALCULATE ( [{base}], SAMEPERIODLASTYEAR ( {date} ) )",
-                                            "formatString": (planned.get(base) or {}).get("formatString", "#,0")})
                     col = f"{cmp_name} colour"
+                    if not free(planned, col, protected):
+                        why_not.append(f"{v['id']}: the change isn't coloured: [{col}] is a measure I didn't make, so I "
+                                       "left it as it is")
+                        continue
+                    if ly not in protected:          # the model's own last-year measure is used as it is
+                        planned.setdefault(ly, _mine({"table": table, "expression":
+                                                      f"CALCULATE ( [{base}], SAMEPERIODLASTYEAR ( {date} ) )",
+                                                      "formatString": (planned.get(base) or {}).get("formatString", "#,0")}))
                     lower = lower_is_better(layout, base) or lower_is_better(layout, cmp_name)
-                    planned[col] = {"table": table, "expression": _colour(cmp_name, good, bad, lower),
-                                    "dataType": "string"}           # the kit's own: rewritten when the setting changes
+                    planned[col] = _mine({"table": table, "expression": _colour(cmp_name, good, bad, lower),
+                                          "dataType": "string"})     # polish's own: rewritten when the setting changes
                     if lower:
                         lab["lowerIsBetter"] = True
                     else:
                         lab.pop("lowerIsBetter", None)
-                    if cmp_name in planned and planned[cmp_name].get("formatString") != ARROWS:
+                    # the arrows format only on a measure of the kit's own plan, never a model or report measure
+                    if cmp_name in planned and cmp_name not in protected and \
+                            planned[cmp_name].get("formatString") != ARROWS:
                         planned[cmp_name]["formatString"] = ARROWS
                     title = re.sub(r"^vs\.?\s+", "", lab.get("title") or "last year", flags=re.I)
                     lab.update({"title": title, "value": f"[{ly}]", "detail": f"[{cmp_name}]",
@@ -200,7 +237,8 @@ def polish(layout, tokens=None, planned=None, measures=None, expressions=None):
                 col = name_of(c.get("measure", "")) if c.get("type") == "measure" else ""
                 cmp_name = col[: -len(" colour")] if col.endswith(" colour") else ""
                 shown = {name_of(f) for f in (v.get("bindings") or {}).get("Values", [])}
-                if cmp_name in shown and col in planned and planned[col].get("dataType") == "string":   # the kit's own
+                if cmp_name in shown and ours(planned, col) and col not in protected and \
+                        planned[col].get("dataType") == "string":   # polish's own colour measure only
                     lower = lower_is_better(layout, cmp_name)
                     expr = _colour(cmp_name, good, bad, lower)
                     if planned[col].get("expression") != expr:
@@ -215,9 +253,13 @@ def polish(layout, tokens=None, planned=None, measures=None, expressions=None):
                     continue
                 cmp_name = name_of(f)
                 col = f"{cmp_name} colour"              # a colour measure: the form Desktop saves for a table column
+                if not free(planned, col, protected):
+                    why_not.append(f"{v['id']}: {cmp_name} isn't coloured: [{col}] is a measure I didn't make, so I "
+                                   "left it as it is")
+                    continue
                 lower = lower_is_better(layout, cmp_name) or lower_is_better(layout, _base(f, planned))
-                planned[col] = {"table": table_of(f) or layout.get("measureTable") or "_Measures", "expression":
-                                _colour(cmp_name, good, bad, lower), "dataType": "string"}
+                planned[col] = _mine({"table": table_of(f) or layout.get("measureTable") or "_Measures", "expression":
+                                      _colour(cmp_name, good, bad, lower), "dataType": "string"})
                 rule = {"type": "measure", "object": "values", "property": "fontColor", "measure": f"[{col}]",
                         "target": _field(f)}
                 if lower:
@@ -230,7 +272,7 @@ def polish(layout, tokens=None, planned=None, measures=None, expressions=None):
     said += pill_colours(layout, tokens)
     said += rail_pickers(layout, tokens)
     said += tab_order(layout)
-    s2, w2 = target_lines(layout, planned, measures)
+    s2, w2 = target_lines(layout, planned, protected)
     return said + s2, why_not + w2
 
 
@@ -459,16 +501,22 @@ def target_lines(layout, planned, measures=None):
         base, table = data[0], layout.get("measureTable") or "_Measures"
         fmt = (planned.get(base) or {}).get("formatString", "#,0")
         ly, chg, line = f"{base} PY", f"{base} vs PY %", f"{base} vs target text"
-        planned.setdefault(ly, {"table": table, "formatString": fmt,
-                                "expression": f"CALCULATE ( [{base}], SAMEPERIODLASTYEAR ( {date} ) )"})
-        planned.setdefault(chg, {"table": table, "formatString": "+0.0%;-0.0%;0.0%",
-                                 "expression": f"VAR _py = [{ly}] RETURN IF ( NOT ISBLANK ( _py ), DIVIDE ( [{base}] - _py, _py ) )"})
+        mine = set(measures or ())
+        if any(n in mine for n in (chg, line)):
+            why.append(f"{v['id']}: compared only with a target; [{chg}] or [{line}] is already a measure of the "
+                       "model or report, and I only write measures I made")
+            continue
+        if ly not in mine:
+            planned.setdefault(ly, _mine({"table": table, "formatString": fmt,
+                                          "expression": f"CALCULATE ( [{base}], SAMEPERIODLASTYEAR ( {date} ) )"}))
+        planned.setdefault(chg, _mine({"table": table, "formatString": "+0.0%;-0.0%;0.0%",
+                                       "expression": f"VAR _py = [{ly}] RETURN IF ( NOT ISBLANK ( _py ), DIVIDE ( [{base}] - _py, _py ) )"}))
         gap = name_of(tgt.get("detail", "")) or None
         word = re.sub(r"^vs\.?\s+", "", str(tgt.get("title") or "the target"), flags=re.I)
         unit = " days" if re.search(r"days|hours", base, re.I) else ""
         avg = " on average" if re.search(r"\bavg\b|average|mean", base, re.I) else ""   # the title says which target
         diff = f"[{gap}]" if gap else f"( [{base}] - {tgt.get('value')} )"
-        planned.setdefault(line, {"table": table, "dataType": "string", "expression":
+        planned.setdefault(line, {MADE_BY: "polish", "table": table, "dataType": "string", "expression":
                                   f"VAR _d = {diff} RETURN IF ( ISBLANK ( _d ), BLANK (), FORMAT ( ABS ( _d ), \"0.0\" ) & "
                                   f"\"{unit} \" & IF ( _d <= 0, \"under\", \"over\" ) & \"{avg}\" )"})
         lower = lower_is_better(layout, base) or bool(tgt.get("lowerIsBetter"))
@@ -839,6 +887,19 @@ def exception_columns(layout):
     return out
 
 
+def report_measures(root):
+    """{name} of the report-level measures (reportExtensions.json) in the project's reports."""
+    out = set()
+    for f in pathlib.Path(root).glob("*.Report/definition/reportExtensions.json"):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        for e in d.get("entities") or []:
+            out |= {m.get("name") for m in e.get("measures") or [] if m.get("name")}
+    return out
+
+
 def run(root=".", layout=None):
     """Polish design/specs/layout.json (and generate.json plannedMeasures) in place; returns (said, why_not)."""
     root = pathlib.Path(root)
@@ -854,6 +915,7 @@ def run(root=".", layout=None):
     if cf.exists():
         c = json.loads(cf.read_text(encoding="utf-8"))
     measures = {m for t in (c.get("tables") or {}).values() for m in (t.get("measures") or {})}
+    measures |= report_measures(root)      # v1.13.4: the report's own measures are never rewritten either
     said, why_not = polish(lay, tokens, planned, measures, {**project_expressions(root),
                                                             **{k: v.get("expression", "") for k, v in planned.items()}})
     from . import handpolish as HP                 # v1.13.3: what a hand-polished report taught the kit

@@ -43,7 +43,17 @@ The box wireframe (gen_wireframe.py) is the fallback when this one can't be draw
 """
 import argparse, base64, html, json, pathlib, re, sys
 
-ROOT = pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])  # v1.13.2: a linked project (pbik script)
+
+def _project_root():  # v1.13.4: the project, never the kit (project_root.py)
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    try:
+        import project_root
+    except ImportError:                  # a script copied on its own: the folder above design/scripts
+        return pathlib.Path(__import__("os").environ.get("PBIK_PROJECT") or pathlib.Path(__file__).resolve().parents[2])
+    return project_root.ROOT
+
+
+ROOT = _project_root()  # v1.13.2: a linked project (pbik script)
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))          # example_values.py beside this script
 
 TAGS = {"cardVisual": "Card (new)", "card": "Card", "multiRowCard": "Multi-row card", "kpi": "KPI",

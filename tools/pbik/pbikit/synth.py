@@ -416,11 +416,23 @@ def approve_hooks(c, root, ask, out):
 REF_RE = re.compile(r"((?:'(?:[^']|'')+')|[^\[\]\(\),\"'{}:]*?)\[([^\[\]]+)\]")
 
 
+# v1.13.4: prose in layout.json (alt text, build notes, the plan's reasons, notes) is never read as a field reference:
+# "Members [all years]" in alt text is words, not a column
+PROSE_KEYS = {"altText", "alt", "notes", "note", "comment", "comments", "description", "build", "nativeTried", "reason",
+              "why", "_why", "register", "caption", "tooltipText", "help", "purpose", "question"}
+
+
 def layout_refs(layout):
-    """[(table or None, name)] named anywhere in layout.json strings (`Table[Column]`, `'T'[C]`, `[Measure]`)."""
+    """[(table or None, name)] named anywhere in layout.json strings (`Table[Column]`, `'T'[C]`, `[Measure]`), except
+    prose (PROSE_KEYS: alt text, build notes)."""
     out = []
 
     def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k not in PROSE_KEYS:
+                    walk(v)
+            return
         if isinstance(x, str):
             for m in REF_RE.finditer(x):
                 t = m.group(1).strip()

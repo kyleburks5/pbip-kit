@@ -142,6 +142,119 @@ def init_linked(target, kit, cls):
                                        "_snapshots/\n", encoding="utf-8")
 
 
+# ---------------------------------------------------------------- v1.13.4: "refresh project"
+# a project's own work, never set aside even where the kit has a file of the same name
+PROJECT_OWN = ("design/specs/", "design/status.json", "design/reference/", "design/wireframes/", "design/reviews/",
+               "design/udf/packages.json", "data/", "Model/", "Reference/", "_snapshots/", ".git/", ".pbik/",
+               "kit.local.json", ".gitignore", *OWN_FILES)
+SET_ASIDE = pathlib.Path(".pbik") / "old-kit-copy"
+
+
+class RefreshError(Exception):
+    pass
+
+
+def installed_kit(root, kit=None):
+    """The installed kit a project should use: --kit, the project's .pbik/kit.json, the kit this pbik runs from (when
+    that isn't the project), or the kit `setup framework` recorded for this person."""
+    from . import layers as LY
+    root = pathlib.Path(root).resolve()
+    cands = [kit, linked_kit(root), None if KIT.resolve() == root else KIT, (LY._read(LY.person_file()) or {}).get("kit")]
+    for c in cands:
+        if c and (pathlib.Path(c) / "tools" / "pbik" / "pbikit").is_dir() and pathlib.Path(c).resolve() != root:
+            return pathlib.Path(c).resolve()
+    return None
+
+
+def _kit_list(k):
+    """The installed kit's files: git's list, else its release record (core-manifest.json, a kit imported from a
+    release has no history of its own)."""
+    import json
+    try:
+        return kit_files(k)
+    except (InitError, OSError):
+        pass
+    try:
+        return list(json.loads((pathlib.Path(k) / "core-manifest.json").read_text(encoding="utf-8"))["files"])
+    except (OSError, ValueError, KeyError):
+        raise RefreshError("I can't tell which files are the kit's: the installed kit has no file list") from None
+
+
+def _own(rel):
+    top = rel.split("/", 1)[0]
+    return (any(rel == p or rel.startswith(p) for p in PROJECT_OWN)
+            or top.endswith((".Report", ".SemanticModel")) or (("/" not in rel) and rel.endswith(".pbip")))
+
+
+def refresh(root=".", kit=None, dry_run=False, out=print, today=None):
+    """Make a project use the installed kit. A copied project (a full copy of the kit's files, before v1.13.2): its
+    copies of kit files are set aside inside the project (.pbik/old-kit-copy/<date>/, nothing deleted) and it becomes
+    a linked project. A linked project: its agent files (CLAUDE.md, the safety hooks, Copilot and VS Code files) and
+    .pbik/kit.json are written again from the installed kit. Returns {"setAside": [...], "changed": [...], "kit": path}.
+    """
+    import datetime, json
+    from . import __version__, projectsetup as PS
+    root = pathlib.Path(root).resolve()
+    if PS.is_master(root) or (PS.is_kit(root) and not PS.is_project(root)):
+        raise RefreshError("this is the kit itself, not a project: there's nothing to refresh")
+    k = installed_kit(root, kit)
+    if not k:
+        raise RefreshError("I can't find the installed kit: tell me the folder it is in")
+    git_ok = (root / ".git").exists()
+    clean = git_ok and not git(root, "status", "--porcelain").stdout.strip()
+    moved, changed = [], []
+    linked = (root / LINK).exists() and not PS.is_kit(root)
+    if not linked:
+        stamp = today or datetime.date.today().isoformat()
+        dest = root / SET_ASIDE / stamp
+        for rel in _kit_list(k):
+            src = root / rel
+            if _own(rel) or not src.is_file():
+                continue
+            mine = pathlib.Path(k) / rel
+            try:
+                if not mine.exists() or src.read_bytes() != mine.read_bytes():
+                    changed.append(rel)
+            except OSError:
+                changed.append(rel)
+            moved.append(rel)
+            if not dry_run:
+                (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src), str(dest / rel))
+        if not dry_run:                               # folders the move left empty (never one holding a file)
+            for d in sorted({(root / r).parent for r in moved}, key=lambda p: len(p.parts), reverse=True):
+                while d != root and d.is_dir() and not any(d.iterdir()):
+                    d.rmdir()
+                    d = d.parent
+    if dry_run:
+        return {"setAside": moved, "changed": changed, "kit": str(k)}
+    _agent_files(root, k)
+    mc = machine_choices(root if (root / "kit.local.json").exists() else k)
+    (root / LINK).parent.mkdir(parents=True, exist_ok=True)
+    (root / LINK).write_text(json.dumps({"kit": str(k), "pbik": __version__, "machine": mc}, indent=2) + "\n",
+                             encoding="utf-8")
+    gi = root / ".gitignore"
+    have = gi.read_text(encoding="utf-8").splitlines() if gi.exists() else []
+    want = ["Model/", "Reference/", ".pbik/*", "!.pbik/kit.json", "*.abf", ".pbi/cache.abf", "_snapshots/"]
+    gi.write_text("\n".join([ln for ln in have if ln.strip() not in (".pbik/", ".pbik")] +
+                            [w for w in want if w not in have]) + "\n", encoding="utf-8")
+    if clean:
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", f"refresh project: uses the installed kit ({k.name})")
+    if moved:
+        out(f"Your project now uses the installed kit, so every kit update reaches it at once. I set aside the "
+            f"{len(moved)} kit file(s) it had its own copy of, inside the project (nothing deleted).")
+        if changed:
+            out(f"{len(changed)} of them had been changed in this project: " + ", ".join(changed[:5]) +
+                (" ..." if len(changed) > 5 else "") + " (kept with the others; tell me if one should come back).")
+    else:
+        out("Your project already used the installed kit: I wrote its safety hooks and agent files again from it.")
+    if git_ok and not clean:
+        out("Not saved as a version yet: the project had unsaved changes of its own.")
+    out("next: start a new chat in this project so the agent reads the refreshed files")
+    return {"setAside": moved, "changed": changed, "kit": str(k)}
+
+
 def init(name, parent=None, cls="internal", from_pack=None, kit=KIT, out=print, copy=False):
     """Create the project folder; returns its path. v1.13.2: linked (only project files) unless copy=True."""
     if cls not in DC.CLASSES:

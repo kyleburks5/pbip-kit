@@ -327,6 +327,12 @@ def _main(argv=None):
     pin.add_argument("--parent", help="folder to create it in (default: beside the kit)")
     pin.add_argument("--class", dest="cls", default="restricted", choices=["public", "internal", "restricted"])
     pin.add_argument("--from-pack", dest="init_pack", help="start from this model pack, at the plan step")
+    prf = pjs.add_parser("refresh", help="v1.13.4 'refresh project': use the installed kit instead of the project's own "
+                                         "copy of kit files (set aside inside the project, nothing deleted); a linked "
+                                         "project gets its safety hooks and agent files again")
+    prf.add_argument("--root", default=".")
+    prf.add_argument("--kit", help="the installed kit's folder (default: found)")
+    prf.add_argument("--dry-run", action="store_true", help="list the kit files it would set aside")
     pnw = pjs.add_parser("new", help="start a project at the plan step from a model pack")
     pnw.add_argument("folder", nargs="?", default=".")
     pnw.add_argument("--from-pack", required=True, help="the pack folder (<packs>/<model>)")
@@ -1032,6 +1038,17 @@ def _main(argv=None):
             except (PI.InitError, PK.PackError) as e:
                 print(f"pbik: {e}", file=sys.stderr)
                 return 2
+            return 0
+        if args.sub == "refresh":
+            from . import projectinit as PI
+            try:
+                r = PI.refresh(args.root, args.kit, args.dry_run)
+            except (PI.RefreshError, PI.InitError) as e:
+                print(f"pbik: {e}", file=sys.stderr)
+                return 2
+            if args.dry_run:
+                print(f"{len(r['setAside'])} kit file(s) would be set aside ({len(r['changed'])} changed here); "
+                      f"installed kit: {r['kit']}")
             return 0
         if args.sub == "new":
             from . import packs as PK

@@ -490,6 +490,12 @@ def run(root=KIT, check_only=False, reports=None, offline=False, desktop=True, b
     """The whole setup. Returns (exit code, items, question or None)."""
     root = pathlib.Path(root)
     question = None
+    try:                                          # v1.13.4: where the installed kit is ('refresh project' finds it)
+        from . import projectsetup as PS
+        if PS.is_kit(root) and not PS.is_project(root) and not check_only:
+            LY.set_person("kit", str(root.resolve()))
+    except Exception:                             # noqa: BLE001  a nicety, never a setup failure
+        pass
     if reports:
         p = pathlib.Path(os.path.expandvars(os.path.expanduser(reports)))
         if onedrive(p):

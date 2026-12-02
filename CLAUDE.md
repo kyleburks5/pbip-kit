@@ -55,7 +55,8 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
 - Self-help: "continue my report" `pbik continue`; "something's wrong" `pbik diagnose`, then the `pbik fix <what>` it
   names; "what went wrong?" `pbik went-wrong`; "check my report" `pbik health`; "report a problem"
   `pbik problem-report`; "show my versions" `pbik versions`; "go back to <time>" `pbik versions back <time>`;
-  "undo the last build" `pbik versions undo-build`; "update framework" `pbik update apply` (never mid-build). A fix
+  "undo the last build" `pbik versions undo-build`; "update framework" `pbik update apply` (never mid-build);
+  "refresh project" `pbik project refresh` (an older project uses the installed kit; nothing deleted). A fix
   is "fixed" only when `pbik fix` says green; after its second try it stops: give the problem report, never a third.
 
 ## Accessibility

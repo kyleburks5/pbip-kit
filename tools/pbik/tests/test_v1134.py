@@ -129,5 +129,228 @@ class A3ChromeLookup(unittest.TestCase):
             self.assertEqual(AT.harness_channel(), ("chrome", "chrome"))
 
 
+# ---------------------------------------------------------------- Group B
+class B4ProseIsNoField(unittest.TestCase):
+    """4. Build notes and alt text are never read as field references."""
+
+    def test_alt_text_and_build_notes_are_skipped(self):
+        from pbikit import synth as S
+        lay = {"pages": {"P1": {"displayName": "Overview", "notes": "Members[Gone] was renamed"}}, "visuals": [
+            {"id": "P1-V01", "type": "cardVisual", "bindings": {"Data": ["[Members]"]},
+             "container": {"altText": "Members [all years] by Region[Name]"},
+             "build": {"method": "native", "step": 1, "nativeTried": "Card[Old]", "reason": "see Plan[Note]"},
+             "notes": "uses Fact[Amount] later"}]}
+        self.assertEqual(S.layout_refs(lay), [(None, "Members")])
+
+    def test_real_fields_still_found(self):
+        from pbikit import synth as S
+        lay = {"visuals": [{"id": "P1-V01", "type": "tableEx", "bindings": {"Values": ["Region[Name]", "[Sales]"]},
+                            "cf": [{"type": "measure", "measure": "[Sales colour]"}]}]}
+        self.assertEqual(S.layout_refs(lay), [("Region", "Name"), (None, "Sales"), (None, "Sales colour")])
+
+
+class B5PolishOwnMeasuresOnly(unittest.TestCase):
+    """5. Polish rewrites only the measures it made; never a model's or report's own."""
+
+    def card(self, detail_color=None):
+        lab = {"title": "vs last year", "value": "[Members]", "detail": "[Members vs LY]"}
+        if detail_color:
+            lab["detailColor"] = detail_color
+        return {"visuals": [{"id": "P1-V01", "type": "cardVisual", "page": "P1", "bindings": {"Data": ["[Members]"]},
+                             "referenceLabels": {"labels": [lab]}}]}
+
+    def test_a_persons_colour_measure_is_left_alone(self):
+        from pbikit import polish as P
+        planned = {"Members vs LY colour": {"table": "_Measures", "expression": "\"#000000\"", "dataType": "string"}}
+        lay = self.card()
+        _, why = P.polish(lay, {}, planned)
+        self.assertEqual(planned["Members vs LY colour"]["expression"], "\"#000000\"")
+        self.assertTrue(any("didn't make" in w for w in why), why)
+
+    def test_a_model_measure_is_never_shadowed(self):
+        from pbikit import polish as P
+        planned = {}
+        P.polish(self.card(), {}, planned, measures={"Members vs LY colour"})
+        self.assertNotIn("Members vs LY colour", planned)
+
+    def test_polish_marks_and_rewrites_its_own(self):
+        from pbikit import polish as P
+        planned = {}
+        lay = self.card()
+        P.polish(lay, {}, planned)
+        e = planned["Members vs LY colour"]
+        self.assertEqual(e["madeBy"], "polish")
+        lay["lowerIsBetter"] = ["Members"]
+        P.polish(lay, {}, planned)
+        self.assertIn("<=", planned["Members vs LY colour"]["expression"], "its own: rewritten for lower-is-better")
+
+    def test_a_colour_made_before_v1134_still_counts_as_polish_made(self):
+        from pbikit import polish as P
+        old = {"expression": P._colour("Members vs LY", "#1", "#2", False), "dataType": "string"}
+        self.assertTrue(P.ours({"Members vs LY colour": old}, "Members vs LY colour"))
+        self.assertFalse(P.ours({"Members vs LY colour": {"expression": "\"#1\""}}, "Members vs LY colour"))
+
+    def test_a_detail_colour_bound_to_someone_elses_measure_is_untouched(self):
+        from pbikit import polish as P
+        planned = {"My colour": {"expression": "IF ( [Members vs LY] > 0, \"#00FF00\", \"#FF0000\" )",
+                                 "dataType": "string"}}
+        P.polish(self.card("[My colour]"), {}, planned)
+        self.assertEqual(planned["My colour"]["expression"], "IF ( [Members vs LY] > 0, \"#00FF00\", \"#FF0000\" )")
+
+
+class B6ScriptsWriteIntoTheProject(unittest.TestCase):
+    """6. Design and layout scripts write into the project, never the kit, whatever folder they run from."""
+
+    def setUp(self):
+        sys.path.insert(0, str(KIT / "design" / "scripts"))
+        import project_root
+        self.PR = project_root
+        self.t = tmpdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.t, ignore_errors=True)
+
+    def test_a_linked_project_from_its_folder_or_below(self):
+        (self.t / ".pbik").mkdir()
+        (self.t / ".pbik" / "kit.json").write_text("{}", encoding="utf-8")
+        (self.t / "design" / "specs").mkdir(parents=True)
+        self.assertEqual(self.PR.find(self.t, env={}), self.t.resolve())
+        self.assertEqual(self.PR.find(self.t / "design" / "specs", env={}), self.t.resolve())
+
+    def test_pbik_script_sets_the_project(self):
+        self.assertEqual(self.PR.find(KIT, env={"PBIK_PROJECT": str(self.t)}), self.t.resolve())
+
+    def test_outside_any_project_a_script_refuses(self):
+        script = KIT / "design" / "scripts" / "gen_theme.py"
+        with self.assertRaises(SystemExit) as e:
+            self.PR.find(self.t, env={}, argv0=str(script))
+        self.assertIn("project", str(e.exception))
+        self.assertEqual(self.PR.find(self.t, env={}, argv0=str(self.t / "test_x.py")), self.PR.KIT, "tests import it")
+
+    def test_a_script_run_from_a_linked_project_writes_there(self):
+        (self.t / ".pbik").mkdir()
+        (self.t / ".pbik" / "kit.json").write_text("{}", encoding="utf-8")
+        (self.t / "design").mkdir()
+        shutil.copy2(SAMPLE / "tokens.json", self.t / "design" / "tokens.json")
+        env = {k: v for k, v in os.environ.items() if k != "PBIK_PROJECT"}
+        r = subprocess.run([sys.executable, str(KIT / "design" / "scripts" / "gen_theme.py")], cwd=self.t,
+                           capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.t / "design" / "themes" / "pbip-polish.json").exists())
+
+    def test_every_script_uses_it(self):
+        for f in (KIT / "design" / "scripts").glob("*.py"):
+            text = f.read_text(encoding="utf-8")
+            if "PBIK_PROJECT" in text and f.name != "project_root.py":
+                self.assertIn("import project_root", text, f.name)
+
+
+class B7RefreshProject(unittest.TestCase):
+    """7. 'refresh project': an older project uses the installed kit instead of its own copy of kit files."""
+
+    def setUp(self):
+        from pbikit import projectinit as PI
+        self.PI = PI
+        self.t = tmpdir()
+        self.kit = self.t / "kit"
+        self.proj = self.t / "proj"
+        for rel, text in {"CLAUDE.md": "kit rules", "tools/pbik/pbikit/__init__.py": "", "tools/hooks/agent_hook.cmd": "x",
+                          ".claude/settings.json": json.dumps({"hooks": {}}),
+                          ".github/hooks/pbik-guards.json": (KIT / ".github" / "hooks" / "pbik-guards.json")
+                          .read_text(encoding="utf-8"),
+                          "design/scripts/gen_theme.py": "print(1)", "design/tokens.json": "{}",
+                          "design/specs/layout.json": "{}", "docs/lessons/dax.md": "kit lesson"}.items():
+            for base in (self.kit, self.proj):
+                (base / rel).parent.mkdir(parents=True, exist_ok=True)
+                (base / rel).write_text(text, encoding="utf-8")
+        (self.proj / "design" / "scripts" / "gen_theme.py").write_text("print(2)  # changed here", encoding="utf-8")
+        (self.proj / "design" / "specs" / "layout.json").write_text('{"mine": 1}', encoding="utf-8")
+        (self.proj / "My.pbip").write_text("{}", encoding="utf-8")
+        (self.proj / "notes.txt").write_text("the person's own", encoding="utf-8")
+        (self.proj / "design" / "status.json").write_text(json.dumps({"project": "proj"}), encoding="utf-8")
+        self.files = ["CLAUDE.md", "tools/pbik/pbikit/__init__.py", "tools/hooks/agent_hook.cmd", ".claude/settings.json",
+                      ".github/hooks/pbik-guards.json", "design/scripts/gen_theme.py", "design/tokens.json",
+                      "design/specs/layout.json", "docs/lessons/dax.md"]
+
+    def tearDown(self):
+        shutil.rmtree(self.t, ignore_errors=True)
+
+    def run_it(self, **kw):
+        with mock.patch.object(self.PI, "kit_files", return_value=self.files):
+            return self.PI.refresh(self.proj, kit=self.kit, out=lambda *a: None, today="2026-12-01", **kw)
+
+    def test_dry_run_lists_and_moves_nothing(self):
+        r = self.run_it(dry_run=True)
+        self.assertIn("design/scripts/gen_theme.py", r["setAside"])
+        self.assertEqual(r["changed"], ["design/scripts/gen_theme.py"])
+        self.assertTrue((self.proj / "design" / "scripts" / "gen_theme.py").exists())
+
+    def test_copy_becomes_linked_and_nothing_is_lost(self):
+        r = self.run_it()
+        aside = self.proj / ".pbik" / "old-kit-copy" / "2026-12-01"
+        self.assertFalse((self.proj / "design" / "scripts").exists(), "the kit's copy is gone from the project")
+        self.assertEqual((aside / "design" / "scripts" / "gen_theme.py").read_text(encoding="utf-8"),
+                         "print(2)  # changed here", "set aside, never deleted")
+        self.assertEqual((self.proj / "design" / "specs" / "layout.json").read_text(encoding="utf-8"), '{"mine": 1}')
+        self.assertEqual((self.proj / "design" / "tokens.json").read_text(encoding="utf-8"), "{}", "own files stay")
+        self.assertTrue((self.proj / "notes.txt").exists() and (self.proj / "My.pbip").exists())
+        self.assertEqual(json.loads((self.proj / ".pbik" / "kit.json").read_text(encoding="utf-8"))["kit"],
+                         str(self.kit.resolve()))
+        self.assertIn(str(self.kit.resolve()).replace("\\", "/"),
+                      (self.proj / "CLAUDE.md").read_text(encoding="utf-8"), "CLAUDE.md now points at the kit")
+        hooks = json.loads((self.proj / ".github" / "hooks" / "pbik-guards.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(AH.passes_exit_code(h["windows"]) for h in hooks["hooks"]["PreToolUse"]))
+        self.assertIn("docs/lessons/dax.md", r["setAside"])
+
+    def test_a_linked_project_gets_its_hooks_again(self):
+        self.run_it()
+        f = self.proj / ".github" / "hooks" / "pbik-guards.json"
+        f.write_text(json.dumps({"hooks": {"PreToolUse": [{"command": "python3 x model-folder",
+                                                            "windows": "x.cmd model-folder"}]}}), encoding="utf-8")
+        r = self.run_it()
+        self.assertEqual(r["setAside"], [])
+        hooks = json.loads(f.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+        self.assertTrue(all(AH.passes_exit_code(h["windows"]) for h in hooks))
+
+    def test_never_on_the_kit_itself(self):
+        with self.assertRaises(self.PI.RefreshError):
+            self.PI.refresh(self.kit, kit=self.kit, out=lambda *a: None)
+
+
+class B8WholeNumbersOnCards(unittest.TestCase):
+    """8. Counts such as members read as whole numbers: never "3K" unless the value is large and the label says so."""
+
+    def test_card_value_defaults_to_whole_numbers(self):
+        from pbikit import units as UN
+        self.assertEqual(UN.card_props({"type": "cardVisual"}), {"value.labelDisplayUnits@default": 1})
+        mine = {"type": "cardVisual", "props": {"value.labelDisplayUnits@default": 1000000}}
+        self.assertEqual(UN.card_props(mine), mine["props"], "the layout's own choice wins")
+        self.assertEqual(UN.card_props({"type": "lineChart"}), {})
+
+    def card(self, units, name="Sum(Members.Count)", native="Members", title=None):
+        lit = lambda x: {"expr": {"Literal": {"Value": x}}}  # noqa: E731
+        d = {"visual": {"visualType": "cardVisual",
+                        "query": {"queryState": {"Data": {"projections": [{"queryRef": name, "nativeQueryRef": native}]}}},
+                        "objects": {"value": [{"properties": {"labelDisplayUnits": lit(f"{units}D")},
+                                               "selector": {"id": "default"}}]}}}
+        if title:
+            d["visualContainerObjects"] = {"title": [{"properties": {"text": lit(f"'{title}'")}}]}
+        return d
+
+    def test_validate_lines(self):
+        from pbikit import units as UN
+        self.assertEqual(UN.card_findings(self.card(1)), [])
+        self.assertIn("count", UN.card_findings(self.card(1000))[0])
+        self.assertIn("count", UN.card_findings(self.card(0, title="Members (K)"))[0], "a count: never abbreviated")
+        rev = dict(name="Sum(Sales.Revenue)", native="Revenue")
+        self.assertIn("don't say so", UN.card_findings(self.card(0, **rev))[0])
+        self.assertEqual(UN.card_findings(self.card(1000000, title="Revenue ($M)", **rev)), [])
+        self.assertEqual(UN.card_findings(self.card(1000, title="Revenue in thousands", **rev)), [])
+
+    def test_reference_label_values_default_to_whole_numbers(self):
+        src = (KIT / "tools" / "pbik" / "pbikit" / "build.py").read_text(encoding="utf-8")
+        self.assertIn('display_units=spec.get("displayUnits", 1)', src)
+
+
 if __name__ == "__main__":
     unittest.main()

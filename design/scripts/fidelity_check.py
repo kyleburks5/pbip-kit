@@ -328,7 +328,13 @@ def own_marks_only(root, report_dir):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--project", default=str(KIT), help="the project root (default: this kit)")
+    sys.path.insert(0, str(HERE))
+    try:
+        import project_root                            # v1.13.4: the project, never the kit
+        here = project_root.ROOT
+    except ImportError:
+        here = KIT
+    ap.add_argument("--project", default=str(here), help="the project root (default: the project this runs in)")
     ap.add_argument("--layout", help="default: <project>/design/specs/layout.json")
     ap.add_argument("--wireframe", help="default: <project>/design/wireframes/wireframe.html")
     ap.add_argument("--report", help="the *.Report folder (default: the one in the project root)")

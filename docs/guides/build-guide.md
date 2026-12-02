@@ -81,6 +81,7 @@ Publish from Power BI Desktop as usual (Home > Publish), to the workspace your t
 | go back to 14:05 | the report as it was then (close Desktop first) |
 | undo the last build | the report as it was before the last build |
 | fix my setup | setup checked and fixed again |
+| refresh project | an older project uses the kit you have installed, with its newest safety checks (nothing is deleted) |
 | report a problem | one file for support, with no data, names or folder paths |
 
 A fix only counts when its check is green again. After two tries the assistant stops and gives you a problem report
