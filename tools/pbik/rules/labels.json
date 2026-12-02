@@ -1,0 +1,323 @@
+{
+ "about": "v1.13.5: realistic labels for small option columns in the made-up model (never 'Gender 1', 'Gender 2'). Each entry: a pattern matched on the column name (or 'table' on the table name), the labels in their natural order and their share (weights). A filter value a measure uses is always added when missing. Never personal data: names, IDs, addresses and dates of birth never take labels from here.",
+ "labels": [
+  {
+   "match": "^(gender|sex)[ _]?(code|cd|cde)$",
+   "labels": [
+    "F",
+    "M",
+    "U"
+   ],
+   "weights": [
+    51,
+    47,
+    2
+   ]
+  },
+  {
+   "match": "\\b(gender|sex)\\b",
+   "labels": [
+    "Female",
+    "Male",
+    "Unknown"
+   ],
+   "weights": [
+    51,
+    47,
+    2
+   ]
+  },
+  {
+   "match": "\\brelationship\\b|\\brel(ationship)?[ _]?(code|type)\\b|\\bdependent type\\b",
+   "labels": [
+    "Subscriber",
+    "Spouse",
+    "Child",
+    "Other Dependent"
+   ],
+   "weights": [
+    52,
+    20,
+    25,
+    3
+   ]
+  },
+  {
+   "match": "\\bage[ _]?(band|group|range|bracket|bucket|cohort)\\b",
+   "labels": [
+    "0-17",
+    "18-34",
+    "35-44",
+    "45-54",
+    "55-64",
+    "65-74",
+    "75+"
+   ],
+   "weights": [
+    18,
+    22,
+    14,
+    14,
+    14,
+    10,
+    8
+   ]
+  },
+  {
+   "match": "\\bhcc[ _]?(type|segment|model|category type)\\b",
+   "labels": [
+    "Community",
+    "Institutional",
+    "New Enrollee"
+   ],
+   "weights": [
+    80,
+    12,
+    8
+   ]
+  },
+  {
+   "match": "\\brisk[ _]?(band|level|tier|group|category|score band)\\b",
+   "labels": [
+    "Low",
+    "Moderate",
+    "High",
+    "Very High"
+   ],
+   "weights": [
+    45,
+    30,
+    17,
+    8
+   ]
+  },
+  {
+   "match": "\\b(claim|service|benefit)[ _]?type\\b",
+   "labels": [
+    "Medical",
+    "Drug",
+    "Dental",
+    "Vision"
+   ],
+   "weights": [
+    55,
+    30,
+    10,
+    5
+   ]
+  },
+  {
+   "match": "\\bplan[ _]?type\\b|\\bproduct[ _]?type\\b",
+   "labels": [
+    "HMO",
+    "PPO",
+    "EPO",
+    "HDHP"
+   ],
+   "weights": [
+    35,
+    40,
+    10,
+    15
+   ]
+  },
+  {
+   "match": "\\bline of business\\b|\\blob\\b",
+   "labels": [
+    "Commercial",
+    "Medicare",
+    "Medicaid"
+   ],
+   "weights": [
+    55,
+    25,
+    20
+   ]
+  },
+  {
+   "match": "\\bnetwork\\b|\\bpar(ticipating)?[ _]?status\\b",
+   "labels": [
+    "In network",
+    "Out of network"
+   ],
+   "weights": [
+    85,
+    15
+   ]
+  },
+  {
+   "match": "\\b(place of service|care setting|setting|visit type)\\b",
+   "labels": [
+    "Inpatient",
+    "Outpatient",
+    "Office",
+    "Emergency",
+    "Telehealth"
+   ],
+   "weights": [
+    10,
+    25,
+    45,
+    8,
+    12
+   ]
+  },
+  {
+   "match": "\\bclaim[ _]?status\\b",
+   "labels": [
+    "Paid",
+    "Denied",
+    "Pending"
+   ],
+   "weights": [
+    80,
+    12,
+    8
+   ]
+  },
+  {
+   "match": "\\bstatus\\b",
+   "labels": [
+    "Active",
+    "Inactive",
+    "Pending"
+   ],
+   "weights": [
+    70,
+    20,
+    10
+   ]
+  },
+  {
+   "match": "\\bpriority\\b|\\bseverity\\b",
+   "labels": [
+    "Low",
+    "Medium",
+    "High",
+    "Critical"
+   ],
+   "weights": [
+    35,
+    40,
+    20,
+    5
+   ]
+  },
+  {
+   "match": "\\bregion\\b",
+   "labels": [
+    "North",
+    "South",
+    "East",
+    "West",
+    "Central"
+   ],
+   "weights": [
+    22,
+    24,
+    20,
+    19,
+    15
+   ]
+  },
+  {
+   "match": "\\bchannel\\b",
+   "labels": [
+    "Online",
+    "Phone",
+    "In person",
+    "Mail"
+   ],
+   "weights": [
+    45,
+    30,
+    20,
+    5
+   ]
+  },
+  {
+   "match": "\\bquarter\\b|\\bqtr\\b",
+   "labels": [
+    "Q1",
+    "Q2",
+    "Q3",
+    "Q4"
+   ],
+   "weights": [
+    25,
+    25,
+    25,
+    25
+   ]
+  },
+  {
+   "match": "\\b(day of week|weekday|day name)\\b",
+   "labels": [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday"
+   ],
+   "weights": [
+    17,
+    17,
+    17,
+    17,
+    16,
+    8,
+    8
+   ]
+  },
+  {
+   "match": "\\bdepartment\\b|\\bdept\\b",
+   "labels": [
+    "Finance",
+    "Operations",
+    "Sales",
+    "Support",
+    "IT"
+   ],
+   "weights": [
+    15,
+    30,
+    25,
+    20,
+    10
+   ]
+  },
+  {
+   "match": "\\b(size|tier)\\b",
+   "labels": [
+    "Small",
+    "Medium",
+    "Large"
+   ],
+   "weights": [
+    45,
+    35,
+    20
+   ]
+  },
+  {
+   "match": "\\b(currency)\\b",
+   "labels": [
+    "USD",
+    "EUR",
+    "GBP"
+   ],
+   "weights": [
+    70,
+    20,
+    10
+   ]
+  }
+ ],
+ "flags": {
+  "match": "(flag|indicator|\\bind|_ind|\\byn)$",
+  "yes": 30
+ },
+ "personal": "\\b(first|last|middle|full|given|family|sur|member|patient|person|employee|contact|customer|subscriber)[ _]?name\\b|\\bname\\b.*\\b(first|last)\\b|\\be-?mail\\b|\\bphone\\b|\\baddress\\b|\\bzip\\b|\\bpostal\\b|\\bssn\\b|\\bdob\\b|\\bbirth\\b"
+}

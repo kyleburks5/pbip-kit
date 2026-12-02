@@ -8,6 +8,7 @@ rest; a fact table gets generate.json `rowsPerYear` (default 6,000) rows for eac
 import datetime as dt, hashlib, json, pathlib, random, re, uuid
 
 from . import dataclass_ as DC, names as N, tmdl
+from . import synthvalues as SV
 from .synth import ContractError, content_hash, load_contract, read_json, specs, split_field
 
 DAX_TYPE = {"int64": "INTEGER", "double": "DOUBLE", "decimal": "CURRENCY", "string": "STRING", "boolean": "BOOLEAN",
@@ -28,7 +29,7 @@ def rng(seed, *parts):
 
 
 def date_range(g):
-    a, b = (dt.date.fromisoformat(x) for x in g.get("dateRange", ["2023-01-01", "2025-12-31"]))
+    a, b = (dt.date.fromisoformat(x) for x in g.get("dateRange") or SV.default_range())
     return a, b
 
 
@@ -361,6 +362,25 @@ def dax_rows(c, g, t, made=None):
 
 
 ID_RE = re.compile(r"(\bid|\bkey|\bnumber|\bno\.?)$", re.I)
+DATEID_RE = re.compile(r"(date|\bdt|day)\w*?[ _]?(key|id|sk)$|^(date|dt)[ _]?(key|id|sk)", re.I)   # a date ID (v1.13.5)
+YEAR_RE = re.compile(r"\b(year|yr)\b", re.I)
+
+
+def date_table_key(c, t, cols, types, keys_to):
+    """v1.13.5: the date column a date table is built on (one row per day of the date range), or None: a dateTime
+    key other tables point at, or the date column of a table marked as a date table or named like one (Date,
+    Calendar, Dim Date), whatever its key is called."""
+    dts = [x for x in cols if types[x] == "dateTime"]
+    if not dts:
+        return None
+    keyed = [x for x in dts if x in keys_to.get(t, ())]
+    if keyed:
+        return keyed[0]
+    tb = c["tables"].get(t) or {}
+    if (tb.get("dataCategory") or "").lower() == "time" or re.fullmatch(
+            r"(dim[ _]?)?(date|dates|calendar|period|time)([ _]?(dim|table))?", t.strip(), re.I):
+        return next((x for x in dts if N.key(x) == "date"), dts[0])
+    return None
 END_RE = re.compile(r"resolv|clos|end|finish|complet|ship|deliver", re.I)
 START_RE = re.compile(r"receiv|open|start|creat|order|log|raise|submit", re.I)
 
@@ -437,7 +457,8 @@ def generate_values(c, g):
         trend.setdefault(tt, set()).add(cc)
     keys_to, keys_from = relations(c, sl)
     facts = {ft for (ft, _) in keys_from}
-    out = {}
+    lits, _ = SV.filter_literals(c, SV.model_exprs(c, g), list(sl))
+    out, date_cols, row_weights, label_orders = {}, {}, {}, {}
     for t in sl:                                       # v1.13.5: DAX tables keep their DAX; their rows key the facts
         if c["tables"][t].get("keepDax"):
             rows = dax_rows(c, g, t)
@@ -451,18 +472,29 @@ def generate_values(c, g):
         if not cols:
             continue
         hint, types = hints.get(t, {}), {x: tcols[x]["type"] for x in cols}
+        year_cols = []
         kept = c["tables"][t].get("rows")
         if kept:                                           # option-table rows a person kept (item 7)
             out[t] = {x: [row[i] for row in kept["rows"]] for i, x in enumerate(kept["columns"]) if x in cols}
             continue
-        date_key = next((x for x in cols if x in keys_to.get(t, ()) and types[x] == "dateTime"), None)
+        date_key = date_table_key(c, t, cols, types, keys_to)
         vals, days = {}, None
+        own = {x: lits.get((t, x)) for x in cols}
+        label_pool = None                                 # v1.13.5: a small option table: one row per label
+        if not date_key and t in keys_to and t not in facts and not hint.get("rows") and not hint.get("fact"):
+            for x in cols:
+                if types[x] == "string" and not (hint.get("values") or {}).get(x):
+                    p_ = SV.pool_for(x, t, own.get(x))
+                    if p_:
+                        label_pool = (x, p_)
+                        break
         if date_key:
             a, b = date_range(g)
             days = [a + dt.timedelta(days=k) for k in range((b - a).days + 1)]
             if wants_month_end(hint, date_key):
                 days = [d for d in days if d == month_end(d)]
             vals[date_key], n = days, len(days)
+            date_cols[t] = date_key
         else:
             if hint.get("rows"):
                 n = int(hint["rows"])
@@ -470,10 +502,16 @@ def generate_values(c, g):
                 a_, b_ = date_range(g)
                 years = max(1, round(((b_ - a_).days + 1) / 365.25))
                 n = int(hint.get("rowsPerYear") or g.get("rowsPerYear") or FACT_ROWS_PER_YEAR) * years
+            elif label_pool:
+                n = len(label_pool[1][0])
             else:
                 n = 8
             if trend.get(t, set()) & set(cols):
                 n = max(n, MIN_PERIODS)               # one row per period at least (a summary table with rows: 1)
+        if label_pool and n == len(label_pool[1][0]):  # each label once, in its natural order; facts draw by its share
+            vals[label_pool[0]] = list(label_pool[1][0])
+            row_weights[t] = list(label_pool[1][1])
+            label_orders[(t, label_pool[0])] = list(label_pool[1][0])
         for x in cols:
             if x in vals:
                 continue
@@ -481,29 +519,46 @@ def generate_values(c, g):
             if (hint.get("values") or {}).get(x) and not ((t, x) in keys_from):   # the column's own values first
                 pool = list(hint["values"][x])
                 vals[x] = [r.choice(pool) for _ in range(n)]
+            elif days and typ == "int64" and (x in keys_to.get(t, ()) or ID_RE.search(x) or DATEID_RE.search(x)) \
+                    and date_part(x, days[0]) is None:
+                vals[x] = [d.year * 10000 + d.month * 100 + d.day for d in days]   # a date ID: yyyymmdd (v1.13.5)
             elif days and date_part(x, days[0]) is not None:
                 vals[x] = [date_part(x, d) for d in days]
+                if typ == "string":
+                    vals[x] = [v if isinstance(v, str) else str(v) for v in vals[x]]
             elif (t, x) in keys_from and keys_from[(t, x)][0] in out:
-                pool = out[keys_from[(t, x)][0]].get(keys_from[(t, x)][1]) or [None]
+                tt_, tc_ = keys_from[(t, x)]
+                pool = out[tt_].get(tc_) or [None]
+                dcol = date_cols.get(tt_)
                 if typ == "dateTime":
                     vals[x] = fact_keys(r, g, hint, pool, n, x)
+                elif dcol and dcol != tc_ and len(out[tt_].get(dcol, [])) == len(pool):
+                    by_day = dict(zip(out[tt_][dcol], pool))  # a date ID key: the row's date, as the date table keys it
+                    vals[x] = [by_day.get(d) for d in fact_keys(r, g, hint, out[tt_][dcol], n, x)]
                 elif (hint.get("weights") or {}).get(x):  # the mix the hint gives (shots by area)
                     wd = hint["weights"][x]
                     w = [float(wd.get(str(k), 0.0)) for k in pool]
                     vals[x] = r.choices(pool, weights=w if sum(w) else None, k=n)
-                    w = None
+                elif row_weights.get(tt_) and len(row_weights[tt_]) == len(pool):
+                    vals[x] = r.choices(pool, weights=row_weights[tt_], k=n)    # the option table's own shares
                 else:                                  # uneven, like real data: the first keys busier (seeded order)
                     order = sorted(range(len(pool)), key=lambda i: rng(seed, t, x, "w", str(pool[i])).random())
                     w = [0.0] * len(pool)
                     for rank, i in enumerate(order):
                         w[i] = 1 / (rank + 1) ** 0.8
-                    if w is not None:
-                        vals[x] = r.choices(pool, weights=w, k=n)
+                    vals[x] = r.choices(pool, weights=w, k=n)
             elif x in keys_to.get(t, ()):
                 vals[x] = list(range(1, n + 1)) if typ in ("int64", "double", "decimal") else \
                     [f"{x} {k}" for k in range(1, n + 1)]
             elif typ == "dateTime":
                 vals[x] = fact_dates(r, g, hint, n, x)
+            elif typ == "int64" and DATEID_RE.search(x):
+                vals[x] = [d.year * 10000 + d.month * 100 + d.day for d in fact_dates(r, g, hint, n, x)]
+            elif typ in ("int64", "string") and YEAR_RE.search(x) and not FLAG_RE.search(x):
+                a_, b_ = date_range(g)
+                ys = [r.randint(a_.year, b_.year) for _ in range(n)]      # real years; the row's own date's below
+                vals[x] = ys if typ == "int64" else [str(y) for y in ys]
+                year_cols.append(x)
             elif typ == "int64" and THRESH_RE.search(x):
                 vals[x] = [r.choice((3, 5, 5, 7, 8, 10)) for _ in range(n)]       # an SLA or target: a few set values
             elif typ == "int64":
@@ -514,11 +569,33 @@ def generate_values(c, g):
                 vals[x] = [round(r.uniform(10, 1000), 2) for _ in range(n)]
             elif typ == "boolean":
                 vals[x] = [r.random() < 0.5 for _ in range(n)]
+            elif typ == "string" and SV.pool_for(x, t, own.get(x)):
+                labels, weights = SV.pool_for(x, t, own.get(x))  # v1.13.5: realistic labels, filter values included
+                vals[x] = r.choices(labels, weights=weights, k=n)
+                spots = r.sample(range(n), min(n, len(labels)))
+                for v, i in zip(labels, spots):               # every label at least once
+                    if v not in vals[x]:
+                        vals[x][i] = v
+                label_orders[(t, x)] = labels
             elif FLAG_RE.search(x):
                 vals[x] = ["Yes" if r.random() < 0.8 else "No" for _ in range(n)]      # a yes / no column
+            elif t in keys_to and t not in facts and typ == "string":
+                vals[x] = [f"{x} {k}" for k in range(1, n + 1)]    # a dimension's label: one per row (v1.13.5)
             else:
                 pool = [f"{x} {k}" for k in range(1, min(n, 6) + 1)]
                 vals[x] = [pool[k] if k < len(pool) else r.choice(pool) for k in range(n)]
+            if own.get(x) and typ in ("int64", "double", "decimal") and x not in keys_to.get(t, ()) \
+                    and (t, x) not in keys_from and not days:
+                if own[x]["nums"]:                         # v1.13.5: values on both sides of a filter's threshold
+                    vals[x] = SV.straddle(vals[x], own[x]["nums"], rng(seed, t, x, "straddle"), typ)
+                for v in own[x]["values"]:                # a number a filter asks for exactly: there in the rows
+                    if isinstance(v, (int, float)) and not isinstance(v, bool) and v not in vals[x] and vals[x]:
+                        vals[x][rng(seed, t, x, "eq", str(v)).randrange(n)] = v
+        when = next((x for x in cols if types[x] == "dateTime" and x in vals and x != date_key), None)
+        for x in year_cols:                                # a year column: the year of the row's own date
+            if when:
+                vals[x] = [(d.year if types[x] == "int64" else str(d.year)) if hasattr(d, "year") else y
+                           for d, y in zip(vals[when], vals[x])]
         for x in trend.get(t, ()):
             if x in vals and x != date_key and types.get(x) == "dateTime":
                 vals[x] = spread_periods(vals[x], g)
@@ -530,7 +607,7 @@ def generate_values(c, g):
             if not sb or (days and date_part(sb, days[0]) is not None):
                 continue
             if sb in keys_to.get(t, ()) or sb in fks or ID_RE.search(sb):
-                vals[x] = labels_by_id(vals[sb], vals[x], x)  # v1.13.5: one label per ID; the IDs are never rewritten
+                vals[x] = labels_by_id(vals[sb], vals[x], x, label_orders.get((t, x)))   # v1.13.5: IDs never rewritten
             else:
                 order = sorted(set(vals[x]), key=label_key)
                 vals[sb] = [order.index(v) + 1 for v in vals[x]]
@@ -554,12 +631,13 @@ def label_key(v):
     return (2, 0, s.casefold())
 
 
-def labels_by_id(ids, labels, col):
+def labels_by_id(ids, labels, col, order=None):
     """v1.13.5: a label column sorted by an ID column: one label per ID, in ID order (labels in their natural order,
     made unique), so Desktop's one-sort-value-per-label rule holds and keys and relationships stay as they are."""
     uniq = sorted({v for v in ids if v is not None}, key=lambda v: (str(type(v)), v))
     have = []
-    for v in sorted(set(x for x in labels if x is not None), key=label_key):
+    present = set(x for x in labels if x is not None)
+    for v in [x for x in (order or []) if x in present] + sorted(present, key=label_key):
         if v not in have:
             have.append(v)
     k = 1

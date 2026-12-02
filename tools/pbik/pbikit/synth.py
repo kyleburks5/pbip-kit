@@ -883,7 +883,8 @@ def load_contract(root, need_approval=True):
 def slice_(root, layout_path):
     c = load_contract(root)
     gf = specs(root) / "generate.json"
-    g = read_json(gf, {"seed": 1, "dateRange": ["2023-01-01", "2025-12-31"], "hints": {}, "plannedMeasures": {},
+    from . import synthvalues as SV
+    g = read_json(gf, {"seed": 1, "dateRange": SV.default_range(), "hints": {}, "plannedMeasures": {},
                        "deviations": []})
     chash = content_hash(c)                          # the approved contract, before planned columns join it
     with_planned_columns(c, g)
@@ -892,6 +893,10 @@ def slice_(root, layout_path):
         if f.get("resolution") == "drop" and f.get("table") in sl:
             sl.pop(f["table"])
     g["slice"], g["contractHash"] = sl, chash
+    said = SV.fit_dates(c, g)                        # v1.13.5: real years; the model's own calendar's dates
+    if said:
+        g.setdefault("notes", [])
+        g["notes"] = [x for x in g["notes"] if not x.startswith("dates run")] + [said]
     td = trend_dates(c, read_json(layout_path), g.get("plannedMeasures"))   # v1.12.2: at least 12 periods for these
     if td:
         g["trendDates"] = td

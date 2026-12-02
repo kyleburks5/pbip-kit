@@ -303,7 +303,7 @@ def measure_tables(model, table, name, _seen=None):
                 out |= measure_tables(model, home, nm, _seen)
         elif tb:
             out.add(tb.casefold())     # a table used as a whole (COUNTROWS ( Deals ))
-    for w in re.findall(r"(?:COUNTROWS|FILTER|ALL|VALUES|RELATEDTABLE|SUMX|AVERAGEX|COUNTX|MAXX|MINX)\s*\(\s*'?([\w ]+?)'?\s*[,)]",
+    for w in re.findall(r"\b(?:COUNTROWS|FILTER|ALL|VALUES|RELATEDTABLE|SUMX|AVERAGEX|COUNTX|MAXX|MINX)\s*\(\s*'?([\w ]+?)'?\s*[,)]",
                         strip_dax(m.expression or "")[0], flags=re.I):
         if w in model.tables:
             out.add(model.tables[w].name.casefold())

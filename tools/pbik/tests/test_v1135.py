@@ -169,5 +169,85 @@ class CopyStructure(Tmp):
         self.assertEqual(sorted(vals["AgeBandID"]), list(range(1, len(vals["AgeBandID"]) + 1)))   # IDs untouched
 
 
+def values(root):
+    """The made-up values of the fixture (in memory, as generate writes them)."""
+    from pbikit import synthgen as G
+    made_up(root)
+    c = S.load_contract(root)
+    g = S.read_json(root / "design/specs/generate.json")
+    G.calculated_tables(c, g)
+    return c, g, G.generate_values(c, g)
+
+
+# ---------------------------------------------------------------- Group C: values that make the real measures work
+class Values(Tmp):
+    def test_filter_literals_read(self):
+        from pbikit import synthvalues as SV
+        c = S.build_contract(SCRIPT)
+        g = {"slice": {t: {"columns": list(e["columns"]), "measures": list(e["measures"])} for t, e in c["tables"].items()}}
+        lits, refused = SV.filter_literals(c, SV.model_exprs(c, g), list(g["slice"]))
+        self.assertIn("Drug", lits[("Claims", "Claim Type")]["values"])
+        self.assertIn("Female", lits[("Gender", "Gender")]["values"])
+        self.assertIn("Y", lits[("Claims", "Readmit Flag")]["values"])
+        self.assertEqual(lits[("Age Band", "Age Band")]["values"], ["65-74", "75+"])
+        self.assertIn((">", 500), lits[("Claims", "Paid Amount")]["nums"])          # from the calculated column
+        self.assertEqual(refused, [])
+
+    def test_values_present_in_realistic_shares(self):
+        _, _, v = values(self.root)
+        types = v["Claims"]["Claim Type"]
+        self.assertTrue(0.15 < types.count("Drug") / len(types) < 0.5)
+        flag = v["Claims"]["Readmit Flag"]
+        self.assertEqual(set(flag), {"Y", "N"})
+        self.assertTrue(0.1 < flag.count("Y") / len(flag) < 0.5)
+        paid = v["Claims"]["Paid Amount"]
+        self.assertTrue(any(x > 500 for x in paid) and any(x <= 500 for x in paid))
+        self.assertIn("Spouse", v["Members"]["Relationship"])
+
+    def test_option_tables_get_real_labels(self):
+        _, _, v = values(self.root)
+        self.assertEqual(v["Gender"]["Gender"], ["Female", "Male", "Unknown"])
+        self.assertEqual(v["Age Band"]["Age Band"], ["0-17", "18-34", "35-44", "45-54", "55-64", "65-74", "75+"])
+        self.assertEqual(v["Age Band"]["AgeBandID"], list(range(1, 8)))
+        self.assertEqual(len(set(v["Groups"]["Group Label"])), len(v["Groups"]["Group Label"]))
+        from pbikit import synthvalues as SV
+        self.assertEqual(SV.pool_for("Risk Band", "Risk", None)[0], ["Low", "Moderate", "High", "Very High"])
+        self.assertEqual(SV.pool_for("HCC Type", "HCC", None)[0][0], "Community")
+        self.assertIsNone(SV.pool_for("Member Name", "Members", None))    # never a person's name
+
+    def test_personal_values_refused(self):
+        from pbikit import synthvalues as SV
+        c = S.build_contract(SCRIPT)
+        lits, refused = SV.filter_literals(c, [("measure X", 'CALCULATE ( [Total Paid], Groups[Group Label] = '
+                                                            '"123-45-6789" )')], ["Groups"])
+        self.assertNotIn(("Groups", "Group Label"), lits)
+        self.assertEqual(refused, [("measure X", "SSN-like number")])
+
+    def test_years_and_date_ids(self):
+        import datetime as dt
+        _, g, v = values(self.root)
+        d = v["Date"]
+        self.assertEqual(d["DateKey"][0], 20220101)                     # yyyymmdd, whatever the column is called
+        self.assertEqual(set(d["Year"]), {2022, 2023, 2024, 2025, 2026})
+        keys = set(d["DateKey"])
+        self.assertTrue(set(v["Claims"]["ServiceDateKey"]) <= keys)     # facts match the date table
+        self.assertTrue(set(v["Claims"]["PaidDateKey"]) <= keys)
+        from pbikit import synthvalues as SV
+        self.assertEqual(SV.default_range(dt.date(2026, 12, 1)), ["2022-01-01", "2026-11-30"])
+        g2 = {"slice": {"Cal": {"columns": ["Date"], "measures": []}}}
+        c2 = {"tables": {"Cal": {"source": "calculated", "columns": {"Date": {"type": "dateTime"}}, "measures": {},
+                                 "expression": "CALENDAR ( DATE ( 2019, 1, 1 ), DATE ( 2021, 12, 31 ) )"}}}
+        self.assertTrue(SV.fit_dates(c2, g2))
+        self.assertEqual(g2["dateRange"], ["2019-01-01", "2021-12-31"])  # the model's own calendar
+        g3 = {"dateRange": ["2022-01-01", "2026-11-30"], "slice": {"_M": {"columns": [], "measures": ["Old"]}}}
+        c3 = {"tables": {"_M": {"columns": {}, "measures": {"Old": {"expression":
+                                                                    "CALCULATE ( [X], 'Date'[Year] = 2020 )"}}}}}
+        SV.fit_dates(c3, g3, dt.date(2026, 12, 1))
+        self.assertEqual(g3["dateRange"][0], "2020-01-01")               # the year a measure names is in the data
+        from pbikit import synthgen as G
+        self.assertTrue(G.DATEID_RE.search("Service Dt SK") and G.DATEID_RE.search("DateKey"))
+        self.assertFalse(G.DATEID_RE.search("Member Key"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
