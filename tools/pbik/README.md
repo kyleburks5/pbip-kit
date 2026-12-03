@@ -836,7 +836,9 @@ Exit 1 when a measure is still blank or errors.
 v1.13.6: a measure still blank at the total is tried with one value picked on each column it selects on, then with one
 value on 2 or 3 of them together (columns with 12 values or fewer: toggles, slicers, headers); the result names the
 picks. Every measure the check didn't run is listed with its reason (not used by the report; its table left out), so
-skipped is never read as blank.
+skipped is never read as blank. Never silent: a measure still without a value after the automatic fixes is listed in
+the made-up model approval window ("2 measures may show blank: X, Y. Reason: ..."; also "may not work" and "couldn't be
+checked here"), so the person decides there, not later.
 
 ### `synth slice-check <source> (--measures <name> ... | --wireframe <file>)`
 

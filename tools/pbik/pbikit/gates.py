@@ -154,6 +154,7 @@ def model_summary(c, root, examples=False):
         said = SC.summary_line(root, c)
         if said:
             lines.append(said)
+            lines += SC.problem_lines(read_json(SC.check_file(root)) or {})    # v1.13.6: never silent
     except Exception:                            # noqa: BLE001  a missing check never stops the window
         pass
     lines += ["", "No real data is copied: the made-up model has the same tables, columns and measures"

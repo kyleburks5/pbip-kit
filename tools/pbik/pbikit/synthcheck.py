@@ -182,6 +182,23 @@ def lines(res):
     return out
 
 
+def problem_lines(res):
+    """v1.13.6, never silent: the measures still without a value after the automatic fixes, said plainly for the
+    approval window ("2 measures may show blank: X, Y. Reason: ..."), one line per reason."""
+    pl = lambda n: f"{n} measure" + ("" if n == 1 else "s")               # noqa: E731
+    out = []
+    for status, says in (("blank", "may show blank"), ("error", "may not work"),
+                         ("not checked", "couldn't be checked here")):
+        by = {}
+        for r in res.get("results", []):
+            if r["status"] == status:
+                why = r.get("why") or "unknown"
+                by.setdefault(f"it {why}" if status == "not checked" else why, []).append(r["measure"])
+        for why, ms in by.items():
+            out.append(f"{pl(len(ms))} {says}: {', '.join(ms)}. Reason: {why}.")
+    return out
+
+
 def summary_line(root, c):
     """The check's first line for the approval window, when it was made from this contract, else None."""
     x = S.read_json(check_file(root))

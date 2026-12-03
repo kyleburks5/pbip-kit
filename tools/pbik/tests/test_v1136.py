@@ -125,6 +125,30 @@ class SliceCheck(Tmp):
         self.assertIn(" and ", res["lines"][1])
 
 
+# ---------------------------------------------------------------- 5: never fail silently
+class NeverSilent(Tmp):
+    def test_window_lists_measures_still_blank(self):
+        from pbikit import synthcheck as SC, gates as GT
+        sys.path.insert(0, str(HERE))
+        import test_v1135 as V
+        V.made_up(self.root)
+        cf = self.root / "design/specs/contract.json"
+        c = S.read_json(cf)
+        c["tables"]["_Measures"]["measures"]["Never"] = {
+            "expression": "IF ( [Total Paid] = -1, 1 )"}          # blank whatever the made-up rows hold
+        c["tables"]["_Measures"]["measures"]["Path"] = {"expression": "PATHLENGTH ( \"a|b\" )"}
+        S.write_json(cf, c)
+        lay = self.root / "small_layout.json"
+        S.write_json(lay, {"visuals": [{"id": "P1-V01", "bindings": {"Values": ["[Total Paid]", "[Never]", "[Path]"]}}]})
+        SC.run(self.root, lay)
+        text = GT.model_summary(c, self.root)
+        blank = [x for x in text if "may show blank" in x]
+        self.assertEqual(len(blank), 1, text)
+        self.assertTrue(blank[0].startswith("1 measure may show blank: Never. Reason: "), blank)
+        self.assertTrue(any(x.startswith("1 measure couldn't be checked here: Path. Reason: it uses") for x in text), text)
+        self.assertFalse(any("Total Paid" in x for x in text))
+
+
 TOGGLE_SCRIPT = """createOrReplace
 
 	table T
