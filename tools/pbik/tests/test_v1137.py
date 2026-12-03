@@ -226,6 +226,126 @@ class LiveEngine(unittest.TestCase):
         self.assertIn(("column", "Claims", "Paid Amount"), r["deps"][("measure", "_Measures", "Total Paid")])
         self.assertIn(("measure", "_Measures", "Total Paid"), r["deps"][("measure", "_Measures", "Paid LY")])
 
+    def test_zoo_on_the_engine_route(self):
+        import zoo as Z
+        d = pathlib.Path(tempfile.mkdtemp(prefix="pbik_zoo_"))
+        for name in Z.ZOO:
+            with self.subTest(fixture=name):
+                src = Z.write(d, name)
+                c = S.build_contract(str(src))
+                ms = [m for t in c["tables"].values() for m in t["measures"]]
+                res = SC.slice_check(str(src), measures=ms)
+                self.assertIn(res["dependencies"], ("engine", "engine-dmv"), res.get("dependencyNote"))
+                self.assertEqual([r["measure"] for r in res["results"] if r["status"] != "value"], [], name)
+
+
+# ---------------------------------------------------------------- 2 and 3: model rules over the pattern zoo
+sys.path.insert(0, str(HERE / "synth_zoo"))
+import zoo as Z  # noqa: E402
+
+
+def zoo_project(root, name):
+    """A project made from one zoo fixture: contract, every flag resolved, approved, sliced on every measure,
+    generated. Returns (folder, contract, generate.json)."""
+    from pbikit import synthgen as G
+    import test_v1135 as V
+    src = Z.write(root, name)
+    c = S.contract(str(src), root)[0]
+    for kind, res in (("m-code", "synthesize"), ("connection", "synthesize"), ("entity", "synthesize"),
+                      ("enter-data", "synthesize")):
+        try:
+            S.resolve(root, kind, res, every=True, out=lambda *a: None)
+        except S.ContractError:
+            pass
+    S.approve(root, "Test Person", ask=V.say(c["model"]), out=lambda *a: None)
+    ms = [m for t in c["tables"].values() for m in t["measures"]]
+    lay = root / "layout.json"
+    S.write_json(lay, {"visuals": [{"id": "P1-V01", "bindings": {"Values": [f"[{m}]" for m in ms]}}]})
+    S.write_json(root / "design/specs/generate.json", {"seed": 2, "dateRange": ["2023-03-01", "2026-10-31"],
+                                                       "hints": {}, "plannedMeasures": {}, "deviations": []})
+    S.slice_(root, lay)
+    folder = G.generate(root, "ZooModel")
+    return folder, S.load_contract(root), S.read_json(root / "design/specs/generate.json"), lay
+
+
+class ZooTests(Tmp):
+    def setUp(self):
+        super().setUp()
+        os.environ["PBIK_ENGINE_DEPS"] = "off"             # the text route here; the engine route: LiveEngine
+
+    def tearDown(self):
+        os.environ.pop("PBIK_ENGINE_DEPS", None)
+
+    def test_every_measure_of_every_fixture_returns_a_value(self):
+        for name in Z.ZOO:
+            with self.subTest(fixture=name):
+                src = Z.write(self.root, name)
+                c = S.build_contract(str(src))
+                ms = [m for t in c["tables"].values() for m in t["measures"]]
+                res = SC.slice_check(str(src), measures=ms, engine=False)
+                self.assertEqual(len(res["results"]), len(ms))
+                bad = [(r["measure"], r["status"], r.get("why")) for r in res["results"] if r["status"] != "value"]
+                self.assertEqual(bad, [], name)
+
+    def test_calculation_items_apply(self):
+        src = Z.write(self.root, "calcgroup")
+        res = {r["measure"]: r["value"] for r in SC.slice_check(str(src), measures=[
+            "Total Sales", "Sales YTD (item)", "Sales PY (item)"], engine=False)["results"]}
+        self.assertLess(res["Sales YTD (item)"], res["Total Sales"])       # the YTD item, not the plain total
+        self.assertLess(res["Sales PY (item)"], res["Total Sales"])
+
+    def test_model_rules(self):
+        from pbikit import synthgen as G, tmdl
+        for name in Z.ZOO:
+            with self.subTest(fixture=name):
+                root = self.root / name
+                (root / "design" / "specs").mkdir(parents=True)
+                folder, c, g, lay = zoo_project(root, name)
+                d = folder / "definition"
+                cc = __import__("copy").deepcopy(c)
+                G.calculated_tables(cc, g)
+                vals = G.generate_values(cc, g)
+                for r in c["relationships"]:                        # every key exists on the other side
+                    (ft, fc), (tt, tc) = S.split_field(r["from"]), S.split_field(r["to"])
+                    if ft in vals and tt in vals:
+                        keys = set(x for x in vals[ft][fc] if x is not None)
+                        self.assertTrue(keys <= set(vals[tt][tc]), (name, r))
+                if "Date" in g["slice"]:                            # whole years, every day, marked
+                    import datetime as dt
+                    days = vals["Date"]["Date"]
+                    self.assertEqual((days[0].month, days[0].day, days[-1].month, days[-1].day), (1, 1, 12, 31))
+                    self.assertTrue(all((b - a).days == 1 for a, b in zip(days, days[1:])))
+                    text = (d / "tables" / "Date.tmdl").read_text(encoding="utf-8")
+                    self.assertIn("dataCategory: Time", text)
+                    self.assertRegex(text, r"column Date\n(\t\t.*\n)*\t\tisKey")
+                    facts = [k for t, e in vals.items() for col, k in e.items() if col.endswith("DateKey")
+                             and t != "Date"]
+                    have = {x.year * 10000 + x.month * 100 + x.day for x in days}
+                    self.assertTrue(all(set(f) <= have for f in facts))
+                again = S.build_contract(str(folder))               # copied as is: read back the same
+                self.assertEqual(sorted(map(json.dumps, again["relationships"])),
+                                 sorted(json.dumps(r) for r in c["relationships"]
+                                        if S.split_field(r["from"])[0] in g["slice"]
+                                        and S.split_field(r["to"])[0] in g["slice"]))
+                for t, tb in c["tables"].items():
+                    if tb.get("calculationGroup") and t in g["slice"]:
+                        self.assertEqual(again["tables"][t]["calculationGroup"], tb["calculationGroup"])
+                        self.assertIn("discourageImplicitMeasures", (d / "model.tmdl").read_text(encoding="utf-8"))
+                    for col, spec in tb["columns"].items():
+                        if spec.get("parameterMetadata") and t in g["slice"]:
+                            got = again["tables"][t]["columns"][col]
+                            self.assertEqual(json.loads(got["parameterMetadata"]), json.loads(spec["parameterMetadata"]))
+                        if spec.get("groupBy") and t in g["slice"]:
+                            self.assertEqual(again["tables"][t]["columns"][col]["groupBy"], spec["groupBy"])
+                errs, _ = G.verify(root, folder)
+                self.assertEqual(errs, [], name)
+
+    def test_inactive_many_many_and_both_ways_are_copied(self):
+        want = {"roleplay": '"active": false', "manymany": '"toCardinality": "many"', "bridge": '"crossFilter": "both"'}
+        for name, bit in want.items():
+            src = Z.write(self.root, name)
+            self.assertIn(bit, json.dumps(S.build_contract(str(src))["relationships"]))
+
 
 if __name__ == "__main__":
     unittest.main()

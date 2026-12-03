@@ -92,7 +92,21 @@ def _from_tmsl(d):
             col.data_type, col.sort_by = c.get("dataType"), c.get("sortByColumn")
             col.source_column = c.get("sourceColumn")
             col.data_category = c.get("dataCategory")
+            col.hidden = bool(c.get("isHidden"))
+            pm = (c.get("extendedProperties") or [])
+            pm = next((x.get("value") for x in pm if x.get("name") == "ParameterMetadata"), None)
+            col.parameter_metadata = json.dumps(pm) if isinstance(pm, (dict, list)) else pm
+            col.group_by = next((g for g in (c.get("relatedColumnDetails") or {}).get("groupByColumns") or []
+                                 for g in [g.get("groupingColumn") if isinstance(g, dict) else g] if g), None)
             tb.columns[c["name"]] = col
+        if t.get("calculationGroup"):                     # v1.13.7: copied as is
+            cg = t["calculationGroup"]
+            tb.calc_group = {"precedence": cg.get("precedence", 0), "items": [
+                dict({"name": i["name"], "expression": expr(i.get("expression"))},
+                     **({"ordinal": i["ordinal"]} if "ordinal" in i else {}),
+                     **({"formatString": expr((i.get("formatStringDefinition") or {}).get("expression"))}
+                        if i.get("formatStringDefinition") else {}))
+                for i in cg.get("calculationItems", [])]}
         for m in t.get("measures", []):
             ms = tmdl.Measure(t["name"], m["name"], expr(m.get("expression")), "tmsl", 0)
             ms.format_string, ms.data_type = m.get("formatString"), m.get("dataType")
@@ -409,8 +423,14 @@ def build_contract(source, root=None, notes=None):
                 col["sortBy"] = c.sort_by
             if c.expression:
                 col["expression"] = c.expression
-            if kind == "calculated" and c.source_column and not c.expression:
+            if kind in ("calculated", "calculationgroup") and c.source_column and not c.expression:
                 col["sourceColumn"] = c.source_column  # a DAX table's output column ([Value] for a year list)
+            if getattr(c, "parameter_metadata", None):  # v1.13.7: a field parameter, copied as is
+                col["parameterMetadata"] = c.parameter_metadata
+            if getattr(c, "group_by", None):
+                col["groupBy"] = c.group_by
+            if c.hidden and (kind in ("calculated", "calculationgroup") or getattr(c, "parameter_metadata", None)):
+                col["hidden"] = True
             entry["columns"][c.name] = col
         for m in t.measures.values():
             ms = {"expression": m.expression}
@@ -421,6 +441,9 @@ def build_contract(source, root=None, notes=None):
             entry["measures"][m.name] = ms
         if kind == "calculated":
             entry["expression"] = srcx
+        if getattr(t, "calc_group", None) is not None:  # v1.13.7: a calculation group, copied as is
+            entry["source"] = "calculationGroup"
+            entry["calculationGroup"] = t.calc_group
         tables[t.name] = entry
         if not entry["columns"]:
             continue                                   # a measures-only table: nothing to synthesize
@@ -905,6 +928,15 @@ def slice_contract(c, layout, planned=None, deps=None, used=None):
                 if got is None and deps is not None and used is not None:
                     used.append(t)
                 todo += got if got is not None else _expr_refs(ix, tb["expression"], out)
+            if tb.get("calculationGroup") and t not in done_tables:     # v1.13.7: every column and item, as is
+                done_tables.add(t)
+                grew = True
+                for cn in tb["columns"]:
+                    if cn not in out[t]["columns"]:
+                        out[t]["columns"].append(cn)
+                for it in tb["calculationGroup"].get("items", []):
+                    got = _engine_refs(ix, deps, ("item", t, it["name"]), out)
+                    todo += got if got is not None else _expr_refs(ix, it["expression"], out)
         for col_owner in list(out):                 # calculated columns' own references (to the end), sort-by columns
             cols = c["tables"][col_owner]["columns"] if col_owner in c["tables"] else {}
             for cn in list(out[col_owner]["columns"]):
@@ -932,6 +964,14 @@ def slice_contract(c, layout, planned=None, deps=None, used=None):
                         grew = True
         if not grew and not todo:
             break
+    for t, e in out.items():                         # v1.13.7: a date table keeps its date column (marked, whole)
+        tb = c["tables"].get(t) or {}
+        dts = [x for x, v in tb.get("columns", {}).items() if v.get("type") == "dateTime" and not v.get("expression")]
+        if dts and ((tb.get("dataCategory") or "").lower() == "time" or re.fullmatch(
+                r"(dim[ _]?)?(date|dates|calendar)([ _]?(dim|table))?", t.strip(), re.I)):
+            pick = next((x for x in dts if x.casefold() == "date"), dts[0])
+            if pick not in e["columns"]:
+                e["columns"].append(pick)
     for t, e in out.items():                         # a table referenced on its own needs one column
         if not e["columns"] and c["tables"].get(t, {}).get("columns"):
             e["columns"].append(next(iter(c["tables"][t]["columns"])))

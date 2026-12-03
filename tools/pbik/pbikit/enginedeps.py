@@ -68,7 +68,10 @@ def tmsl(c, name, planned=None):
                 {"name": i["name"], "expression": i["expression"], **({"ordinal": i["ordinal"]} if "ordinal" in i else {})}
                 for i in cg.get("items", [])]}
             entry["partitions"] = [{"name": t, "source": {"type": "calculationGroup"}}]
-            entry["columns"] = [{"name": cn, "dataType": "string", "sourceColumn": "Name"} for cn in tb["columns"]][:1]
+            entry["columns"] = [{"name": cn, "dataType": TMSL_TYPE.get(col.get("type"), "string"),
+                                 "sourceColumn": (col.get("sourceColumn") or cn).strip("[]")}
+                                for cn, col in tb["columns"].items()]
+            entry["measures"] = []
         tables.append(entry)
     homes = {(p.get("table") or "_Measures") for p in planned.values()}
     for h in sorted(homes - set(c["tables"])):
@@ -107,8 +110,8 @@ def fingerprint(c, planned=None):
 
 
 def cache_dir():
-    from .slicerfit import kit_temp
-    p = kit_temp().parent / "cache" / "deps"
+    """<PBIK_HOME or ~/.pbik>/cache/deps: outside every project; maps only (names), never values."""
+    p = pathlib.Path(os.environ.get("PBIK_HOME") or pathlib.Path.home() / ".pbik") / "cache" / "deps"
     p.mkdir(parents=True, exist_ok=True)
     return p
 

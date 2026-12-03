@@ -311,7 +311,8 @@ def make(root, layout=None, name=None, force=False, limit_s=TIME_LIMIT_S):
                     else:
                         G.generate(root, name)
                         errs, _ = G.verify(root, folder)
-                        written = "written" if not errs else "written, but it doesn't match the contract: " +                             "; ".join(errs[:3])
+                        written = "written" if not errs else ("written, but it doesn't match the contract: "
+                                                                + "; ".join(errs[:3]))
         except S.ContractError as e:
             written = f"not written: {e}"
     res["seconds"] = round(time.time() - t0, 1)

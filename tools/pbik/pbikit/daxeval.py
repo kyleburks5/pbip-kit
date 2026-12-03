@@ -210,7 +210,7 @@ class Tab:
 class Model:
     def __init__(self, c, g, values):
         """`values` {table: {column: [..]}} (made-up rows); calculated columns and DAX tables are worked out here."""
-        self.tables, self.measures, self.rels = {}, {}, []
+        self.tables, self.measures, self.rels, self.calc_groups = {}, {}, [], {}
         sl = g.get("slice") or {t: {"columns": list(e["columns"]), "measures": list(e["measures"])}
                                 for t, e in c["tables"].items()}
         for t, e in sl.items():
@@ -229,6 +229,14 @@ class Model:
                 self.tables[key(t)] = Tab(t, {}, 0 if tb.get("columns") else 1, calc)
             for m, me in (tb.get("measures") or {}).items():
                 self.measures[key(m)] = (m, me.get("expression") or "BLANK ()")
+            cg = tb.get("calculationGroup")
+            if cg:                                       # v1.13.7: items applied to measures when one is picked
+                cols = tb.get("columns") or {}
+                name_col = next((x for x, v in cols.items() if (v.get("sourceColumn") or "").strip("[]").lower()
+                                 == "name"), next((x for x, v in cols.items() if v.get("type") == "string"), None))
+                if name_col:
+                    self.calc_groups[key(t)] = (key(name_col), {i["name"]: i["expression"] for i in cg["items"]},
+                                                cg.get("precedence", 0))
         for m, me in (g.get("plannedMeasures") or {}).items():
             self.measures.setdefault(key(m), (m, me.get("expression") or "BLANK ()"))
         for r in c.get("relationships", []):
@@ -572,7 +580,17 @@ class Engine:
 
     def measure(self, expr, ctx):
         c2 = self.transition(ctx)
-        c2.vars = {}
+        done = ctx.vars.get(" pbik applied", frozenset())
+        c2.vars = {" pbik applied": done}
+        picks = []                                       # v1.13.7: calculation items picked in the filter context
+        for tk, (ck, items, prec) in self.m.calc_groups.items():
+            got = c2.filters.get((tk, ck))
+            if tk not in done and got and len(got) == 1 and next(iter(got)) in items:
+                picks.append((prec, tk, items[next(iter(got))]))
+        if picks:
+            prec, tk, item = sorted(picks, key=lambda x: -x[0])[0]
+            c2.vars = {" pbik applied": done | {tk}, " pbik selected": expr}
+            return self.eval(parse(item), c2)
         return self.eval(parse(expr), c2)
 
     def transition(self, ctx):
@@ -978,6 +996,12 @@ class Engine:
     # ------------------------------------------------------------ scalar functions
     def call(self, fn, args, ctx):
         ev = lambda k, c=ctx: self.eval(args[k], c) if len(args) > k and args[k][0] != "skip" else None  # noqa
+        if fn == "SELECTEDMEASURE":                      # v1.13.7: inside a calculation item
+            if " pbik selected" not in ctx.vars:
+                raise DaxError("SELECTEDMEASURE outside a calculation item")
+            c2 = ctx.copy()
+            c2.vars = {" pbik applied": ctx.vars.get(" pbik applied", frozenset())}
+            return self.measure(ctx.vars[" pbik selected"], c2)
         if fn in ("CALCULATE",):
             return self.eval(args[0], self.apply_filters(args[1:], ctx))
         if fn in AGG:

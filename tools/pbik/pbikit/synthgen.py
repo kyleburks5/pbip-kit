@@ -468,6 +468,17 @@ def generate_values(c, g):
         tcols = c["tables"][t]["columns"]
         if c["tables"][t].get("keepDax"):
             continue
+        cg = c["tables"][t].get("calculationGroup")
+        if cg:                                         # v1.13.7: one row per calculation item, as the model has them
+            items = sorted(cg.get("items", []), key=lambda i: i.get("ordinal", 0))
+            out[t] = {}
+            for x, col in tcols.items():
+                src = (col.get("sourceColumn") or "").strip("[]").lower()
+                if src == "ordinal" or (not src and col.get("type") == "int64"):
+                    out[t][x] = [i.get("ordinal", k) for k, i in enumerate(items)]
+                else:
+                    out[t][x] = [i["name"] for i in items]
+            continue
         cols = [x for x in sl[t]["columns"] if not tcols[x].get("expression")]
         if not cols:
             continue
@@ -490,7 +501,11 @@ def generate_values(c, g):
                         break
         if date_key:
             a, b = date_range(g)
+            a, b = dt.date(a.year, 1, 1), dt.date(b.year, 12, 31)   # v1.13.7: whole years, every day, no gaps
             days = [a + dt.timedelta(days=k) for k in range((b - a).days + 1)]
+            if not wants_month_end(hint, date_key):     # v1.13.7: marked as a date table on its date column
+                c["tables"][t].setdefault("dataCategory", "Time")
+                c["tables"][t]["dateKey"] = date_key
             if wants_month_end(hint, date_key):
                 days = [d for d in days if d == month_end(d)]
             vals[date_key], n = days, len(days)
@@ -593,7 +608,8 @@ def generate_values(c, g):
                 if own[x]["nums"]:                         # v1.13.5: values on both sides of a filter's threshold
                     vals[x] = SV.straddle(vals[x], own[x]["nums"], rng(seed, t, x, "straddle"), typ)
                 for v in own[x]["values"]:                # a number a filter asks for exactly: there in the rows
-                    if isinstance(v, (int, float)) and not isinstance(v, bool) and v not in vals[x] and vals[x]                             and not SV.extreme(v, vals[x]):  # v1.13.7: never a far-off value in a realistic column
+                    if isinstance(v, (int, float)) and not isinstance(v, bool) and v not in vals[x] and vals[x] \
+                            and not SV.extreme(v, vals[x]):  # v1.13.7: never a far-off value in a realistic column
                         vals[x][rng(seed, t, x, "eq", str(v)).randrange(n)] = v
         when = next((x for x in cols if types[x] == "dateTime" and x in vals and x != date_key), None)
         for x in year_cols:                                # a year column: the year of the row's own date
@@ -712,6 +728,8 @@ def table_tmdl(c, g, t, vals):
     if tb.get("dataCategory"):
         L.append(f"\tdataCategory: {tb['dataCategory']}")  # v1.13.5: still marked as a date table
     L.append("")
+    if tb.get("calculationGroup"):
+        return calc_group_tmdl(t, tb, L)
     dax = bool(tb.get("keepDax"))
     data_cols = [x for x in sl["columns"] if not tb["columns"][x].get("expression")]
     for x in (list(tb["columns"]) if dax else sl["columns"]):
@@ -735,6 +753,14 @@ def table_tmdl(c, g, t, vals):
             L.append(f"\t\tsourceColumn: [{x}]")
         if col.get("sortBy"):
             L.append(f"\t\tsortByColumn: {q(col['sortBy'])}")
+        if tb.get("dateKey") == x:                       # v1.13.7: the date table's key: marked
+            L.append("\t\tisKey")
+        if col.get("hidden"):
+            L.append("\t\tisHidden")
+        if col.get("groupBy"):                           # v1.13.7: a field parameter, copied as is
+            L += ["", "\t\trelatedColumnDetails", f"\t\t\tgroupByColumn: {q(col['groupBy'])}"]
+        if col.get("parameterMetadata"):
+            L += ["", f"\t\textendedProperty ParameterMetadata = {col['parameterMetadata'].strip()}"]
         L.append("")
     prepared = {N.key(x) for x in g.get("prepared", [])}     # planned measures bind prepare moved to the report
     for m in sl["measures"]:
@@ -761,6 +787,37 @@ def table_tmdl(c, g, t, vals):
         row = ", ".join(dax_value(vals[x][k], ty) for x, ty in zip(data_cols, types))
         L.append(f"\t\t\t\t\t\t{{ {row} }}" + ("," if k < n - 1 else ""))
     return "\n".join(L + ["\t\t\t\t\t}", "\t\t\t\t)", ""])
+
+
+def calc_group_tmdl(t, tb, L):
+    """v1.13.7: a calculation group as the model has it: precedence, items (DAX, ordinal, format string), its two
+    columns, the calculationGroup partition."""
+    cg = tb["calculationGroup"]
+    L += ["\tcalculationGroup", f"\t\tprecedence: {cg.get('precedence', 0)}", ""]
+    for i in cg.get("items", []):
+        body = fmt_expr(i["expression"], 4)
+        if len(body) == 1:
+            L.append(f"\t\tcalculationItem {q(i['name'])} = {body[0].strip()}")
+        else:
+            L += [f"\t\tcalculationItem {q(i['name'])} ="] + body
+        if "ordinal" in i:
+            L.append(f"\t\t\tordinal: {i['ordinal']}")
+        if i.get("formatString"):
+            fb = fmt_expr(i["formatString"], 5)
+            L += ([f"\t\t\tformatStringDefinition = {fb[0].strip()}"] if len(fb) == 1
+                  else ["\t\t\tformatStringDefinition ="] + fb)
+        L.append("")
+    for x, col in tb["columns"].items():
+        L += [f"\tcolumn {q(x)}", f"\t\tdataType: {col['type'] if col['type'] in DAX_TYPE else 'string'}",
+              f"\t\tlineageTag: {tag(t, x)}", "\t\tsummarizeBy: none",
+              f"\t\tsourceColumn: {(col.get('sourceColumn') or x).strip('[]')}"]
+        if col.get("sortBy"):
+            L.append(f"\t\tsortByColumn: {q(col['sortBy'])}")
+        if col.get("hidden"):
+            L.append("\t\tisHidden")
+        L.append("")
+    L += [f"\tpartition {q(t)} = calculationGroup", "\t\tmode: import", ""]
+    return "\n".join(L)
 
 
 def rel_props(r):
@@ -862,7 +919,9 @@ def generate(root, name, out_folder=None, notes=None):
     write_text(folder / "definition.pbism", json.dumps({"version": "4.2", "settings": {}}, indent=2) + "\n")
     write_text(d / "database.tmdl", "database\n\tcompatibilityLevel: 1606\n")
     tables = sorted(g["slice"])
-    write_text(d / "model.tmdl", "model Model\n\tculture: en-US\n\tdefaultPowerBIDataSourceVersion: powerBI_V3\n\n"
+    cgs = any((c["tables"].get(t) or {}).get("calculationGroup") for t in g["slice"])
+    write_text(d / "model.tmdl", "model Model\n\tculture: en-US\n\tdefaultPowerBIDataSourceVersion: powerBI_V3\n"
+               + ("\tdiscourageImplicitMeasures\n" if cgs else "") + "\n"
                f"annotation {DC.SYNTH_MARK} = {chash}\n\nannotation {PLAN_MARK} = {plan_stamp(g)}\n\n"
                + "".join(f"ref table {q(t)}\n" for t in tables))
     written = set()
@@ -890,7 +949,7 @@ def generate(root, name, out_folder=None, notes=None):
 
 
 PLAN_MARK = "PBIK_SynthPlan"
-GEN_VERSION = 14                                  # raise when the made-up rows change (14: v1.13.7 far-off limits)
+GEN_VERSION = 15                                  # raise when the made-up rows change (15: v1.13.7)
 
 
 def plan_stamp(g):

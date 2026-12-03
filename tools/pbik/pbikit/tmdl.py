@@ -42,6 +42,8 @@ class Column:
         self.hidden = False
         self.source_column = None       # v1.13.5: a DAX table's column names its output column ([Value])
         self.data_category = None
+        self.parameter_metadata = None  # v1.13.7: a field parameter's marker (extendedProperty ParameterMetadata)
+        self.group_by = None            # v1.13.7: relatedColumnDetails groupByColumn (a field parameter's label)
 
 
 class Table:
@@ -51,6 +53,7 @@ class Table:
         self.columns, self.measures, self.partitions = CIDict(), CIDict(), []   # partitions: (kind, expression, line)
         self.description = None
         self.data_category = None       # v1.13.5: Time marks a date table
+        self.calc_group = None          # v1.13.7: {precedence, items: [{name, expression, ordinal, formatString}]}
 
 
 class Relationship:
@@ -164,6 +167,10 @@ def _parse(model, f):
             continue
         desc, doc = (" ".join(doc) or None), []
         word, _, rest = line.partition(" ")
+        if table and lv == 1 and line == "calculationGroup":          # v1.13.7: copied as is
+            table.calc_group = {"precedence": 0, "items": []}
+            obj = ("calculationGroup",)
+            continue
         if word in KEYWORDS and rest and ":" not in word:
             name, expr = split_decl(rest)
             # expression continuation: ``` fence, or lines deeper than the object's properties
@@ -202,6 +209,11 @@ def _parse(model, f):
                 obj = ("partition", kind)
                 # the source expression is a property of the partition: `source = ...`
                 table.partitions.append([kind, None, k])
+            elif table and lv == 2 and word == "calculationItem" and table.calc_group is not None:
+                table.calc_group["items"].append({"name": name, "expression": expr or ""})
+                obj = ("calculationItem", table.calc_group["items"][-1])
+            elif lv == 2 and word == "extendedProperty" and isinstance(obj, Column) and name == "ParameterMetadata":
+                obj.parameter_metadata = expr
             elif table and lv == 1:
                 obj = None
             elif lv == 2 and word == "formatStringDefinition" and isinstance(obj, Measure):
@@ -228,6 +240,14 @@ def _parse(model, f):
                 table.partitions[-1][1] = text
             elif key == "formatStringDefinition" and isinstance(obj, Measure):
                 obj.format_string_definition = True
+            elif key == "formatStringDefinition" and isinstance(obj, tuple) and obj[0] == "calculationItem":
+                obj[1]["formatString"] = text
+            continue
+        if isinstance(obj, tuple) and obj[0] == "calculationGroup" and key == "precedence":
+            table.calc_group["precedence"] = int(val) if val.lstrip("-").isdigit() else 0
+            continue
+        if isinstance(obj, tuple) and obj[0] == "calculationItem" and key == "ordinal":
+            obj[1]["ordinal"] = int(val) if val.lstrip("-").isdigit() else 0
             continue
         if isinstance(obj, Measure):
             if key == "formatString":
@@ -247,6 +267,8 @@ def _parse(model, f):
                 obj.source_column = val
             elif key == "dataCategory":
                 obj.data_category = val
+            elif key == "groupByColumn":
+                obj.group_by = unquote(val)
         elif obj is None and table is not None and lv == 1 and key == "dataCategory":
             table.data_category = val
         elif isinstance(obj, Relationship):
