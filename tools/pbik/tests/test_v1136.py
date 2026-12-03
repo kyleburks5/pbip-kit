@@ -149,6 +149,73 @@ class NeverSilent(Tmp):
         self.assertFalse(any("Total Paid" in x for x in text))
 
 
+# ---------------------------------------------------------------- 6: model input routes
+def _flags(c):
+    return sorted((f["kind"], f.get("table") or "", f["detail"]) for f in c["flags"])
+
+
+class InputRoutes(Tmp):
+    def forms(self):
+        if not hasattr(self, "_forms"):
+            sys.path.insert(0, str(HERE / "synth_whole"))
+            import forms as F
+            (self.root / "b").mkdir()
+            self._forms = {"script": F.SCRIPT, "folder": F.folder_form(self.root / "f"), "bim": F.bim_form(self.root / "b")}
+        return self._forms
+
+    def test_three_forms_same_slice_and_results(self):
+        from pbikit import synthcheck as SC
+        sys.path.insert(0, str(HERE))
+        import test_v1135 as V
+        got = {}
+        for k, src in self.forms().items():
+            said = []
+            c = S.build_contract(src, notes=said.append)
+            sl, missing = S.slice_contract(c, S.read_json(V.LAYOUT))
+            res = SC.slice_check(src, wireframe=V.LAYOUT)
+            got[k] = {"tables": json_of(c["tables"]), "rels": json_of(c["relationships"]), "flags": _flags(c),
+                      "slice": json_of(sl), "missing": missing, "said": said,
+                      "results": [(r["measure"], r["status"], r.get("value"), r.get("when")) for r in res["results"]]}
+        self.assertEqual(len(got["script"]["results"]), 13)
+        self.assertTrue(all(r[1] == "value" for r in got["script"]["results"]), got["script"]["results"])
+        for k in ("folder", "bim"):
+            for part in ("tables", "rels", "flags", "slice", "missing", "results"):
+                self.assertEqual(got[k][part], got["script"][part], f"{k} {part}")
+        self.assertEqual(got["script"]["said"], [])
+        self.assertEqual(got["bim"]["said"], [])
+        self.assertEqual(len(got["folder"]["said"]), 1)                  # one line: the cache was ignored
+        self.assertIn(".pbi/cache.abf", got["folder"]["said"][0])
+        self.assertIn("never opened", got["folder"]["said"][0])
+
+    def test_folder_given_as_definition_or_project(self):
+        f = self.forms()["folder"]
+        for src in (f, f / "definition", f.parent):
+            self.assertEqual(len(S.read_model(src)[0].tables), 12, src)
+
+    def test_bim_inside_a_semantic_model_folder(self):
+        sm = self.root / "Bim.SemanticModel"
+        sm.mkdir()
+        self.forms()["bim"].replace(sm / "model.bim")
+        model, _, _, name = S.read_model(sm)
+        self.assertEqual((len(model.tables), name), (12, "Bim"))
+
+    def test_restricted_saved_project_warned(self):
+        from pbikit import dataclass_ as DC
+        S.write_json(DC.project_file(self.root), {"dataClass": "restricted"})
+        said = []
+        S.build_contract(self.forms()["folder"], self.root, notes=said.append)
+        self.assertEqual(len(said), 2)
+        self.assertIn("Restricted models should be given as a script only", said[1])
+        said = []
+        S.build_contract(self.forms()["script"], self.root, notes=said.append)
+        self.assertEqual(said, [])                                       # a script: nothing to warn about
+
+
+def json_of(x):
+    import json
+    return json.dumps(x, sort_keys=True)
+
+
 TOGGLE_SCRIPT = """createOrReplace
 
 	table T

@@ -35,12 +35,15 @@ def data_files(folder):
 class DataFilesFound(IntakeError):
     """v1.13.2: data files sit in the Model folder: listed, never deleted; the person decides."""
 
-    def __init__(self, names):
+    def __init__(self, names, restricted=False):
         self.names = names
         shown = ", ".join(names[:8]) + (f" and {len(names) - 8} more" if len(names) > 8 else "")
         super().__init__(f"the Model folder holds {len(names)} data file(s): {shown}. I never delete your files. "
                          "Take them out of the Model folder (only the model's definition is needed), or say "
-                         "'leave them' and I'll read only the model's definition files, never these")
+                         "'leave them' and I'll read only the model's definition files, never these"
+                         + (". Warning: this is a restricted project: restricted models should be given as a script "
+                            "only (a TMDL or TMSL script, no data), not as a saved project with its data cache"
+                            if restricted else ""))
 
 
 def detect(folder, skip=()):
@@ -104,7 +107,7 @@ def intake(root=".", folder=None, out=print, leave_data=False):
                           "export (a .pbix or .pbit can't be read: save the report as a Power BI project first)"
                           + (f". I left the {len(left)} data file(s) there as they are" if left else ""))
     if left and not leave_data:
-        raise DataFilesFound(left)
+        raise DataFilesFound(left, DC.data_class(root) == "restricted")
     if left:
         out(f"left {len(left)} data file(s) in the Model folder as they are; I read only the model's definition.")
     removed = []                                    # v1.13.2: nothing is ever deleted
@@ -120,7 +123,7 @@ def intake(root=".", folder=None, out=print, leave_data=False):
             + ("; I'll open the approval window Approve model changes" if d["changes"] or d["newFlags"] else
                "; nothing to approve"))
         return {"format": fmt, "removed": removed, "contract": d["contract"], "drift": d}
-    c, _ = S.contract(path, root)
+    c, _ = S.contract(path, root, notes=out)
     log(root, fmt, path.name, removed, c)
     seen = recognise(root, c, out)                    # a model approved before: its pack, no model approval (A2)
     if seen:

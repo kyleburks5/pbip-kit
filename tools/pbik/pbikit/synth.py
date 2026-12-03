@@ -91,10 +91,12 @@ def _from_tmsl(d):
             col = tmdl.Column(t["name"], c["name"], expr(c.get("expression")) or None, "tmsl", 0)
             col.data_type, col.sort_by = c.get("dataType"), c.get("sortByColumn")
             col.source_column = c.get("sourceColumn")
+            col.data_category = c.get("dataCategory")
             tb.columns[c["name"]] = col
         for m in t.get("measures", []):
             ms = tmdl.Measure(t["name"], m["name"], expr(m.get("expression")), "tmsl", 0)
             ms.format_string, ms.data_type = m.get("formatString"), m.get("dataType")
+            ms.data_category = m.get("dataCategory")
             tb.measures[m["name"]] = ms
         for p in t.get("partitions", []):
             src = p.get("source", {})
@@ -122,6 +124,14 @@ def read_model(source):
             if len(inner) == 1:
                 p = inner[0].parent if inner[0].name == "definition" else inner[0]
                 model = tmdl.load(p)
+        if not model.tables:                    # v1.13.6: a .SemanticModel saved as model.bim (TMSL), not TMDL
+            bims = [b for b in (p / "model.bim", *sorted(p.glob("*.SemanticModel/model.bim"))) if b.is_file()]
+            if len(bims) == 1:
+                m2, roles, params, _ = _from_tmsl(json.loads(bims[0].read_text(encoding="utf-8-sig")))
+                if m2.tables:
+                    owner = bims[0].parent
+                    return m2, roles, params, (owner.name[:-len(".SemanticModel")]
+                                               if owner.name.endswith(".SemanticModel") else owner.name)
         folder = model.folder
         roles = _roles_tmdl(f.read_text(encoding="utf-8-sig") for f in sorted(folder.glob("roles/*.tmdl")))
         roles += _roles_tmdl(f.read_text(encoding="utf-8-sig") for f in sorted(folder.glob("*.tmdl")))
@@ -138,6 +148,8 @@ def read_model(source):
     text = p.read_text(encoding="utf-8-sig")
     if text.lstrip().startswith("{"):
         out = _from_tmsl(json.loads(text))
+        if p.name.lower() == "model.bim" and p.parent.name.endswith(".SemanticModel"):
+            out = out[:3] + (p.parent.name[:-len(".SemanticModel")],)
     else:
         ded = script_lines(text)
         with tempfile.TemporaryDirectory() as d:
@@ -323,7 +335,52 @@ def rel_entry(r):
     return e
 
 
-def build_contract(source, root=None):
+DATA_SUFFIX = {".abf", ".pbix", ".pbit", ".parquet", ".csv", ".xlsx", ".xls", ".cache", ".db", ".sqlite"}
+DATA_DIRS = {".pbi", "data", "cache"}
+
+
+def data_caches(source):
+    """v1.13.6: data files beside a model (a saved PBIP's .pbi/cache.abf, exports), found from their names only: never
+    opened, never read. [relative names]."""
+    p = pathlib.Path(source)
+    base = p if p.is_dir() else p.parent if p.name.lower() == "model.bim" else None
+    if base is None:
+        return []
+    if base.name == "definition":
+        base = base.parent
+    out = []
+    files = base.rglob("*") if p.is_dir() else [*base.glob("*"), *(base / ".pbi").rglob("*")]   # a model.bim: its folder
+    for f in sorted(set(files)):
+        rel = f.relative_to(base)
+        if f.is_file() and (f.suffix.lower() in DATA_SUFFIX or any(x.lower() in DATA_DIRS for x in rel.parts[:-1])):
+            out.append(rel.as_posix())
+    return out
+
+
+def input_notes(source, root=None):
+    """v1.13.6: what reading this model leaves out, in plain lines: data caches ignored (one line), and a warning when a
+    restricted project's model comes as a saved project with a data cache in it."""
+    caches = data_caches(source)
+    if not caches:
+        return []
+    shown = ", ".join(caches[:3]) + (f" and {len(caches) - 3} more" if len(caches) > 3 else "")
+    out = [f"Ignored {len(caches)} data file(s) beside the model ({shown}): never opened; only the model's "
+           "definition was read."]
+    try:
+        restricted = root is not None and DC.data_class(root) == "restricted"
+    except Exception:                            # noqa: BLE001  no project: no class to check
+        restricted = False
+    if restricted:
+        out.append("Warning: this is a restricted project, and the model came as a saved Power BI project with a data "
+                   "cache in it. Restricted models should be given as a script only (a TMDL or TMSL script, no "
+                   "data): please remove this copy and drop a script instead.")
+    return out
+
+
+def build_contract(source, root=None, notes=None):
+    """`notes`: a callable told what was left out (data caches ignored, the restricted warning)."""
+    for x in input_notes(source, root):
+        (notes or (lambda *a: None))(x)
     model, roles, params, name = read_model(source)
     infer_types(model)
     src = pathlib.Path(source)
@@ -422,11 +479,11 @@ def apply_rules(contract):
     return filled
 
 
-def contract(source, root=".", out=None, library=True):
+def contract(source, root=".", out=None, library=True, notes=None):
     """Write design/specs/contract.json from a model; rules (and resolutions they cover) carry over, then the kit's
     rule library (tools/pbik/rules/library.json) resolves what is still open (library=False: not)."""
     out = pathlib.Path(out) if out else specs(root) / "contract.json"
-    c = build_contract(source, root)
+    c = build_contract(source, root, notes)
     old = read_json(out)
     if old:
         c["rules"] = old.get("rules", [])

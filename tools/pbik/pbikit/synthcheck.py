@@ -228,7 +228,8 @@ def slice_check(source, measures=None, wireframe=None, out=None):
     when needed. Nothing is written and no value is shown: pass / blank / error with the likely cause and the time.
     No report or project needed. Returns {tables, columns, relationships, results, missing, seconds, lines}."""
     t0 = time.time()
-    c = S.build_contract(source)
+    said = []
+    c = S.build_contract(source, notes=said.append)
     if wireframe:
         layout, words = wireframe_refs(wireframe)
         if words is not None:                        # measure names written out in an HTML wireframe
@@ -257,7 +258,7 @@ def slice_check(source, measures=None, wireframe=None, out=None):
     res = {"model": c["model"], "tables": len(sl), "modelTables": len(c["tables"]),
            "columns": sum(len(e["columns"]) for e in sl.values()), "relationships": len(rels),
            "results": results, "fixes": fixes, "missing": missing, "seconds": round(time.time() - t0, 1)}
-    res["lines"] = slice_lines(res)
+    res["lines"] = slice_lines(res) + said
     return res
 
 

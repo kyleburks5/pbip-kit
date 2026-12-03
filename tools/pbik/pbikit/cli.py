@@ -1821,7 +1821,7 @@ def synth_cmd(args):
     from . import dataclass_ as DC, synth as S
     try:
         if args.sub == "contract":
-            c, out = S.contract(args.source, args.root, args.out, library=not args.no_library)
+            c, out = S.contract(args.source, args.root, args.out, library=not args.no_library, notes=print)
             print(f"{out}: {len(c['tables'])} table(s), {len(c['relationships'])} relationship(s), "
                   f"{len(c['flags'])} flag(s)")
             for f in c["flags"]:

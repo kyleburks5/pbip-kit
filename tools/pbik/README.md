@@ -786,7 +786,12 @@ harness on the installed Edge or Chrome. A project.json `routes.customVisual: "a
 The contract (design/specs/contract.json): tables, typed columns, sort-by, measures with DAX, relationships, and
 flags: `enter-data`, `m-code`, `connection` (also model parameters), `rls`, `entity` (account, member and similar
 tables). It never copies M code, connection strings, RLS filters or row values. Reads a TMDL folder, a TMDL
-`createOrReplace` script or a TMSL (JSON) script. `synth resolve F3 synthesize --why ...` (or `resolve <kind>
+`createOrReplace` script or a TMSL (JSON) script. v1.13.6: the three routes give the same contract, slice and measure
+results: (a) a single TMDL script, (b) a saved project's .SemanticModel folder (its definition/ with many .tmdl files,
+the folder itself or the project folder around it; one saved as model.bim too) and (c) a model.bim (TMSL JSON). Data
+files beside the model (.pbi/cache.abf, any .abf, .pbix, .parquet, .csv, ...) are found by name only and never opened;
+one line says they were ignored. A restricted project whose model comes as a saved project with a data cache gets a
+plain warning: restricted models should be given as a script only. `synth resolve F3 synthesize --why ...` (or `resolve <kind>
 <resolution> --every`) records a rule (`rules`: kind, table or `*`, resolution, why); a new contract from the same
 model is pre-filled from the rules. `synth approve --by <name>` is person-only: it prints every flag and its
 resolution, asks for the model name typed, and records by, date and a hash; any later change voids it.
