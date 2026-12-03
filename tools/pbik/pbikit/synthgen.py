@@ -593,7 +593,7 @@ def generate_values(c, g):
                 if own[x]["nums"]:                         # v1.13.5: values on both sides of a filter's threshold
                     vals[x] = SV.straddle(vals[x], own[x]["nums"], rng(seed, t, x, "straddle"), typ)
                 for v in own[x]["values"]:                # a number a filter asks for exactly: there in the rows
-                    if isinstance(v, (int, float)) and not isinstance(v, bool) and v not in vals[x] and vals[x]:
+                    if isinstance(v, (int, float)) and not isinstance(v, bool) and v not in vals[x] and vals[x]                             and not SV.extreme(v, vals[x]):  # v1.13.7: never a far-off value in a realistic column
                         vals[x][rng(seed, t, x, "eq", str(v)).randrange(n)] = v
         when = next((x for x in cols if types[x] == "dateTime" and x in vals and x != date_key), None)
         for x in year_cols:                                # a year column: the year of the row's own date
@@ -890,7 +890,7 @@ def generate(root, name, out_folder=None, notes=None):
 
 
 PLAN_MARK = "PBIK_SynthPlan"
-GEN_VERSION = 13                                  # raise when the made-up rows change (13: v1.13.5)
+GEN_VERSION = 14                                  # raise when the made-up rows change (14: v1.13.7 far-off limits)
 
 
 def plan_stamp(g):

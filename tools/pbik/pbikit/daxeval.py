@@ -1441,8 +1441,12 @@ def why_blank(c, g, values, expr):
     for (t, col), e in lits.items():
         have = set((values.get(t) or {}).get(col) or [])
         miss = [v for v in e["values"] if v not in have]
-        if have and miss:
+        if have and miss and not all(SV.extreme(v, have) for v in miss):
             return f"{t}[{col}] has no row with {', '.join(map(str, miss[:3]))}"
+        far = [th for _, th in e["nums"] if SV.extreme(th, list(have))]
+        if far:                                      # v1.13.7: a limit left unmet on purpose
+            return (f"it compares {t}[{col}] with {far[0]:,}, far outside the column's made-up values; left unmet so "
+                    f"other measures on {t}[{col}] keep realistic values")
     code = tmdl.strip_dax(expr or "")[0]
     for t, cols in values.items():
         if not any(cols.values()) and re.search(r"(?<![\w\[])(?:'" + re.escape(t.replace("'", "''")) + r"'|"

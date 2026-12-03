@@ -270,13 +270,30 @@ def pool_for(col, table, literals, n_rows=None):
     return None
 
 
+EXTREME_SPANS = 10      # v1.13.7: a limit further than 10 spans of the column's made-up values is "far outside"
+
+
+def extreme(th, vals):
+    """v1.13.7: True when a limit lies far outside the column's sensible (made-up) range, such as -999,999,999 or
+    > 1,000,000 on a column of claim amounts: meeting it would shift the whole column, so it is left unmet."""
+    xs = [v for v in vals or [] if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    if not xs or not isinstance(th, (int, float)) or isinstance(th, bool):
+        return False
+    lo, hi = min(xs), max(xs)
+    span = max(hi - lo, abs(hi), abs(lo), 1)
+    return th > hi + EXTREME_SPANS * span or th < lo - EXTREME_SPANS * span
+
+
 def straddle(vals, nums, r, typ):
-    """Number values on both sides of every threshold a filter compares them with (> 500: some above, some not)."""
+    """Number values on both sides of every threshold a filter compares them with (> 500: some above, some not).
+    A limit far outside the column's range (`extreme`) is left alone (v1.13.7): the column keeps realistic values and
+    the measure using it is listed as possibly blank, with the reason."""
     if not vals or not nums:
         return vals
     out = list(vals)
+    base = list(vals)
     for op, th in nums:
-        if th is None or isinstance(th, bool):
+        if th is None or isinstance(th, bool) or extreme(th, base):
             continue
         above = [i for i, v in enumerate(out) if v is not None and v > th]
         below = [i for i, v in enumerate(out) if v is not None and v <= th]
