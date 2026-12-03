@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.7
+# Merge notes: v1.5 to v1.13.8
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,28 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.8 (pbik 0.38.1): the dependency model only on Desktop's own local engine
+
+**Changed**
+- tools/pbik/pbikit/enginedeps.py: the engine route uses only the Analysis Services engines a running Power BI
+  Desktop started on this machine (msmdsrv.exe whose parent is PBIDesktop.exe, listening on 127.0.0.1 / ::1). Never
+  a port file a closed Desktop left, a port a caller names, or another Analysis Services install. Published and
+  live-connected models are reached by a URL, which this route never builds (enginedeps.ps1 connects to
+  `localhost:<number>` only).
+- enginedeps.ps1: when the engine holds no local model (a live-connected report), it refuses (exit 4) before
+  creating anything; pbik reads the DAX text instead and says why ("the open report has no local model, likely
+  live-connected").
+- tools/pbik/tests/test_v1137.py: four tests (refusal and its text fallback, no Desktop engine, only engines Desktop
+  started, localhost only and refusal before creating).
+
+**Copilot**: nothing to sync.
+
+**At work after the import**: nothing to approve again; no made-up model is made again. The refusal was tested with a
+simulated script result: if a live-connected report is open at work, "check slice <script> for <measures>" should end
+in a "dependencies: DAX text" line naming the live connection.
+
+**Tests**: v1137, v1136, v1135, synth and the regression suite.
 
 ## v1.13.7 (pbik 0.38.0): made-up model generation for any model, fast and cheap
 
