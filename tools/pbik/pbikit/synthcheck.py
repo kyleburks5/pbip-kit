@@ -73,10 +73,13 @@ def run(root, layout=None, contract=None, write=True, force=False):
     else:                                            # before a plan: the whole model, every measure
         sl = _whole_slice(c)
         names = [m for e in c["tables"].values() for m in e["measures"]]
+    dropped = set()
     for f in c["flags"]:
-        if f.get("resolution") == "drop":
+        if f.get("resolution") == "drop" and f.get("table") in sl:
             sl.pop(f.get("table"), None)
+            dropped.add(f.get("table"))
     names = [m for m in names if any(m in e["measures"] for e in sl.values())]
+    skipped = skipped_measures(c, g, sl, names, dropped)
     g["slice"] = sl
     if not g.get("dateRange"):
         g["dateRange"] = SV.default_range()
@@ -104,7 +107,7 @@ def run(root, layout=None, contract=None, write=True, force=False):
            if contract is None else S.content_hash(contract),
            "tables": len(sl), "relationships": len(rels), "measures": len(results), "value": count("value"),
            "blank": count("blank"), "error": count("error"), "unchecked": count("not checked"),
-           "seconds": round(time.time() - t0, 1), "results": results, "fixes": fixes,
+           "seconds": round(time.time() - t0, 1), "results": results, "fixes": fixes, "skipped": skipped,
            "scope": "report" if layout and pathlib.Path(layout).exists() else "model"}
     res["lines"] = lines(res)
     if write:
@@ -115,6 +118,24 @@ def run(root, layout=None, contract=None, write=True, force=False):
                 S.write_json(gf, saved)
         S.write_json(check_file(root), {k: v for k, v in res.items()})
     return res
+
+
+def skipped_measures(c, g, sl, names, dropped=()):
+    """v1.13.6: [{measure, why}] for every model (and planned) measure the check didn't run, with the reason, so a
+    skipped measure is never taken for a blank one."""
+    done = {n.casefold() for n in names}
+    out = []
+    for t, tb in c["tables"].items():
+        for m in tb.get("measures", {}):
+            if m.casefold() in done:
+                continue
+            why = ("its table is left out of the made-up model" if t in dropped
+                   else "not used by the report")
+            out.append({"measure": m, "why": why})
+    for m in (g.get("plannedMeasures") or {}):
+        if m.casefold() not in done and not any(x["measure"].casefold() == m.casefold() for x in out):
+            out.append({"measure": m, "why": "planned, not used by the report"})
+    return out
 
 
 def lines(res):
@@ -131,6 +152,9 @@ def lines(res):
         head += f": {res['value']} return a value, {res['unchecked']} not checked here"
     else:
         head += f": {res['value']} return a value, {bad} don't"
+    skipped = res.get("skipped") or []
+    if skipped:
+        head += f", {pl(len(skipped), 'measure')} skipped"
     out = [head + f" ({res['seconds']} s)."]
     for x in res.get("fixes", []):
         out.append(f"Fixed in the made-up data: {x}.")
@@ -143,6 +167,11 @@ def lines(res):
             out.append(f"{r['measure']} fails: {r.get('why', '')}.")
         elif r["status"] == "not checked":
             out.append(f"{r['measure']} not checked here: it {r.get('why', '')}.")
+    by = {}
+    for x in skipped:                                # v1.13.6: skipped, never confused with blank
+        by.setdefault(x["why"], []).append(x["measure"])
+    for why, ms in by.items():
+        out.append(f"Skipped (not blank, not checked): {', '.join(ms)}. Reason: {why}.")
     return out
 
 

@@ -64,5 +64,28 @@ class TwoSelections(Tmp):
         self.assertNotIn(" and ", res["Show Pick"]["when"])            # one pick is enough for these
 
 
+# ---------------------------------------------------------------- 3: measures the check skips
+class Skipped(Tmp):
+    def test_each_skipped_measure_has_a_reason(self):
+        from pbikit import synthcheck as SC
+        sys.path.insert(0, str(HERE))
+        import test_v1135 as V
+        V.made_up(self.root)
+        lay = self.root / "small_layout.json"
+        S.write_json(lay, {"visuals": [{"id": "P1-V01", "bindings": {"Values": ["[Total Paid]"]}}]})
+        res = SC.run(self.root, lay)
+        c = S.read_json(self.root / "design/specs/contract.json")
+        every = [m for t in c["tables"].values() for m in t["measures"]]
+        checked = {r["measure"] for r in res["results"]}
+        self.assertEqual(sorted(checked | {x["measure"] for x in res["skipped"]}), sorted(every))
+        self.assertTrue(all(x["why"] == "not used by the report" for x in res["skipped"]))
+        self.assertIn(f"{len(res['skipped'])} measures skipped", res["lines"][0])
+        said = [x for x in res["lines"] if x.startswith("Skipped (not blank, not checked): ")]
+        self.assertEqual(len(said), 1)
+        for x in res["skipped"]:
+            self.assertIn(x["measure"], said[0])
+        self.assertFalse(any(" is blank" in x for x in res["lines"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
