@@ -77,8 +77,12 @@ def _model_names(root):
     return sorted(out, key=len, reverse=True)
 
 
-def record(root, words, code, problem=""):
-    """One log line per pbik command (the CLI writes it): no arguments, no values, the problem scrubbed."""
+EXTRA = {}         # v1.13.7: counts and times a command adds to its log line (numbers only, never values)
+
+
+def record(root, words, code, problem="", seconds=None):
+    """One log line per pbik command (the CLI writes it): no arguments, no values, the problem scrubbed. v1.13.7: the
+    time it took, and what a command put in EXTRA (synth make: tables, measures OK / blank, dependencies, time)."""
     root = pathlib.Path(root)
     if not (root / "design").is_dir() or (words and words[0] in QUIET):
         return
@@ -86,6 +90,12 @@ def record(root, words, code, problem=""):
     f.parent.mkdir(parents=True, exist_ok=True)
     line = {"when": datetime.datetime.now().isoformat(timespec="seconds"), "command": " ".join(words[:2]),
             "exit": code}
+    if seconds is not None:
+        line["seconds"] = round(seconds, 1)
+    for k, v in EXTRA.items():
+        if isinstance(v, (int, float, str)) and not isinstance(v, bool):
+            line[k] = v
+    EXTRA.clear()
     if code and problem:
         line["problem"] = scrub(problem, root)[:300]
     with open(f, "a", encoding="utf-8") as fh:

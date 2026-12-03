@@ -817,6 +817,31 @@ def _expr_refs(ix, expr, slice_, home=None):
     return new
 
 
+def _engine_refs(ix, deps, key, slice_):
+    """v1.13.7: add what the engine says an object uses (enginedeps.parse) to the slice; return new measures to follow,
+    like _expr_refs. None when the engine has no rows for this object (then the text is read instead)."""
+    if not deps or key not in deps:
+        return None
+    new = []
+    for kind, t, n in deps[key]:
+        t = ix.table(t)
+        if not t:
+            continue
+        entry = slice_.setdefault(t, {"columns": [], "measures": []})
+        if kind == "table":
+            continue
+        if kind == "column":
+            n = N.find(ix.c["tables"][t]["columns"], n)
+            if n and n not in entry["columns"]:
+                entry["columns"].append(n)
+        elif kind == "measure":
+            hit = ix.measure(n, t)
+            if hit and hit[1] not in slice_.setdefault(hit[0], {"columns": [], "measures": []})["measures"]:
+                slice_[hit[0]]["measures"].append(hit[1])
+                new.append((hit[0], hit[1], hit[2]))
+    return new
+
+
 def with_planned_columns(c, g):
     """generate.json `plannedColumns` {table: {column: {expression, dataType}}}: calculated columns the plan adds to the
     made-up model (a "top 4 + Other" group, a band), merged into the contract in memory only (the approval hash is taken
@@ -834,9 +859,12 @@ def with_planned_columns(c, g):
     return c
 
 
-def slice_contract(c, layout, planned=None):
+def slice_contract(c, layout, planned=None, deps=None, used=None):
     """{table: {columns, measures}}: the fields layout.json uses, the measures they need, keys and sort-by columns.
-    Also returns names layout.json uses that are in neither the contract nor the planned measures."""
+    Also returns names layout.json uses that are in neither the contract nor the planned measures. v1.13.7: `deps`, the
+    engine's dependency map (enginedeps.read), replaces reading the DAX text for every object it covers; an object it
+    doesn't cover (one the engine couldn't resolve) is read from the text. `used`, a list, is told each object read
+    from the text while `deps` was given."""
     bad = sorted({p.get("table") for p in (planned or {}).values() if p.get("table") and p["table"] not in c["tables"]})
     if bad:                                          # a planned measure's home table must be in the model (v1.12)
         raise ContractError(f"planned measures name table(s) the model doesn't have: {', '.join(bad)}; give them a table "
@@ -860,7 +888,10 @@ def slice_contract(c, layout, planned=None):
             t, n, is_planned = todo.pop()
             expr = ((planned or {}).get(n, {}).get("expression") if is_planned
                     else c["tables"][t]["measures"][n]["expression"])
-            todo += _expr_refs(ix, expr, out)
+            got = _engine_refs(ix, deps, ("measure", t, n), out)
+            if got is None and deps is not None and used is not None:
+                used.append(f"[{n}]")
+            todo += got if got is not None else _expr_refs(ix, expr, out)
         grew = False
         for t in list(out):                         # a DAX table: all its columns and what its DAX reads
             tb = c["tables"].get(t) or {}
@@ -870,7 +901,10 @@ def slice_contract(c, layout, planned=None):
                 for cn in tb["columns"]:
                     if cn not in out[t]["columns"]:
                         out[t]["columns"].append(cn)
-                todo += _expr_refs(ix, tb["expression"], out)
+                got = _engine_refs(ix, deps, ("table", t, t), out)
+                if got is None and deps is not None and used is not None:
+                    used.append(t)
+                todo += got if got is not None else _expr_refs(ix, tb["expression"], out)
         for col_owner in list(out):                 # calculated columns' own references (to the end), sort-by columns
             cols = c["tables"][col_owner]["columns"] if col_owner in c["tables"] else {}
             for cn in list(out[col_owner]["columns"]):
@@ -879,7 +913,10 @@ def slice_contract(c, layout, planned=None):
                 done_cols.add((col_owner, cn))
                 grew = True
                 if cols.get(cn, {}).get("expression"):
-                    todo += _expr_refs(ix, cols[cn]["expression"], out, home=col_owner)
+                    got = _engine_refs(ix, deps, ("column", col_owner, cn), out)
+                    if got is None and deps is not None and used is not None:
+                        used.append(f"{col_owner}[{cn}]")
+                    todo += got if got is not None else _expr_refs(ix, cols[cn]["expression"], out, home=col_owner)
                 sb = cols.get(cn, {}).get("sortBy")
                 if sb and N.find(cols, sb) and N.find(cols, sb) not in out[col_owner]["columns"]:
                     out[col_owner]["columns"].append(N.find(cols, sb))
@@ -948,6 +985,13 @@ def load_contract(root, need_approval=True):
     return c
 
 
+def deps_for(c, planned=None, timeout=120):
+    """v1.13.7: {method, deps, ...} from enginedeps.read: the engine's dependency map, cached by the definition's
+    fingerprint; {method: "text", deps: None, why} when the engine can't be used."""
+    from . import enginedeps as E
+    return E.read(c, planned, timeout=timeout)
+
+
 def slice_(root, layout_path):
     c = load_contract(root)
     gf = specs(root) / "generate.json"
@@ -956,11 +1000,13 @@ def slice_(root, layout_path):
                        "deviations": []})
     chash = content_hash(c)                          # the approved contract, before planned columns join it
     with_planned_columns(c, g)
-    sl, missing = slice_contract(c, read_json(layout_path), g.get("plannedMeasures"))
+    dep = deps_for(c, g.get("plannedMeasures"))      # v1.13.7: the engine's map (cached), else the DAX text
+    sl, missing = slice_contract(c, read_json(layout_path), g.get("plannedMeasures"), dep.get("deps"))
     for f in c["flags"]:
         if f.get("resolution") == "drop" and f.get("table") in sl:
             sl.pop(f["table"])
     g["slice"], g["contractHash"] = sl, chash
+    g["dependencies"] = dep["method"]
     said = SV.fit_dates(c, g)                        # v1.13.5: real years; the model's own calendar's dates
     if said:
         g.setdefault("notes", [])

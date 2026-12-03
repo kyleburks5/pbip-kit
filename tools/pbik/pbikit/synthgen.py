@@ -926,24 +926,22 @@ def ensure(root, name, layout_path, notes=None):
     if f.exists() and f"{PLAN_MARK} = {stamp}" in f.read_text(encoding="utf-8"):
         return "current"
     was = folder.exists()
-    generate(root, name, notes=notes)
-    errs, _ = verify(root, folder)
-    if errs:
-        raise ContractError("the made-up model doesn't match the contract: " + "; ".join(errs[:3]))
-    try:                                          # v1.13.5: every measure the report uses, run on the made-up rows
+    try:                                          # v1.13.7: check and fix first (in memory), then write once
         from . import synthcheck as SC
         res = SC.run(root, layout_path)
-        if res.get("fixes"):                      # fixed in the made-up data: written again, checked again
+        if res.get("fixes"):                      # the fixes are in generate.json: the slice picks them up
             S.slice_(root, layout_path)
-            generate(root, name)
-            res = SC.run(root, layout_path, force=True)
         if notes is not None:
-            notes.extend(res["lines"])
+            notes.extend(SC.short_lines(res))
         from . import packs as PK                 # the kept model per real model gets the made-up-data fixes too
         PK.remember(root, out=lambda *a: None)
     except Exception as e:                        # noqa: BLE001  the check never stops a build; it says why
         if notes is not None:
             notes.append(f"the measure check didn't run: {e}")
+    generate(root, name, notes=notes)
+    errs, _ = verify(root, folder)
+    if errs:
+        raise ContractError("the made-up model doesn't match the contract: " + "; ".join(errs[:3]))
     return "updated" if was else "made"
 
 

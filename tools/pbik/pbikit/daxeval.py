@@ -1333,7 +1333,10 @@ SELECTORS = re.compile(r"\b(SELECTEDVALUE|HASONEVALUE|HASONEFILTER|ISFILTERED|IS
                        r"('(?:[^']|'')+'|[A-Za-z_][\w.]*)\s*\[([^\]]+)\]", re.I)
 
 
-def run(c, g, values, names):
+TIME_LIMIT = "the time limit was reached before it was checked"
+
+
+def run(c, g, values, names, deadline=None):
     """[{measure, status, value, why, when}] for the measures named: status "value", "blank", "error" or "not checked".
     A measure blank at the grand total is tried again with one value picked on a column it selects on (a year, a
     header), the way a report shows it."""
@@ -1346,14 +1349,22 @@ def run(c, g, values, names):
         if not hit:
             out.append(dict(res, status="error", why="the measure isn't in the made-up model"))
             continue
+        if deadline is not None and time.monotonic() > deadline:      # v1.13.7: hard limit, the rest listed
+            out.append(dict(res, status="not checked", why=TIME_LIMIT, seconds=0.0))
+            continue
         t0 = time.perf_counter()
         try:
             v = eng.measure(hit[1], Ctx())
+            capped = False
             if v is None or (isinstance(v, float) and math.isnan(v)):
-                tried = _with_selection(m, eng, hit[1])
-                if tried:
+                tried = _with_selection(m, eng, hit[1], deadline)
+                if tried and tried[0] is CAP:
+                    capped = tried[1]
+                elif tried:
                     v, res["when"] = tried
-            if v is None or (isinstance(v, float) and math.isnan(v)):
+            if (v is None or (isinstance(v, float) and math.isnan(v))) and capped:
+                out.append(dict(res, status="blank", why=capped, limit=True))
+            elif v is None or (isinstance(v, float) and math.isnan(v)):
                 out.append(dict(res, status="blank", why=why_blank(c, g, values, hit[1])))
             else:
                 out.append(dict(res, status="value", value=_text(v) if not isinstance(v, NUMS) else v))
@@ -1400,10 +1411,11 @@ def _selectors(m, expr):
 
 
 COMBO_MAX_VALUES = 12           # v1.13.6: only toggles, slicers and headers (few values) are picked together
-COMBO_MAX_TRIES = 3000
+COMBO_MAX_TRIES = 3000          # v1.13.7: the cap on selection combinations per measure; reaching it is said
+CAP = object()
 
 
-def _with_selection(m, eng, expr):
+def _with_selection(m, eng, expr, deadline=None):
     """(value, "when T[C] is v") with one value picked on a column the measure (or one it calls) selects on; then
     (v1.13.6) one value on each of 2 or 3 such columns together, columns with 12 values or fewer: a measure that needs
     two toggles picked at once."""
@@ -1417,12 +1429,15 @@ def _with_selection(m, eng, expr):
                 return r, f"{name(tk, ck)} is {_text(v)}"
     few = [s for s in sels if 0 < len(s[2]) <= COMBO_MAX_VALUES]
     tries = 0
+    total = sum(math.prod(len(s[2]) for s in group) for n in (2, 3) for group in itertools.combinations(few, n))
     for n in (2, 3):
         for group in itertools.combinations(few, n):
             for picks in itertools.product(*(s[2] for s in group)):
                 tries += 1
-                if tries > COMBO_MAX_TRIES:
-                    return None
+                if tries > COMBO_MAX_TRIES or (deadline is not None and time.monotonic() > deadline):
+                    why = (f"no value in the first {COMBO_MAX_TRIES:,} selection combinations (the cap); "
+                           if tries > COMBO_MAX_TRIES else "the time limit was reached while trying selections; ")
+                    return CAP, why + f"{total - tries + 1:,} combinations left untried"
                 ctx = Ctx(filters={(s[0], s[1]): {v} for s, v in zip(group, picks)})
                 r = eng.measure(expr, ctx)
                 if not _blank(r):

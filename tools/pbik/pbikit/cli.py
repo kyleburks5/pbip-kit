@@ -49,6 +49,8 @@ def _logged(argv):
     words = [a for a in argv if not a.startswith("-")][:2] or [a.lstrip("-") for a in argv[:1]] or ["help"]
     tee = _Tee(sys.stderr)
     sys.stderr, code, problem = tee, 1, ""
+    import time as _time
+    t0 = _time.monotonic()
     try:
         code = _main(argv)
         return code
@@ -63,7 +65,8 @@ def _logged(argv):
         sys.stderr = tee.inner
         try:
             from . import selfhelp as SH
-            SH.record(".", words, code if isinstance(code, int) else 0, problem or tee.last)
+            SH.record(".", words, code if isinstance(code, int) else 0, problem or tee.last,
+                      seconds=_time.monotonic() - t0)
         except Exception:                                 # noqa: BLE001  the log never breaks a command
             pass
 
@@ -486,6 +489,13 @@ def _main(argv=None):
     syk.add_argument("--layout", help="layout.json: check the measures the report uses (default: every measure)")
     syk.add_argument("--root", default=".")
     syk.add_argument("--force", action="store_true", help="check again even if nothing changed")
+    sym = sys_.add_parser("make", help="v1.13.7: slice, generate, check and fix the made-up model as one step (engine "
+                                       "dependencies when Desktop is open, 3 fix rounds, 5-minute cap); one short "
+                                       "line plus failures")
+    sym.add_argument("--layout", help="layout.json: the measures the report uses (default: every measure)")
+    sym.add_argument("--name", help="write <name>.SemanticModel when the contract is approved")
+    sym.add_argument("--root", default=".")
+    sym.add_argument("--force", action="store_true", help="check every measure again, even unchanged ones")
     syq = sys_.add_parser("slice-check", help="v1.13.6: build only the slice some measures (or a wireframe) need from a "
                                               "model script, folder or model.bim and check each measure; no report "
                                               "needed, nothing written, no values shown")
@@ -1858,6 +1868,12 @@ def synth_cmd(args):
             for x in res["lines"]:
                 print(x)
             return 1 if res["blank"] or res["error"] else 0
+        if args.sub == "make":
+            from . import synthcheck as SC
+            res = SC.make(args.root, args.layout, args.name, force=args.force)
+            for x in res["lines"]:
+                print(x)
+            return 1 if res["blank"] or res["error"] or res["unchecked"] or res["limits"] else 0
         if args.sub == "slice-check":
             from . import synthcheck as SC
             res = SC.slice_check(args.source, args.measures, args.wireframe)

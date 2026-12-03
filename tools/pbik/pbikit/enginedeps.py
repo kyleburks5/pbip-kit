@@ -1,0 +1,212 @@
+"""v1.13.7: the exact dependencies of a model's measures, calculated columns and calculated tables, from the Power BI
+engine itself, with no data.
+
+The model's definition (from the contract: names, types, DAX, relationships; never a source, a partition query or a
+row) is copied into a separate, temporary database on the open Desktop's engine with every table empty (an empty DAX
+table in place of each data table: nothing can refresh or connect), recalculated (Calculate only) and asked for
+INFO.CALCDEPENDENCY (or the DISCOVER_CALC_DEPENDENCY view on an engine without it). The temporary database is deleted
+at once. The person's own open model is never touched.
+
+When Desktop isn't open (or the engine can't answer), the slice falls back to reading the DAX text (synth.slice_contract
+without `deps`), and the result says which was used. The map is cached by the definition's fingerprint
+(<kit temp>/../cache/deps/<fingerprint>.json), so an unchanged model is asked once.
+"""
+import hashlib, json, os, pathlib, shutil, subprocess, uuid
+
+from . import synth as S
+
+ENGINE_PS1 = pathlib.Path(__file__).with_name("enginedeps.ps1")
+TEXT = "text"                    # the dependency method names said in results
+ENGINE = "engine"
+EMPTY = {"int64": "0", "double": "0.5", "decimal": "CURRENCY ( 0 )", "string": '""', "dateTime": "DATE ( 2000, 1, 1 )",
+         "boolean": "FALSE ( )", "binary": '""', "variant": '""'}
+TMSL_TYPE = {"int64": "int64", "double": "double", "decimal": "decimal", "string": "string", "dateTime": "dateTime",
+             "boolean": "boolean"}
+
+
+def _s(x):
+    return '"' + str(x).replace('"', '""') + '"'
+
+
+def empty_table(cols):
+    """A DAX table with these columns (name, type) and no rows."""
+    parts = ", ".join(f"{_s(n)}, {EMPTY.get(t, EMPTY['string'])}" for n, t in cols) or '"PBIK_Empty", 0'
+    return f"FILTER ( ROW ( {parts} ), FALSE ( ) )"
+
+
+def tmsl(c, name, planned=None):
+    """The TMSL createOrReplace for the temporary, empty database. Only names, types, DAX and relationships."""
+    tables = []
+    planned = planned or {}
+    for t, tb in c["tables"].items():
+        cols, made = [], []
+        calc = tb.get("source") == "calculated" and tb.get("expression")
+        for cn, col in tb["columns"].items():
+            typ = TMSL_TYPE.get(col.get("type"), "string")
+            if col.get("expression"):
+                cols.append({"name": cn, "type": "calculated", "dataType": typ, "expression": col["expression"]})
+            elif calc:
+                cols.append({"name": cn, "type": "calculatedTableColumn", "dataType": typ, "isNameInferred": False,
+                             "isDataTypeInferred": True, "sourceColumn": col.get("sourceColumn") or f"[{cn}]"})
+            else:
+                made.append((cn, col.get("type")))
+                cols.append({"name": cn, "type": "calculatedTableColumn", "dataType": typ, "isNameInferred": False,
+                             "isDataTypeInferred": False, "sourceColumn": f"[{cn}]"})
+        if not cols:
+            made.append(("PBIK_Empty", "int64"))
+            cols.append({"name": "PBIK_Empty", "type": "calculatedTableColumn", "dataType": "int64",
+                         "sourceColumn": "[PBIK_Empty]", "isHidden": True})
+        ms = [{"name": m, "expression": e["expression"]} for m, e in tb.get("measures", {}).items()]
+        ms += [{"name": m, "expression": p["expression"]} for m, p in planned.items()
+               if (p.get("table") or "_Measures") == t and p.get("expression") and m not in tb.get("measures", {})]
+        entry = {"name": t, "columns": cols, "measures": ms,
+                 "partitions": [{"name": t, "source": {"type": "calculated",
+                                                       "expression": tb["expression"] if calc else empty_table(made)}}]}
+        if tb.get("calculationGroup"):           # copied as is (v1.13.7 item 2)
+            cg = tb["calculationGroup"]
+            entry["calculationGroup"] = {"precedence": cg.get("precedence", 0), "calculationItems": [
+                {"name": i["name"], "expression": i["expression"], **({"ordinal": i["ordinal"]} if "ordinal" in i else {})}
+                for i in cg.get("items", [])]}
+            entry["partitions"] = [{"name": t, "source": {"type": "calculationGroup"}}]
+            entry["columns"] = [{"name": cn, "dataType": "string", "sourceColumn": "Name"} for cn in tb["columns"]][:1]
+        tables.append(entry)
+    homes = {(p.get("table") or "_Measures") for p in planned.values()}
+    for h in sorted(homes - set(c["tables"])):
+        tables.append({"name": h, "columns": [{"name": "PBIK_Empty", "type": "calculatedTableColumn",
+                                               "dataType": "int64", "sourceColumn": "[PBIK_Empty]"}],
+                       "measures": [{"name": m, "expression": p["expression"]} for m, p in planned.items()
+                                    if (p.get("table") or "_Measures") == h and p.get("expression")],
+                       "partitions": [{"name": h, "source": {"type": "calculated",
+                                                             "expression": empty_table([("PBIK_Empty", "int64")])}}]})
+    rels = []
+    for i, r in enumerate(c["relationships"]):
+        (ft, fc), (tt, tc) = S.split_field(r["from"]), S.split_field(r["to"])
+        if not (ft in c["tables"] and tt in c["tables"]):
+            continue
+        e = {"name": f"r{i}", "fromTable": ft, "fromColumn": fc, "toTable": tt, "toColumn": tc}
+        if r.get("active") is False:
+            e["isActive"] = False
+        if r.get("crossFilter") == "both":
+            e["crossFilteringBehavior"] = "bothDirections"
+        if r.get("fromCardinality"):
+            e["fromCardinality"] = r["fromCardinality"]
+        if r.get("toCardinality"):
+            e["toCardinality"] = r["toCardinality"]
+        rels.append(e)
+    model = {"culture": "en-US", "tables": tables, "relationships": rels}
+    if any(tb.get("calculationGroup") for tb in c["tables"].values()):
+        model["discourageImplicitMeasures"] = True
+    return {"createOrReplace": {"object": {"database": name},
+                                "database": {"name": name, "compatibilityLevel": 1604, "model": model}}}
+
+
+def fingerprint(c, planned=None):
+    """The definition's fingerprint: what the dependency map depends on (names, types, DAX, relationships)."""
+    body = tmsl(c, "x", planned)
+    return hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def cache_dir():
+    from .slicerfit import kit_temp
+    p = kit_temp().parent / "cache" / "deps"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def parse(rows, c):
+    """{(kind, table, name): [(kind, table, name)]} from the engine's rows; kind is measure / column / table, and a
+    relationship the engine names comes back as both its columns."""
+    rel = {f"r{i}": r for i, r in enumerate(c["relationships"])}
+    kinds = {"MEASURE": "measure", "CALC_COLUMN": "column", "COLUMN": "column", "CALC_TABLE": "table",
+             "TABLE": "table", "CALCULATION_ITEM": "item"}
+    out = {}
+    for x in rows:
+        k = kinds.get(str(x.get("OBJECT_TYPE", "")).upper())
+        if not k:
+            continue
+        t, o = x.get("TABLE") or "", x.get("OBJECT") or ""
+        src = (k, t, t if k == "table" else o)
+        refs = out.setdefault(src, [])
+        rk = str(x.get("REFERENCED_OBJECT_TYPE", "")).upper()
+        rt, ro = x.get("REFERENCED_TABLE") or "", x.get("REFERENCED_OBJECT") or ""
+        if rk in ("RELATIONSHIP", "ACTIVE_RELATIONSHIP") and ro in rel:
+            for f in (rel[ro]["from"], rel[ro]["to"]):
+                ft, fc = S.split_field(f)
+                refs.append(("column", ft, fc))
+        elif kinds.get(rk) in ("measure", "column", "table"):
+            refs.append((kinds[rk], rt, rt if kinds[rk] == "table" else ro))
+    return out
+
+
+def to_json(deps):
+    return [[list(k), [list(r) for r in v]] for k, v in deps.items()]
+
+
+def from_json(x):
+    return {tuple(k): [tuple(r) for r in v] for k, v in x}
+
+
+def _run_ps(port, tmsl_file, name, out_file, timeout):
+    ps = shutil.which("powershell") or shutil.which("powershell.exe") or shutil.which("pwsh")
+    if not ps:
+        raise RuntimeError("PowerShell isn't available")
+    r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(ENGINE_PS1),
+                        "-Port", str(port), "-Tmsl", str(tmsl_file), "-Name", name, "-Out", str(out_file)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    if r.returncode != 0 or not pathlib.Path(out_file).exists():
+        raise RuntimeError(((r.stdout or "") + (r.stderr or "")).strip().splitlines()[-1:] or ["the engine didn't answer"])
+    return json.loads(pathlib.Path(out_file).read_text(encoding="utf-8-sig"))
+
+
+def read(c, planned=None, port=None, runner=None, use_cache=True, timeout=120):
+    """{method, deps, version, notes, cached, fingerprint}. method: "engine" (INFO.CALCDEPENDENCY), "engine-dmv" (the
+    DISCOVER_CALC_DEPENDENCY view), or "text" with `why` when the engine couldn't be used (deps None)."""
+    fp = fingerprint(c, planned)
+    f = cache_dir() / f"{fp}.json"
+    if use_cache and f.exists():
+        x = json.loads(f.read_text(encoding="utf-8"))
+        return dict(x, deps=from_json(x["deps"]), cached=True, fingerprint=fp)
+    if os.environ.get("PBIK_ENGINE_DEPS", "").lower() in ("0", "off", "no") and runner is None:
+        return {"method": TEXT, "deps": None, "why": "the engine route is turned off (PBIK_ENGINE_DEPS)",
+                "fingerprint": fp}
+    try:
+        if runner is None:
+            from . import slicerfit as SF
+            port = SF.require_port(port)
+        name = "PBIK_Deps_" + uuid.uuid4().hex[:12]
+        from .slicerfit import kit_temp
+        tf, of = kit_temp() / f"{name}.tmsl.json", kit_temp() / f"{name}.out.json"
+        tf.write_text(json.dumps(tmsl(c, name, planned)), encoding="utf-8")
+        try:
+            got = (runner or _run_ps)(port, tf, name, of, timeout)
+        finally:
+            for x in (tf, of):
+                try:
+                    x.unlink()
+                except OSError:
+                    pass
+    except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as e:
+        why = str(e).strip() or type(e).__name__
+        return {"method": TEXT, "deps": None, "why": f"Desktop's engine wasn't available ({why[:160]})",
+                "fingerprint": fp}
+    if got.get("method") not in ("engine", "engine-dmv") or not got.get("rows"):
+        return {"method": TEXT, "deps": None, "fingerprint": fp, "notes": got.get("notes", []),
+                "why": "the engine gave no dependency rows" + (f" ({got['notes'][-1]})" if got.get("notes") else "")}
+    deps = parse(got["rows"], c)
+    bad = {str(x).casefold() for x in got.get("errors") or []}
+    for k in [k for k in deps if k[0] in ("measure", "column") and k[2].casefold() in bad]:
+        deps.pop(k)                              # the engine couldn't resolve it: its rows may be partial; text instead
+    res = {"method": got["method"], "version": got.get("version", ""), "notes": got.get("notes", []),
+           "unresolved": sorted(got.get("errors") or []), "deps": deps, "fingerprint": fp}
+    f.write_text(json.dumps(dict(res, deps=to_json(deps))), encoding="utf-8")
+    return dict(res, cached=False)
+
+
+def said(r):
+    """One plain line: which dependency method the slice used."""
+    if r["method"] == TEXT:
+        return f"Dependencies read from the DAX text (fallback): {r.get('why', '')}."
+    how = "INFO.CALCDEPENDENCY" if r["method"] == ENGINE else "the DISCOVER_CALC_DEPENDENCY view"
+    v = f", engine {r['version']}" if r.get("version") else ""
+    return f"Dependencies read from the Power BI engine with no data ({how}{v}" + \
+        (", cached" if r.get("cached") else "") + ")."

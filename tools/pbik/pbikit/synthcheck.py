@@ -57,37 +57,94 @@ def _fix(c, g, values, results):
     return said
 
 
-def _check(c, g, names):
+TIME_LIMIT_S = 300          # v1.13.7: the whole model step (slice, generate, check, fix) stops at 5 minutes
+
+
+def _check(c, g, names, deadline=None, reuse=None):
     """Make the rows in memory and run the measures, fixing blanks in `g` (made-up values) up to ROUNDS times.
-    Returns (results, fixes)."""
-    fixes, results = [], []
-    for _ in range(ROUNDS):
+    `reuse` {measure: result}: results still valid (their key unchanged), not run again. Stops at `deadline`
+    (time.monotonic()). Returns (results, fixes, limits): limits are plain lines for every limit reached."""
+    fixes, results, limits = [], [], []
+    reuse = dict(reuse or {})
+    todo = [n for n in names if n not in reuse]
+    if not todo:
+        return [reuse[n] for n in names], fixes, limits
+    for k in range(ROUNDS):
         cc = copy.deepcopy(c)
         gg = copy.deepcopy(g)
         G.calculated_tables(cc, gg)
         values = G.generate_values(cc, gg)
-        results = DE.run(cc, gg, values, names)
-        if not any(r["status"] == "blank" for r in results):
+        got = {r["measure"]: r for r in DE.run(cc, gg, values, todo, deadline)}
+        results = [reuse.get(n) or got[n] for n in names]
+        if not any(r["status"] == "blank" and not r.get("limit") for r in got.values()):
             break
-        said = _fix(cc, g, values, results)
+        if deadline is not None and time.monotonic() > deadline:
+            limits.append("the time limit stopped the automatic fixes")
+            break
+        said = _fix(cc, g, values, list(got.values()))
         if not said:
             break
         fixes += said
-    return results, fixes
+        if k == ROUNDS - 1:
+            left = [r["measure"] for r in got.values() if r["status"] == "blank"]
+            limits.append(f"{ROUNDS} automatic fix rounds used (the limit)" + (f"; still blank: {', '.join(left)}"
+                                                                                if left else ""))
+            cc = copy.deepcopy(c)                       # the last fix, checked once more (no further fix)
+            gg = copy.deepcopy(g)
+            G.calculated_tables(cc, gg)
+            values = G.generate_values(cc, gg)
+            got = {r["measure"]: r for r in DE.run(cc, gg, values, todo, deadline)}
+            results = [reuse.get(n) or got[n] for n in names]
+    if any(r.get("why") == DE.TIME_LIMIT for r in results):
+        n = sum(1 for r in results if r.get("why") == DE.TIME_LIMIT)
+        limits.append(f"the {TIME_LIMIT_S // 60}-minute limit was reached: {n} measure(s) left unchecked")
+    if any(r.get("limit") for r in results):
+        limits.append(f"the selection cap ({DE.COMBO_MAX_TRIES:,} combinations a measure) was reached")
+    return results, fixes, list(dict.fromkeys(limits))
 
 
-def run(root, layout=None, contract=None, write=True, force=False):
+def measure_keys(c, g, names, deps=None):
+    """v1.13.7, rebuild only what changed: {measure: key}. A key changes when the measure's own DAX (or a measure,
+    column or table it reaches) changes, or when the made-up rows it can see change (the slice's columns, hints,
+    seed, dates, the filter values the model names, the generator). An unchanged key reuses the last result."""
+    import hashlib
+    planned = g.get("plannedMeasures") or {}
+    lits, _ = SV.filter_literals(c, SV.model_exprs(c, g), list(g.get("slice") or c["tables"]))
+    common = {"slice": {t: e["columns"] for t, e in (g.get("slice") or {}).items()}, "hints": g.get("hints"),
+              "seed": g.get("seed"), "dates": g.get("dateRange"), "gen": G.GEN_VERSION, "rels": c["relationships"],
+              "lits": sorted([f"{t}[{col}]", e["values"], e["nums"]] for (t, col), e in lits.items()),
+              "planned": g.get("plannedColumns")}
+    out = {}
+    for n in names:
+        sl, _ = S.slice_contract(c, {"visuals": [{"bindings": {"Values": [f"[{n}]"]}}]}, planned, deps)
+        body = {"common": common, "closure": sl, "dax": sorted(
+            [t, m, (c["tables"].get(t, {}).get("measures", {}).get(m) or planned.get(m) or {}).get("expression")]
+            for t, e in sl.items() for m in e["measures"]),
+            "cols": sorted([t, x, c["tables"][t]["columns"].get(x)] for t, e in sl.items() if t in c["tables"]
+                           for x in e["columns"])}
+        out[n] = hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    return out
+
+
+def run(root, layout=None, contract=None, write=True, force=False, deadline=None, engine=True):
     """Generate the made-up rows in memory and run the measures on them, fixing what can be fixed. Returns the result
-    {tables, relationships, measures, value, blank, error, unchecked, seconds, results, fixes, lines}."""
+    {tables, relationships, measures, value, blank, error, unchecked, seconds, results, fixes, limits, dependencies,
+    reused, lines}. v1.13.7: the slice follows the engine's dependency map when Desktop is open (else the DAX text,
+    said); measures whose key is unchanged since the last check are not run again; hard limits (3 fix rounds, the
+    time limit, the selection cap) stop the check and are listed, never looped."""
     t0 = time.time()
+    deadline = deadline if deadline is not None else time.monotonic() + TIME_LIMIT_S
     root = pathlib.Path(root)
     c = copy.deepcopy(contract or S.load_contract(root, need_approval=False))
     gf = S.specs(root) / "generate.json"
     g = S.read_json(gf) or {"seed": 1, "hints": {}, "plannedMeasures": {}, "deviations": []}
     g0 = json.dumps(g, sort_keys=True, default=str)
     S.with_planned_columns(c, g)
+    dep = {"method": "whole model", "deps": None}
     if layout and pathlib.Path(layout).exists():
-        sl, _ = S.slice_contract(c, S.read_json(layout), g.get("plannedMeasures"))
+        if engine:
+            dep = S.deps_for(c, g.get("plannedMeasures"), timeout=max(5, min(120, int(deadline - time.monotonic()))))
+        sl, _ = S.slice_contract(c, S.read_json(layout), g.get("plannedMeasures"), dep.get("deps"))
         names = [m for e in sl.values() for m in e["measures"]]
     else:                                            # before a plan: the whole model, every measure
         sl = _whole_slice(c)
@@ -107,7 +164,11 @@ def run(root, layout=None, contract=None, write=True, force=False):
     old = S.read_json(check_file(root))
     if old and old.get("stamp") == stamp and not force:
         return dict(old, cached=True)
-    results, fixes = _check(c, g, names)
+    keys = measure_keys(c, g, names, dep.get("deps"))
+    reuse = {} if force or not old else {
+        r["measure"]: dict(r, reused=True) for r in old.get("results", [])
+        if r["status"] == "value" and (old.get("keys") or {}).get(r["measure"]) == keys.get(r["measure"])}
+    results, fixes, limits = _check(c, g, names, deadline, reuse)
     count = lambda s: sum(1 for r in results if r["status"] == s)      # noqa: E731
     rels = [r for r in c["relationships"] if S.split_field(r["from"])[0] in sl and S.split_field(r["to"])[0] in sl]
     res = {"stamp": _stamp(c, g), "contractHash": S.content_hash(S.load_contract(root, need_approval=False))
@@ -115,6 +176,8 @@ def run(root, layout=None, contract=None, write=True, force=False):
            "tables": len(sl), "relationships": len(rels), "measures": len(results), "value": count("value"),
            "blank": count("blank"), "error": count("error"), "unchecked": count("not checked"),
            "seconds": round(time.time() - t0, 1), "results": results, "fixes": fixes, "skipped": skipped,
+           "limits": limits, "dependencies": dep["method"], "dependencyNote": _dep_line(dep),
+           "reused": sum(1 for r in results if r.get("reused")), "keys": keys,
            "scope": "report" if layout and pathlib.Path(layout).exists() else "model"}
     res["lines"] = lines(res)
     if write:
@@ -125,6 +188,13 @@ def run(root, layout=None, contract=None, write=True, force=False):
                 S.write_json(gf, saved)
         S.write_json(check_file(root), {k: v for k, v in res.items()})
     return res
+
+
+def _dep_line(dep):
+    if dep["method"] == "whole model":
+        return None
+    from . import enginedeps as E
+    return E.said(dep)
 
 
 def skipped_measures(c, g, sl, names, dropped=()):
@@ -207,6 +277,57 @@ def summary_line(root, c):
     return x["lines"][0]
 
 
+# ---------------------------------------------------------------- v1.13.7: the one model step
+def make(root, layout=None, name=None, force=False, limit_s=TIME_LIMIT_S):
+    """Slice, generate, check and fix as one step: the agent reads only its short lines, never steps through DAX.
+    Runs the check (engine dependencies, made-up rows in memory, up to 3 fix rounds, reuse of unchanged measures),
+    then, with `name` and an approved contract, writes <name>.SemanticModel once from the fixed values (only when what
+    it is made from changed). Everything stops at `limit_s` seconds and lists what's left. Records the time in the
+    project log. Returns the check result with `lines` (short_lines) and `written`."""
+    t0 = time.time()
+    deadline = time.monotonic() + limit_s
+    root = pathlib.Path(root)
+    res = run(root, layout, force=force, deadline=deadline)
+    res = dict(res, limits=list(res.get("limits") or []))
+    written = None
+    if name and layout and pathlib.Path(layout).exists():
+        try:
+            S.load_contract(root)                   # approved, else nothing is written
+            if time.monotonic() > deadline:
+                res["limits"].append(f"the {limit_s // 60}-minute limit was reached before the model was written")
+            else:
+                folder = root / f"{name}.SemanticModel"
+                from . import dataclass_ as DC
+                if folder.exists() and not DC.is_synthetic(folder):
+                    written = "not written: that folder is the person's own model"
+                else:
+                    g, missing = S.slice_(root, layout)
+                    f = folder / "definition" / "model.tmdl"
+                    stamp = G.plan_stamp(S.read_json(S.specs(root) / "generate.json", {}))
+                    if missing:
+                        written = "not written: the plan uses fields the model doesn't have: " + ", ".join(missing)
+                    elif f.exists() and f"{G.PLAN_MARK} = {stamp}" in f.read_text(encoding="utf-8"):
+                        written = "unchanged"
+                    else:
+                        G.generate(root, name)
+                        errs, _ = G.verify(root, folder)
+                        written = "written" if not errs else "written, but it doesn't match the contract: " +                             "; ".join(errs[:3])
+        except S.ContractError as e:
+            written = f"not written: {e}"
+    res["seconds"] = round(time.time() - t0, 1)
+    res["written"] = written
+    res["lines"] = short_lines(res) + ([] if written in (None, "written", "unchanged") else [f"model: {written}"])
+    try:
+        from . import selfhelp as SH
+        SH.EXTRA.update({"seconds": res["seconds"], "tables": res["tables"], "relationships": res["relationships"],
+                         "measures": res["measures"], "ok": res["value"], "blank": res["blank"],
+                         "error": res["error"], "unchecked": res["unchecked"], "reused": res.get("reused", 0),
+                         "dependencies": res.get("dependencies"), "limits": len(res["limits"])})
+    except Exception:                                 # noqa: BLE001  the log never breaks the step
+        pass
+    return res
+
+
 # ---------------------------------------------------------------- v1.13.6: the slice check
 def wireframe_refs(path):
     """A layout-like dict of the fields a wireframe names: a layout.json as it is; an HTML wireframe's visible text
@@ -222,14 +343,16 @@ def wireframe_refs(path):
     return {"visuals": [{"bindings": {"Values": [words]}}]}, words
 
 
-def slice_check(source, measures=None, wireframe=None, out=None):
+def slice_check(source, measures=None, wireframe=None, out=None, engine=True):
     """Build only the slice the named measures (or a wireframe's fields) need from a model (a TMDL script, a
     .SemanticModel folder or a model.bim), make its rows in memory and evaluate each measure, picking 2-3 selections
     when needed. Nothing is written and no value is shown: pass / blank / error with the likely cause and the time.
     No report or project needed. Returns {tables, columns, relationships, results, missing, seconds, lines}."""
     t0 = time.time()
+    deadline = time.monotonic() + TIME_LIMIT_S
     said = []
     c = S.build_contract(source, notes=said.append)
+    dep = S.deps_for(c) if engine else {"method": "text", "deps": None, "why": "the engine route wasn't asked for"}
     if wireframe:
         layout, words = wireframe_refs(wireframe)
         if words is not None:                        # measure names written out in an HTML wireframe
@@ -239,7 +362,7 @@ def slice_check(source, measures=None, wireframe=None, out=None):
             layout["visuals"].append({"bindings": {"Values": [f"[{m}]" for m in named]}})
     else:
         layout = {"visuals": [{"bindings": {"Values": [f"[{m.strip().strip('[]')}]" for m in measures or []]}}]}
-    sl, missing = S.slice_contract(c, layout)
+    sl, missing = S.slice_contract(c, layout, None, dep.get("deps"))
     if wireframe and words is not None:
         missing = []                                 # prose in a wireframe is not a list of fields
     top = [m for t, e in sl.items() for m in e["measures"]]
@@ -253,11 +376,12 @@ def slice_check(source, measures=None, wireframe=None, out=None):
         top = [m for m in top if m.casefold() in want]
     g = {"seed": 1, "hints": {}, "plannedMeasures": {}, "deviations": [], "slice": sl, "dateRange": SV.default_range()}
     SV.fit_dates(c, g)
-    results, fixes = _check(c, g, top) if top else ([], [])
+    results, fixes, limits = _check(c, g, top, deadline) if top else ([], [], [])
     rels = [r for r in c["relationships"] if S.split_field(r["from"])[0] in sl and S.split_field(r["to"])[0] in sl]
     res = {"model": c["model"], "tables": len(sl), "modelTables": len(c["tables"]),
            "columns": sum(len(e["columns"]) for e in sl.values()), "relationships": len(rels),
-           "results": results, "fixes": fixes, "missing": missing, "seconds": round(time.time() - t0, 1)}
+           "results": results, "fixes": fixes, "missing": missing, "seconds": round(time.time() - t0, 1),
+           "limits": limits, "dependencies": dep["method"], "dependencyNote": _dep_line(dep)}
     res["lines"] = slice_lines(res) + said
     return res
 
@@ -285,4 +409,37 @@ def slice_lines(res):
         out.append(line)
     for x in res["missing"]:
         out.append(f"not found   {x}: not in the model")
+    for x in res.get("limits") or []:
+        out.append(f"limit       {x}")
+    if res.get("dependencyNote"):
+        out.append(res["dependencyNote"])
+    return out
+
+
+def short_lines(res):
+    """v1.13.7: one short summary line (tables, relationships, measures OK / blank, time, how dependencies were read),
+    then details for failures only: blank, failing and unchecked measures, and every limit reached."""
+    n = {s: sum(1 for r in res["results"] if r["status"] == s) for s in ("value", "blank", "error", "not checked")}
+    pl = lambda k, w: f"{k} {w}" + ("" if k == 1 else "s")             # noqa: E731
+    how = {"engine": "engine", "engine-dmv": "engine", "text": "DAX text", "whole model": "whole model"}.get(
+        res.get("dependencies"), res.get("dependencies") or "DAX text")
+    head = (f"Made-up model: {pl(res['tables'], 'table')}, {pl(res['relationships'], 'relationship')}; "
+            f"{pl(len(res['results']), 'measure')}: {n['value']} OK, {n['blank']} blank, {n['error']} error"
+            + (f", {n['not checked']} not checked" if n["not checked"] else "")
+            + f" ({res['seconds']} s; dependencies: {how}"
+            + (f"; {res['reused']} reused" if res.get("reused") else "") + ").")
+    out = [head]
+    for r in res["results"]:
+        if r["status"] == "blank":
+            out.append(f"blank: {r['measure']}: {r.get('why') or DE.UNKNOWN_CAUSE}")
+        elif r["status"] == "error":
+            out.append(f"error: {r['measure']}: {r.get('why') or DE.UNKNOWN_CAUSE}")
+        elif r["status"] == "not checked":
+            out.append(f"not checked: {r['measure']}: {r.get('why') or ''}")
+    for x in res.get("missing") or []:
+        out.append(f"not found: {x}")
+    for x in res.get("limits") or []:
+        out.append(f"limit: {x}")
+    if res.get("dependencies") == "text" and res.get("dependencyNote"):
+        out.append(res["dependencyNote"])
     return out
