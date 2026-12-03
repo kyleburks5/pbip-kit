@@ -717,8 +717,13 @@ class Index:
             return self.planned[p].get("table", "_Measures"), p, True
         return None
 
-    def resolve(self, table, name):
-        """('column', table, name) / ('measure', table, name) / ('planned', table, name) / None."""
+    def resolve(self, table, name, home=None):
+        """('column', table, name) / ('measure', table, name) / ('planned', table, name) / None. v1.13.6: a name with
+        no table in a calculated column (`home`) is that table's own column first, as in DAX."""
+        if not table and home:
+            t, col = self.column(home, name)
+            if col:
+                return "column", t, col
         if table:
             t, col = self.column(table, name)
             if col:
@@ -729,8 +734,9 @@ class Index:
         return None
 
 
-def _expr_refs(ix, expr, slice_):
-    """Add what a DAX expression uses to the slice; return newly added measures (to follow)."""
+def _expr_refs(ix, expr, slice_, home=None):
+    """Add what a DAX expression uses to the slice; return newly added measures (to follow). `home`: the table of a
+    calculated column, where a bare [Name] is looked up first."""
     refs, variables, strings = tmdl.references(expr)
     new = []
     code = tmdl.strip_dax(expr or "")[0]
@@ -741,7 +747,7 @@ def _expr_refs(ix, expr, slice_):
     for table, name in refs:
         if table and N.ci_in(table, variables):
             continue
-        hit = ix.resolve(table, name)
+        hit = ix.resolve(table, name, home)
         if not hit:
             continue
         kind, t, n = hit
@@ -816,7 +822,7 @@ def slice_contract(c, layout, planned=None):
                 done_cols.add((col_owner, cn))
                 grew = True
                 if cols.get(cn, {}).get("expression"):
-                    todo += _expr_refs(ix, cols[cn]["expression"], out)
+                    todo += _expr_refs(ix, cols[cn]["expression"], out, home=col_owner)
                 sb = cols.get(cn, {}).get("sortBy")
                 if sb and N.find(cols, sb) and N.find(cols, sb) not in out[col_owner]["columns"]:
                     out[col_owner]["columns"].append(N.find(cols, sb))

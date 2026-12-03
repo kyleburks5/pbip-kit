@@ -77,9 +77,13 @@ def _value(x):
     return None
 
 
-def _resolve(c, scope, table, col):
-    """(table, column) in the contract for a reference, or None (an unqualified [x]: the one table in scope that has
-    it)."""
+def _resolve(c, scope, table, col, home=None):
+    """(table, column) in the contract for a reference, or None (an unqualified [x]: in a calculated column its own
+    table's column first (v1.13.6), else the one table in scope that has it)."""
+    if not table and home in c["tables"]:
+        cn = N.find(c["tables"][home]["columns"], col)
+        if cn:
+            return home, cn
     if table:
         t = N.find(c["tables"], tmdl.unquote(table))
         cn = N.find(c["tables"][t]["columns"], col) if t else None
@@ -97,7 +101,8 @@ def filter_literals(c, exprs, scope):
     out, refused = {}, []
 
     def add(where, ref, val, op="="):
-        hit = _resolve(c, scope, ref[0], ref[1])
+        home = re.match(r"column (.+)\[[^\]]+\]$", where or "")
+        hit = _resolve(c, scope, ref[0], ref[1], home.group(1) if home else None)
         if not hit or val is None:
             return
         kind = P.looks_personal(val) if isinstance(val, str) else None
