@@ -169,7 +169,7 @@ def lines(res):
         if r["status"] == "value" and " and " in (r.get("when") or ""):     # v1.13.6: needs picks together
             out.append(f"{r['measure']} returns a value when {r['when']} (picked together).")
         if r["status"] == "blank":
-            out.append(f"{r['measure']} is blank: {r.get('why', '')}.")
+            out.append(f"{r['measure']} is blank: {r.get('why') or DE.UNKNOWN_CAUSE}.")
         elif r["status"] == "error":
             out.append(f"{r['measure']} fails: {r.get('why', '')}.")
         elif r["status"] == "not checked":
@@ -192,7 +192,7 @@ def problem_lines(res):
         by = {}
         for r in res.get("results", []):
             if r["status"] == status:
-                why = r.get("why") or "unknown"
+                why = r.get("why") or DE.UNKNOWN_CAUSE
                 by.setdefault(f"it {why}" if status == "not checked" else why, []).append(r["measure"])
         for why, ms in by.items():
             out.append(f"{pl(len(ms))} {says}: {', '.join(ms)}. Reason: {why}.")
@@ -277,9 +277,9 @@ def slice_lines(res):
         if r["status"] == "value" and r.get("when"):
             line += f": when {r['when']}"
         elif r["status"] == "blank":
-            line += f": likely cause: {r.get('why', 'unknown')}"
+            line += f": likely cause: {r.get('why') or DE.UNKNOWN_CAUSE}"
         elif r["status"] == "error":
-            line += f": likely cause: {r.get('why', 'unknown')}"
+            line += f": likely cause: {r.get('why') or DE.UNKNOWN_CAUSE}"
         elif r["status"] == "not checked":
             line += f": it {r.get('why', '')}"
         out.append(line)

@@ -1430,8 +1430,12 @@ def _with_selection(m, eng, expr):
     return None
 
 
+UNKNOWN_CAUSE = "cause couldn't be determined"       # v1.13.7: honest, never a default guess
+
+
 def why_blank(c, g, values, expr):
-    """A plain reason a measure is blank on the made-up rows, when one can be read from its filters."""
+    """A plain reason a measure is blank on the made-up rows, only when one can be shown from the rows: a filter value
+    missing from its column, or a table it reads with no rows. Otherwise (v1.13.7) UNKNOWN_CAUSE, never a guess."""
     from . import synthvalues as SV
     lits, _ = SV.filter_literals(c, [("m", expr)], list(g.get("slice") or c["tables"]))
     for (t, col), e in lits.items():
@@ -1439,4 +1443,9 @@ def why_blank(c, g, values, expr):
         miss = [v for v in e["values"] if v not in have]
         if have and miss:
             return f"{t}[{col}] has no row with {', '.join(map(str, miss[:3]))}"
-    return "every filter it uses leaves no rows in the made-up data"
+    code = tmdl.strip_dax(expr or "")[0]
+    for t, cols in values.items():
+        if not any(cols.values()) and re.search(r"(?<![\w\[])(?:'" + re.escape(t.replace("'", "''")) + r"'|"
+                                                 + re.escape(t) + r")(?![\w])", code):
+            return f"{t} has no rows in the made-up data"
+    return UNKNOWN_CAUSE
