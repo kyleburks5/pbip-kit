@@ -87,5 +87,73 @@ class Skipped(Tmp):
         self.assertFalse(any(" is blank" in x for x in res["lines"]))
 
 
+# ---------------------------------------------------------------- 4: the slice check
+WHOLE = HERE / "synth_whole" / "model.tmdl"
+
+
+class SliceCheck(Tmp):
+    def test_measures_only_their_slice(self):
+        from pbikit import synthcheck as SC
+        res = SC.slice_check(WHOLE, ["Total Paid", "[Female Members]", "Nope"])
+        self.assertEqual([r["measure"] for r in res["results"]], ["Total Paid", "Female Members"])
+        self.assertTrue(all(r["status"] == "value" for r in res["results"]))
+        self.assertLess(res["tables"], res["modelTables"])               # never the whole model
+        self.assertEqual(res["missing"], ["[Nope]"])
+        text = " | ".join(res["lines"])
+        self.assertIn("2 pass, 0 blank, 0 error", text)
+        for r in res["results"]:
+            if abs(r["value"]) >= 100:
+                self.assertNotIn(str(round(r["value"])), text)           # no values shown
+        self.assertEqual(list(self.root.rglob("*.json")), [])            # nothing written
+
+    def test_html_wireframe(self):
+        from pbikit import synthcheck as SC
+        wf = self.root / "wire.html"
+        wf.write_text('<html><body><div data-id="P1-V01"><h3>Total Paid</h3></div>'
+                      '<div data-id="P1-V02" data-measure="Readmit Rate">rate</div><p>Spouse Paid by month</p>'
+                      '<style>.x{}</style></body></html>', encoding="utf-8")
+        res = SC.slice_check(WHOLE, wireframe=wf)
+        self.assertEqual(sorted(r["measure"] for r in res["results"]), ["Readmit Rate", "Spouse Paid", "Total Paid"])
+        self.assertTrue(all(r["status"] == "value" for r in res["results"]), res["lines"])
+
+    def test_two_picks_named(self):
+        from pbikit import synthcheck as SC
+        f = self.root / "toggles.tmdl"
+        f.write_text(TOGGLE_SCRIPT, encoding="utf-8")
+        res = SC.slice_check(f, ["Both"])
+        self.assertEqual(res["results"][0]["status"], "value", res["lines"])
+        self.assertIn(" and ", res["lines"][1])
+
+
+TOGGLE_SCRIPT = """createOrReplace
+
+	table T
+		column Num
+			dataType: int64
+			sourceColumn: Num
+
+		measure Both = IF ( NOT ISBLANK ( SELECTEDVALUE ( Show[Show] ) ) && NOT ISBLANK ( SELECTEDVALUE ( Mode[Mode] ) ), COUNTROWS ( T ) )
+
+		partition T = m
+			source = Sql.Database("example.invalid", "db")
+
+	table Show
+		column Show
+			dataType: string
+			sourceColumn: Show
+
+		partition Show = m
+			source = Sql.Database("example.invalid", "db")
+
+	table Mode
+		column Mode
+			dataType: string
+			sourceColumn: Mode
+
+		partition Mode = m
+			source = Sql.Database("example.invalid", "db")
+"""
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

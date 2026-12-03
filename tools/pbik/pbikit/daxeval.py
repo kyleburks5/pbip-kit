@@ -10,7 +10,7 @@ SUMMARIZE, DISTINCT / VALUES). A measure using anything else is "not checked her
 It is a check, not Power BI: it reads every measure at the grand total (and, when that is blank by design, with one
 value picked on the column a measure selects on), and it treats ALLSELECTED as ALL.
 """
-import datetime as dt, math, re
+import datetime as dt, math, re, time
 
 from . import tmdl
 
@@ -1346,6 +1346,7 @@ def run(c, g, values, names):
         if not hit:
             out.append(dict(res, status="error", why="the measure isn't in the made-up model"))
             continue
+        t0 = time.perf_counter()
         try:
             v = eng.measure(hit[1], Ctx())
             if v is None or (isinstance(v, float) and math.isnan(v)):
@@ -1361,6 +1362,7 @@ def run(c, g, values, names):
         except (DaxError, ZeroDivisionError, TypeError, ValueError, KeyError, IndexError, OverflowError,
                 RecursionError) as e:
             out.append(dict(res, status="error", why=str(e) or type(e).__name__))
+        out[-1]["seconds"] = round(time.perf_counter() - t0, 3)     # v1.13.6: per measure (slice check)
     return out
 
 

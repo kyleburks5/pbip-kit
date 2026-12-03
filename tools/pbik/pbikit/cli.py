@@ -486,6 +486,13 @@ def _main(argv=None):
     syk.add_argument("--layout", help="layout.json: check the measures the report uses (default: every measure)")
     syk.add_argument("--root", default=".")
     syk.add_argument("--force", action="store_true", help="check again even if nothing changed")
+    syq = sys_.add_parser("slice-check", help="v1.13.6: build only the slice some measures (or a wireframe) need from a "
+                                              "model script, folder or model.bim and check each measure; no report "
+                                              "needed, nothing written, no values shown")
+    syq.add_argument("source", help="a TMDL script, a .SemanticModel folder (or its definition/) or a model.bim")
+    syqg = syq.add_mutually_exclusive_group(required=True)
+    syqg.add_argument("--measures", nargs="+", help="measure names (one argument each; quote names with spaces)")
+    syqg.add_argument("--wireframe", help="a wireframe (HTML) or layout.json: the measures it names")
     syv = sys_.add_parser("verify", help="the synthetic model against the contract slice")
     syv.add_argument("model")
     syv.add_argument("--root", default=".")
@@ -1851,6 +1858,12 @@ def synth_cmd(args):
             for x in res["lines"]:
                 print(x)
             return 1 if res["blank"] or res["error"] else 0
+        if args.sub == "slice-check":
+            from . import synthcheck as SC
+            res = SC.slice_check(args.source, args.measures, args.wireframe)
+            for x in res["lines"]:
+                print(x)
+            return 1 if any(r["status"] in ("blank", "error") for r in res["results"]) or res["missing"] else 0
         errs, notes = G.verify(args.root, args.model)
         for x in notes:
             print(f"note  {x}")

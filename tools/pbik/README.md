@@ -833,6 +833,19 @@ rounds, before the approval window opens; the window shows one line: tables buil
 checked, time taken. A measure using something the evaluator can't run is "not checked", said plainly. The result is
 kept in design/specs/synth-check.json and in the remembered pack, so the next project on the same model reuses it.
 Exit 1 when a measure is still blank or errors.
+v1.13.6: a measure still blank at the total is tried with one value picked on each column it selects on, then with one
+value on 2 or 3 of them together (columns with 12 values or fewer: toggles, slicers, headers); the result names the
+picks. Every measure the check didn't run is listed with its reason (not used by the report; its table left out), so
+skipped is never read as blank.
+
+### `synth slice-check <source> (--measures <name> ... | --wireframe <file>)`
+
+v1.13.6. Builds only the slice the named measures (or the measures a wireframe or layout.json names) need: the
+tables, columns and relationships they depend on, never the whole model. Makes its rows in memory, evaluates each
+measure (with 2-3 picks together when needed) and lists pass / blank / error / not found with the likely cause and the
+time each took. No report or project needed; nothing is written and no value is shown. Real builds keep using the
+report's slice (`synth slice`). The source is a TMDL script, a .SemanticModel folder (or its definition/) or a
+model.bim. Exit 1 when a measure is blank, fails or isn't in the model.
 
 ### `bind check | prepare | live | local <Report>`
 

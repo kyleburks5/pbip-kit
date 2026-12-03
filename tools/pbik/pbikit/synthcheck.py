@@ -57,6 +57,25 @@ def _fix(c, g, values, results):
     return said
 
 
+def _check(c, g, names):
+    """Make the rows in memory and run the measures, fixing blanks in `g` (made-up values) up to ROUNDS times.
+    Returns (results, fixes)."""
+    fixes, results = [], []
+    for _ in range(ROUNDS):
+        cc = copy.deepcopy(c)
+        gg = copy.deepcopy(g)
+        G.calculated_tables(cc, gg)
+        values = G.generate_values(cc, gg)
+        results = DE.run(cc, gg, values, names)
+        if not any(r["status"] == "blank" for r in results):
+            break
+        said = _fix(cc, g, values, results)
+        if not said:
+            break
+        fixes += said
+    return results, fixes
+
+
 def run(root, layout=None, contract=None, write=True, force=False):
     """Generate the made-up rows in memory and run the measures on them, fixing what can be fixed. Returns the result
     {tables, relationships, measures, value, blank, error, unchecked, seconds, results, fixes, lines}."""
@@ -88,19 +107,7 @@ def run(root, layout=None, contract=None, write=True, force=False):
     old = S.read_json(check_file(root))
     if old and old.get("stamp") == stamp and not force:
         return dict(old, cached=True)
-    fixes, results, values = [], [], {}
-    for _ in range(ROUNDS):
-        cc = copy.deepcopy(c)
-        gg = copy.deepcopy(g)
-        G.calculated_tables(cc, gg)
-        values = G.generate_values(cc, gg)
-        results = DE.run(cc, gg, values, names)
-        if not any(r["status"] == "blank" for r in results):
-            break
-        said = _fix(cc, g, values, results)
-        if not said:
-            break
-        fixes += said
+    results, fixes = _check(c, g, names)
     count = lambda s: sum(1 for r in results if r["status"] == s)      # noqa: E731
     rels = [r for r in c["relationships"] if S.split_field(r["from"])[0] in sl and S.split_field(r["to"])[0] in sl]
     res = {"stamp": _stamp(c, g), "contractHash": S.content_hash(S.load_contract(root, need_approval=False))
@@ -181,3 +188,83 @@ def summary_line(root, c):
     if not x or x.get("contractHash") != S.content_hash(c):
         return None
     return x["lines"][0]
+
+
+# ---------------------------------------------------------------- v1.13.6: the slice check
+def wireframe_refs(path):
+    """A layout-like dict of the fields a wireframe names: a layout.json as it is; an HTML wireframe's visible text
+    (`Table[Column]`, `[Measure]`, and measure names written out in full, matched against the model later)."""
+    p = pathlib.Path(path)
+    text = p.read_text(encoding="utf-8-sig")
+    if p.suffix.lower() == ".json":
+        return json.loads(text), None
+    import html as H, re
+    body = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
+    attrs = " ".join(re.findall(r'\bdata-(?:field|measure|fields|bind\w*)\s*=\s*"([^"]*)"', body, re.I))
+    words = H.unescape(re.sub(r"<[^>]+>", " ", body)) + " " + H.unescape(attrs)
+    return {"visuals": [{"bindings": {"Values": [words]}}]}, words
+
+
+def slice_check(source, measures=None, wireframe=None, out=None):
+    """Build only the slice the named measures (or a wireframe's fields) need from a model (a TMDL script, a
+    .SemanticModel folder or a model.bim), make its rows in memory and evaluate each measure, picking 2-3 selections
+    when needed. Nothing is written and no value is shown: pass / blank / error with the likely cause and the time.
+    No report or project needed. Returns {tables, columns, relationships, results, missing, seconds, lines}."""
+    t0 = time.time()
+    c = S.build_contract(source)
+    if wireframe:
+        layout, words = wireframe_refs(wireframe)
+        if words is not None:                        # measure names written out in an HTML wireframe
+            low = " " + " ".join(words.split()).casefold() + " "
+            named = [m for tb in c["tables"].values() for m in tb["measures"]
+                     if f" {m.casefold()} " in low or f"[{m.casefold()}]" in low]
+            layout["visuals"].append({"bindings": {"Values": [f"[{m}]" for m in named]}})
+    else:
+        layout = {"visuals": [{"bindings": {"Values": [f"[{m.strip().strip('[]')}]" for m in measures or []]}}]}
+    sl, missing = S.slice_contract(c, layout)
+    if wireframe and words is not None:
+        missing = []                                 # prose in a wireframe is not a list of fields
+    top = [m for t, e in sl.items() for m in e["measures"]]
+    if measures:
+        want = {m.strip().strip("[]").casefold() for m in measures}
+        top = [m for m in top if m.casefold() in want]
+    else:
+        ix = S.Index(c)
+        hits = [ix.resolve(t, n) for t, n in S.layout_refs(layout)]
+        want = {h[2].casefold() for h in hits if h and h[0] == "measure"}
+        top = [m for m in top if m.casefold() in want]
+    g = {"seed": 1, "hints": {}, "plannedMeasures": {}, "deviations": [], "slice": sl, "dateRange": SV.default_range()}
+    SV.fit_dates(c, g)
+    results, fixes = _check(c, g, top) if top else ([], [])
+    rels = [r for r in c["relationships"] if S.split_field(r["from"])[0] in sl and S.split_field(r["to"])[0] in sl]
+    res = {"model": c["model"], "tables": len(sl), "modelTables": len(c["tables"]),
+           "columns": sum(len(e["columns"]) for e in sl.values()), "relationships": len(rels),
+           "results": results, "fixes": fixes, "missing": missing, "seconds": round(time.time() - t0, 1)}
+    res["lines"] = slice_lines(res)
+    return res
+
+
+def slice_lines(res):
+    pl = lambda n, w: f"{n} {w}" + ("" if n == 1 else "s")             # noqa: E731
+    n = {s: sum(1 for r in res["results"] if r["status"] == s) for s in ("value", "blank", "error", "not checked")}
+    out = [f"Slice of {res['model']}: {pl(res['tables'], 'table')} of {res['modelTables']}, "
+           f"{pl(res['columns'], 'column')}, {pl(res['relationships'], 'relationship')}; "
+           f"{pl(len(res['results']), 'measure')} checked: {n['value']} pass, {n['blank']} blank, {n['error']} error"
+           + (f", {n['not checked']} not checked here" if n["not checked"] else "") + f" ({res['seconds']} s)."]
+    for x in res["fixes"]:
+        out.append(f"Fixed in the made-up data: {x}.")
+    word = {"value": "pass", "blank": "blank", "error": "error", "not checked": "not checked"}
+    for r in res["results"]:
+        line = f"{word[r['status']]:11} {r['measure']} ({r.get('seconds', 0):.2f} s)"
+        if r["status"] == "value" and r.get("when"):
+            line += f": when {r['when']}"
+        elif r["status"] == "blank":
+            line += f": likely cause: {r.get('why', 'unknown')}"
+        elif r["status"] == "error":
+            line += f": likely cause: {r.get('why', 'unknown')}"
+        elif r["status"] == "not checked":
+            line += f": it {r.get('why', '')}"
+        out.append(line)
+    for x in res["missing"]:
+        out.append(f"not found   {x}: not in the model")
+    return out
