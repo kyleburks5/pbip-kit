@@ -117,6 +117,11 @@ def read_model(source):
     p = pathlib.Path(source)
     if p.is_dir():
         model = tmdl.load(p)
+        if not model.tables:                    # the folder around the model: one model folder inside it is the model
+            inner = sorted({d.parent for d in p.rglob("tables") if d.is_dir() and len(d.relative_to(p).parts) <= 4})
+            if len(inner) == 1:
+                p = inner[0].parent if inner[0].name == "definition" else inner[0]
+                model = tmdl.load(p)
         folder = model.folder
         roles = _roles_tmdl(f.read_text(encoding="utf-8-sig") for f in sorted(folder.glob("roles/*.tmdl")))
         roles += _roles_tmdl(f.read_text(encoding="utf-8-sig") for f in sorted(folder.glob("*.tmdl")))

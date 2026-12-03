@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.4
+# Merge notes: v1.5 to v1.13.5
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,54 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.5 (pbik 0.36.0): the made-up model mirrors the real model
+
+From a real build on a large restricted model, where most problems came from making the made-up model. Rebuilt
+generally in the core (no work content). The rule: when a real model definition is given, its structure is copied
+exactly and only the values are invented.
+
+**Added**: tools/pbik/pbikit/synthvalues.py (filter values, real labels, years), tools/pbik/rules/labels.json (label
+library for small option tables; anything that looks personal is refused), tools/pbik/pbikit/daxeval.py (a local DAX
+evaluator for the made-up model), tools/pbik/pbikit/synthcheck.py and `pbik synth check` (every measure the report
+uses run against the made-up model before the approval window); tools/pbik/tests/test_v1135.py and the made-up
+fixture tools/pbik/tests/synth_whole/ (suite `v1135`).
+
+**Changed**:
+- Reading the script: any TMDL layout, including a whole-model script (`createOrReplace` > `database` > `model` >
+  tables), tabs or four spaces per level. A script read as 0 tables stops with a plain error.
+- Build notes, descriptions, alt text and other prose (keys ending in note, text, description, reason, caption ...)
+  are never read as field references.
+- Only the tables the report uses, plus what they depend on: bridge tables on the relationship path between used
+  tables, tables measures and calculated columns read, sort-by columns, relationship keys.
+- Every relationship keeps its direction (single / both), active or inactive state and cardinality.
+- Data types kept; a DAX-built table's column without a stated type takes its source column's type. Date tables keep
+  their dataCategory.
+- Calculated columns kept with every column they read; a multi-line formula is written under the column, never on
+  its own line.
+- DAX-built tables (year lists, column-header tables, DISTINCT lists) keep their own DAX instead of placeholder rows.
+- Sort-by IDs stay unique, one label per ID; the sort step never rewrites IDs.
+- Values the measures filter on (`"Y"`, `"Drug"`, `"Female"`, thresholds) appear in the made-up rows in realistic
+  shares; small option tables (gender, relationship, age band, HCC type, risk band ...) get real labels.
+- Years are real years (the last 5 full years by default, widened to the years the DAX names); date ID columns are
+  yyyymmdd numbers whatever their name, consistent across fact, bridge and date tables.
+- Before the approval window: every measure the report uses is run on the made-up model on this machine; a blank or
+  failing one is fixed in the made-up data and checked again (up to 3 rounds), and the window shows one line: tables
+  built, relationships copied, measures checked, time taken.
+- The approved made-up model is kept per real model with its check, and reused next time; only what changed is made
+  again. The made-up rows' version is 13: an existing made-up model is made again on its next use.
+- Fixed a mistyped pattern in the TMDL reader (which tables a measure counts or filters): slicer warnings "no
+  relationship path" no longer appear when the visual's measure reads a table the slicer filters (the regression
+  golden panel-style changed for that alone: 4 warnings to 0).
+- A model folder given one level too high (the folder around `<Name>/definition`) is read as the model inside it.
+
+**Copilot**: nothing to sync (no CLAUDE.md, rules or command changes).
+
+**At work after the import**: a real model whose approved description had DAX-built tables without types, a date
+table, or both-way / inactive relationships asks for one new approval (what is stored changed). Then "continue my
+report": the made-up model is made again and checked.
+
+**Tests**: every suite and the regression suite; the new `v1135` suite.
 
 ## v1.13.4 (pbik 0.35.0): fixes found in a real build at work
 
