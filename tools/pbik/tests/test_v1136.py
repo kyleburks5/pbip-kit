@@ -41,5 +41,28 @@ class OwnTableColumns(Tmp):
         self.assertEqual((res[0]["status"], res[0].get("value")), ("value", 2), res)
 
 
+# ---------------------------------------------------------------- 2: measures that need two selections at once
+TOGGLES = {"Show": {"columns": {"Show": {"type": "string"}}, "measures": {}, "source": "enter-data"},
+           "Mode": {"columns": {"Mode": {"type": "string"}}, "measures": {}, "source": "enter-data"}}
+TOGGLE_MEASURES = {
+    "Show Pick": {"expression": "SELECTEDVALUE ( Show[Show] )"},
+    "Mode Pick": {"expression": "SELECTEDVALUE ( Mode[Mode] )"},
+    "Both": {"expression": "IF ( NOT ISBLANK ( [Show Pick] ) && NOT ISBLANK ( [Mode Pick] ), SUM ( T[Num] ) )"}}
+
+
+class TwoSelections(Tmp):
+    def test_blank_unless_both_picked(self):
+        c = tiny(TOGGLE_MEASURES, tables=TOGGLES)
+        sl, _ = S.slice_contract(c, {"visuals": [{"bindings": {"Values": ["[Both]", "[Show Pick]", "[Mode Pick]"]}}]})
+        vals = {"T": {"Num": [1, 2, 3], "Name": ["a", "b", "c"]}, "Show": {"Show": ["Yes", "No"]},
+                "Mode": {"Mode": ["Paid", "Allowed"]}}
+        res = {r["measure"]: r for r in DE.run(c, {"slice": sl}, vals, ["Both", "Show Pick", "Mode Pick"])}
+        self.assertEqual(res["Both"]["status"], "value", res)
+        self.assertEqual(res["Both"]["value"], 6)
+        self.assertIn("Show[Show] is", res["Both"]["when"])
+        self.assertIn(" and Mode[Mode] is", res["Both"]["when"])
+        self.assertNotIn(" and ", res["Show Pick"]["when"])            # one pick is enough for these
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

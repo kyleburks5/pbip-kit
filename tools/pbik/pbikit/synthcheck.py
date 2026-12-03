@@ -135,6 +135,8 @@ def lines(res):
     for x in res.get("fixes", []):
         out.append(f"Fixed in the made-up data: {x}.")
     for r in res["results"]:
+        if r["status"] == "value" and " and " in (r.get("when") or ""):     # v1.13.6: needs picks together
+            out.append(f"{r['measure']} returns a value when {r['when']} (picked together).")
         if r["status"] == "blank":
             out.append(f"{r['measure']} is blank: {r.get('why', '')}.")
         elif r["status"] == "error":

@@ -1375,24 +1375,56 @@ def _measure_texts(m, expr, seen=None):
     return texts
 
 
-def _with_selection(m, eng, expr):
-    """(value, "when T[C] is v") with one value picked on a column the measure (or one it calls) selects on."""
-    tried = set()
+def _blank(v):
+    return v is None or (isinstance(v, float) and math.isnan(v))
+
+
+def _selectors(m, expr):
+    """[(table key, column key, [values])] a measure (or one it calls) selects on, in the order it names them."""
+    out, seen = [], set()
     for text in _measure_texts(m, expr):
         for mm in SELECTORS.finditer(tmdl.strip_dax(text)[0]):
             tk, ck = key(tmdl.unquote(mm.group(2))), key(mm.group(3))
-            if (tk, ck) in tried or tk not in m.tables:
+            if (tk, ck) in seen or tk not in m.tables:
                 continue
-            tried.add((tk, ck))
+            seen.add((tk, ck))
             try:
                 vals = list(dict.fromkeys(m.col(tk, ck)))
             except (DaxError, Unsupported):
                 continue
-            for v in sorted((x for x in vals if x is not None), key=lambda x: (str(type(x)), x), reverse=True)[:60]:
-                ctx = Ctx(filters={(tk, ck): {v}})
+            vals = sorted((x for x in vals if x is not None), key=lambda x: (str(type(x)), x), reverse=True)
+            out.append((tk, ck, vals))
+    return out
+
+
+COMBO_MAX_VALUES = 12           # v1.13.6: only toggles, slicers and headers (few values) are picked together
+COMBO_MAX_TRIES = 3000
+
+
+def _with_selection(m, eng, expr):
+    """(value, "when T[C] is v") with one value picked on a column the measure (or one it calls) selects on; then
+    (v1.13.6) one value on each of 2 or 3 such columns together, columns with 12 values or fewer: a measure that needs
+    two toggles picked at once."""
+    import itertools
+    sels = _selectors(m, expr)
+    name = lambda tk, ck: f"{m.tables[tk].name}[{m.tables[tk].names.get(ck, ck)}]"     # noqa: E731
+    for tk, ck, vals in sels:
+        for v in vals[:60]:
+            r = eng.measure(expr, Ctx(filters={(tk, ck): {v}}))
+            if not _blank(r):
+                return r, f"{name(tk, ck)} is {_text(v)}"
+    few = [s for s in sels if 0 < len(s[2]) <= COMBO_MAX_VALUES]
+    tries = 0
+    for n in (2, 3):
+        for group in itertools.combinations(few, n):
+            for picks in itertools.product(*(s[2] for s in group)):
+                tries += 1
+                if tries > COMBO_MAX_TRIES:
+                    return None
+                ctx = Ctx(filters={(s[0], s[1]): {v} for s, v in zip(group, picks)})
                 r = eng.measure(expr, ctx)
-                if r is not None and not (isinstance(r, float) and math.isnan(r)):
-                    return r, f"{m.tables[tk].name}[{m.tables[tk].names.get(ck, ck)}] is {_text(v)}"
+                if not _blank(r):
+                    return r, " and ".join(f"{name(s[0], s[1])} is {_text(v)}" for s, v in zip(group, picks))
     return None
 
 
