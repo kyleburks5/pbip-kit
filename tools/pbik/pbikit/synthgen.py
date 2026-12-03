@@ -542,7 +542,11 @@ def generate_values(c, g):
                 elif row_weights.get(tt_) and len(row_weights[tt_]) == len(pool):
                     vals[x] = r.choices(pool, weights=row_weights[tt_], k=n)    # the option table's own shares
                 else:                                  # uneven, like real data: the first keys busier (seeded order)
-                    order = sorted(range(len(pool)), key=lambda i: rng(seed, t, x, "w", str(pool[i])).random())
+                    if len(pool) > 200:                # a big pool: one seeded shuffle, not one generator per key
+                        order = list(range(len(pool)))
+                        rng(seed, t, x, "w").shuffle(order)
+                    else:
+                        order = sorted(range(len(pool)), key=lambda i: rng(seed, t, x, "w", str(pool[i])).random())
                     w = [0.0] * len(pool)
                     for rank, i in enumerate(order):
                         w[i] = 1 / (rank + 1) ** 0.8
@@ -886,7 +890,7 @@ def generate(root, name, out_folder=None, notes=None):
 
 
 PLAN_MARK = "PBIK_SynthPlan"
-GEN_VERSION = 12                                  # raise when the made-up rows change
+GEN_VERSION = 13                                  # raise when the made-up rows change (13: v1.13.5)
 
 
 def plan_stamp(g):
@@ -926,6 +930,20 @@ def ensure(root, name, layout_path, notes=None):
     errs, _ = verify(root, folder)
     if errs:
         raise ContractError("the made-up model doesn't match the contract: " + "; ".join(errs[:3]))
+    try:                                          # v1.13.5: every measure the report uses, run on the made-up rows
+        from . import synthcheck as SC
+        res = SC.run(root, layout_path)
+        if res.get("fixes"):                      # fixed in the made-up data: written again, checked again
+            S.slice_(root, layout_path)
+            generate(root, name)
+            res = SC.run(root, layout_path, force=True)
+        if notes is not None:
+            notes.extend(res["lines"])
+        from . import packs as PK                 # the kept model per real model gets the made-up-data fixes too
+        PK.remember(root, out=lambda *a: None)
+    except Exception as e:                        # noqa: BLE001  the check never stops a build; it says why
+        if notes is not None:
+            notes.append(f"the measure check didn't run: {e}")
     return "updated" if was else "made"
 
 

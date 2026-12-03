@@ -82,7 +82,7 @@ def register(project, to, kit=None, out=print, allow_repo=False):
     vd = pack / f"v{v}"
     vd.mkdir(parents=True)
     pathlib.Path(to, ".gitignore").write_text("*\n", encoding="utf-8")
-    for name in ("contract.json", "generate.json", "bind-map.json"):
+    for name in ("contract.json", "generate.json", "bind-map.json", "synth-check.json"):
         f = specs(project) / name
         if f.exists():
             shutil.copy2(f, vd / name)
@@ -106,7 +106,7 @@ def project_new(folder, pack, out=print):
     info = pack_info(pack)
     vd = version_dir(pack)
     specs(folder).mkdir(parents=True, exist_ok=True)
-    for name in ("contract.json", "generate.json", "bind-map.json"):
+    for name in ("contract.json", "generate.json", "bind-map.json", "synth-check.json"):
         if (vd / name).exists():
             shutil.copy2(vd / name, specs(folder) / name)
     for sm in (vd / "model").glob("*.SemanticModel") if (vd / "model").is_dir() else []:
@@ -318,6 +318,11 @@ def remember(project, out=print):  # noqa: C901
     to = personal_folder()
     info = read_json(to / c["model"] / "pack.json")
     if info and info.get("versions") and info["versions"][-1].get("contractHash") == content_hash(c):
+        vd = version_dir(to / c["model"])                # v1.13.5: the same model: its made-up-data settings and
+        for name in ("generate.json", "synth-check.json"):   # check kept up to date, so the next report reuses them
+            f = specs(project) / name
+            if f.exists() and vd.is_dir() and (not (vd / name).exists() or (vd / name).read_bytes() != f.read_bytes()):
+                shutil.copy2(f, vd / name)
         return to / c["model"], info["current"]
     to.mkdir(parents=True, exist_ok=True)
     try:

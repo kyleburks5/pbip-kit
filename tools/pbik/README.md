@@ -816,6 +816,24 @@ column gets the table's Month No / MonthNumber column (added to the slice if nee
 it says exactly why months will sort A to Z. Number measures without a format get one with thousands separators
 (`#,0`, averages `#,0.00`), and a whole-number or decimal format without separators gets them (`0` -> `#,0`).
 
+v1.13.5: the made-up model copies the real structure exactly and only invents values. Every table the report uses plus
+what it depends on (bridge tables on relationship paths, tables measures and calculated columns read), every
+relationship's direction and active state, data types (a DAX table's from its source column), calculated columns
+(multi-line formulas under the column), DAX tables' own DAX, sort-by IDs (never rewritten). Values: the literals the
+measures filter on (`"Y"`, `"Drug"`) appear in realistic shares, option tables get real labels
+(tools/pbik/rules/labels.json; anything that looks personal is refused), years are real years and date ID columns
+yyyymmdd numbers.
+
+### `synth check [--layout layout.json] [--root .] [--force]`
+
+Runs every measure the report uses against the made-up model on this machine (pbikit/daxeval.py: filter context,
+relationships both ways and USERELATIONSHIP, time intelligence, the common functions). A blank or failing measure is
+fixed in generate.json (missing filter values, a wider date range; never the contract) and checked again, up to 3
+rounds, before the approval window opens; the window shows one line: tables built, relationships copied, measures
+checked, time taken. A measure using something the evaluator can't run is "not checked", said plainly. The result is
+kept in design/specs/synth-check.json and in the remembered pack, so the next project on the same model reuses it.
+Exit 1 when a measure is still blank or errors.
+
 ### `bind check | prepare | live | local <Report>`
 
 - `check`: every field reference (visual queries, sorts, conditional formatting, filters at every level, slicer state,

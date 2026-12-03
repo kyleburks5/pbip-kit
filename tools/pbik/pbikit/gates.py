@@ -149,6 +149,13 @@ def model_summary(c, root, examples=False):
                 ex.append(f["table"])
         lines.append(f"{len(g['keep'])} option table(s) keep their labels, e.g. " + "; ".join(ex) + ".")
     lines.append(f"{len(g['you'])} need you." if g["you"] else "Nothing needs you.")   # v1.13.1: no "0 ..." lines
+    try:                                         # v1.13.5: the measures were checked on the made-up rows first
+        from . import synthcheck as SC
+        said = SC.summary_line(root, c)
+        if said:
+            lines.append(said)
+    except Exception:                            # noqa: BLE001  a missing check never stops the window
+        pass
     lines += ["", "No real data is copied: the made-up model has the same tables, columns and measures"
               + (", and the option tables' labels." if g["keep"] else ".")]
     return lines
@@ -178,6 +185,12 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
                                   to_class=to_class, to=to).items() if v}
     details = ""
     if gate == "synth-approve":
+        try:                                     # v1.13.5: check (and fix) the measures before the window opens
+            from . import synthcheck as SC
+            lay = specs(root) / "layout.json"
+            SC.run(root, lay if lay.exists() else None)
+        except Exception as e:                   # noqa: BLE001  said in the window's details, never a stop
+            details = f"The measure check didn't run: {plain_failure(e)}"
         _, text, h = _contract_summary(root)
     elif gate == "map-approve":
         from . import bind as BD

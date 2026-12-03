@@ -481,6 +481,11 @@ def _main(argv=None):
     syg = sys_.add_parser("generate", help="write <name>.SemanticModel (inline DATATABLEs) from the approved contract")
     syg.add_argument("name")
     syg.add_argument("--root", default=".")
+    syk = sys_.add_parser("check", help="v1.13.5: run the measures on the made-up rows (locally), fixing what can be "
+                                       "fixed; before approval and after every build")
+    syk.add_argument("--layout", help="layout.json: check the measures the report uses (default: every measure)")
+    syk.add_argument("--root", default=".")
+    syk.add_argument("--force", action="store_true", help="check again even if nothing changed")
     syv = sys_.add_parser("verify", help="the synthetic model against the contract slice")
     syv.add_argument("model")
     syv.add_argument("--root", default=".")
@@ -1840,6 +1845,12 @@ def synth_cmd(args):
             for x in said:
                 print(x)
             return 0
+        if args.sub == "check":
+            from . import synthcheck as SC
+            res = SC.run(args.root, args.layout, force=args.force)
+            for x in res["lines"]:
+                print(x)
+            return 1 if res["blank"] or res["error"] else 0
         errs, notes = G.verify(args.root, args.model)
         for x in notes:
             print(f"note  {x}")
