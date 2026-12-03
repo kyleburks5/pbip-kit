@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.5
+# Merge notes: v1.5 to v1.13.6
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,37 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.6 (pbik 0.37.0): made-up model gaps from a rebuild at work
+
+Gaps found rebuilding a real made-up model on 1.13.5 at work, rebuilt generally in the core (no work content).
+
+**Added**: `pbik synth slice-check <script> --measures ... | --wireframe <file>` ("check slice <script> for <measures
+or wireframe>"): builds only the slice those measures need, checks each (pass / blank / error with the likely cause
+and the time), no report needed, nothing written, no values shown; tools/pbik/tests/test_v1136.py and
+tools/pbik/tests/synth_whole/forms.py (the made-up fixture as a .SemanticModel folder and a model.bim; suite `v1136`).
+
+**Changed**:
+- A calculated column's bare names (`[Num] & " - " & [Name]`) are its own table's columns first: they come into the
+  made-up model with it, so it no longer looks like it depends on itself.
+- The measure check, after single selections, picks one value on 2 or 3 selector columns together (columns with 12
+  values or fewer: toggles, slicers, headers); the result names the picks.
+- Every measure the check skips is listed with its reason (not used by the report; its table left out), never
+  confused with blank.
+- Never silent: measures still without a value after the automatic fixes are listed in the made-up model approval
+  window ("N measures may show blank: X, Y. Reason: ..."; also "may not work", "couldn't be checked here").
+- Model input routes: a single TMDL script, a saved project's .SemanticModel folder (definition/ with many files; also
+  one saved as model.bim) and a model.bim give the same contract, slice and measure results. Data caches
+  (.pbi/cache.abf and other data files) are found by name, never read, and one line says they were ignored; a
+  restricted project given a saved project with a data cache is warned to give restricted models as a script only.
+
+**Copilot**: `python tools/copilot/sync.py` (CLAUDE.md gained the "check slice" phrase).
+
+**At work after the import**: nothing to approve again for a model given as a TMDL script or folder. A model given as
+a model.bim whose measures have a dataCategory asks for one new approval (the category is now kept). Then "continue
+my report": the made-up model is made again if its slice gained the columns behind a calculated column.
+
+**Tests**: every suite and the regression suite; the new `v1136` suite.
 
 ## v1.13.5 (pbik 0.36.0): the made-up model mirrors the real model
 
