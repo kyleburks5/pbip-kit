@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.6
+# Merge notes: v1.5 to v1.13.7
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,42 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.7 (pbik 0.38.0): made-up model generation for any model, fast and cheap
+
+**Added**
+- `pbik synth make --layout <layout.json> --name <Report>` ("make the made-up model"): slice, check, fix and write
+  as one step; the agent reads only its result (one line, plus one line per failure and per limit reached).
+- tools/pbik/pbikit/enginedeps.py and enginedeps.ps1: the slice follows the Power BI engine's own dependency map.
+  With Desktop open, a copy of the model's definition (names, types, DAX, relationships, calculation groups; every
+  table empty, no data source, no refreshable partition) is made as a separate temporary database on Desktop's engine
+  (`PBIK_Deps_...`), recalculated (Calculate only), asked for INFO.CALCDEPENDENCY (else the DISCOVER_CALC_DEPENDENCY
+  view, said) and deleted at once; the person's own model is never touched. Objects the engine can't resolve, and
+  every object when Desktop is closed, are read from the DAX text (said). `PBIK_ENGINE_DEPS=off` turns it off.
+- tools/pbik/tests/synth_zoo/zoo.py: the pattern zoo (bridge, role-playing dates, many-to-many, calculation group,
+  field parameter, TREATAS, time intelligence, selections); tools/pbik/tests/test_v1137.py (suite `v1137`).
+
+**Changed**
+- Blank reasons are honest: a cause is named only when the rows show it; otherwise "cause couldn't be determined".
+- A limit far outside a column's made-up range (> 1,000,000 on amounts, = -999,999,999) is left unmet and its
+  measure listed as possibly blank with that reason; the column keeps realistic values (made-up rows change:
+  generator 15).
+- Date tables keep their date column, run whole years with every day, and are marked (`dataCategory: Time`,
+  `isKey`). Calculation groups and field-parameter markers are read (TMDL and model.bim), kept in the contract,
+  written back as is, and applied by the local check (`SELECTEDMEASURE`).
+- The check: a key per measure (only changed measures run again), hard limits (3 fix rounds, 5-minute cap, 3,000
+  selection combinations a measure; reached limits listed, never looped). The build path checks and fixes before it
+  writes the made-up model, so it is written once.
+- `.pbik/log.jsonl`: every line has the seconds the command took; `synth make` adds its counts.
+
+**Copilot**: `python tools/copilot/sync.py` (CLAUDE.md gained the "make the made-up model" phrase).
+
+**At work after the import**: a contract made before 1.13.7 from a model with a calculation group, a field parameter or hidden
+columns in a DAX table changes (those are now kept), so it asks for one new approval. Then "continue my report": the made-up model is made
+again (generator 15: whole-year date table, far-off limits). Check the engine route once on Desktop 2.155: with a report open, "check slice <script> for <measures>" must end in "dependencies: engine"; if it says DAX text, the reason line says why (the fallback still works).
+
+**Tests**: every suite and the regression suite; the new `v1137` suite (its live engine tests run only while Desktop
+is open).
 
 ## v1.13.6 (pbik 0.37.0): made-up model gaps from a rebuild at work
 
