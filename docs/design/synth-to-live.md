@@ -37,6 +37,7 @@ person kept (`keep rows: option labels`). Flags name the table and the kind of s
 | | `pbik synth resolve <flag> <resolution> [--why]` (records the rule) | |
 | 0c | `pbik synth approve --by <name>` (types the model name) | yes |
 | 0d | `pbik synth slice <layout.json>`, `synth generate <Name>`, `synth verify <SemanticModel>` | |
+| v1.13.7 | `pbik synth make --layout <layout.json> --name <Name>`: slice (the engine's dependency map when Desktop is open, else the DAX text), check, fix and write as one step, with hard limits | |
 | 0e | `pbik bind check <Report>` | |
 | 0f | `pbik bind prepare <Report> [--port]` | |
 | 0g | `pbik bind live <Report> --workspace W --model M --id <url or id>` or `--from <Desktop-saved Report>` | yes |

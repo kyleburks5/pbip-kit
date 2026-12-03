@@ -1,4 +1,4 @@
-# pbik 0.37.0
+# pbik 0.38.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -844,6 +844,42 @@ picks. Every measure the check didn't run is listed with its reason (not used by
 skipped is never read as blank. Never silent: a measure still without a value after the automatic fixes is listed in
 the made-up model approval window ("2 measures may show blank: X, Y. Reason: ..."; also "may not work" and "couldn't be
 checked here"), so the person decides there, not later.
+
+### `synth make [--layout layout.json] [--name <Name>] [--root .] [--force]`
+
+v1.13.7. The whole made-up model step as one command: slice, check and fix, then (with `--name` and an approved
+contract) write `<Name>.SemanticModel` once, from the fixed values. The agent reads only its result: one line
+(`Made-up model: 9 tables, 7 relationships; 20 measures: 18 OK, 2 blank, 0 error (41 s; dependencies: engine).`)
+plus one line per failure (blank / error / not checked, with the reason) and per limit reached. Exit 1 when a measure
+is blank, fails, wasn't checked or a limit was reached.
+
+- **Dependencies from the engine.** With Power BI Desktop open, the slice follows the engine's own dependency map: a
+  copy of the model's definition (names, types, DAX, relationships, calculation groups; every table empty, no data
+  source, no partition that can refresh) is made as a separate, temporary database on Desktop's engine
+  (`PBIK_Deps_...`), recalculated (Calculate only), asked for `INFO.CALCDEPENDENCY` (else the
+  `DISCOVER_CALC_DEPENDENCY` view, said) and deleted at once (pbikit/enginedeps.py, enginedeps.ps1). The person's own
+  open model is never touched. An object the engine can't resolve is read from the DAX text; with Desktop closed the
+  whole slice is (the result says "dependencies: DAX text" and why). `PBIK_ENGINE_DEPS=off` turns the engine route off.
+- **Cached by fingerprint.** The dependency map is kept by the definition's fingerprint
+  (`<PBIK_HOME>/cache/deps/`, names only); the check keeps a key per measure (its DAX and what it reaches, the rows it
+  can see), so after a change only the measures whose key changed run again ("N reused"); the model is written again
+  only when what it is made from changed.
+- **Hard limits.** At most 3 automatic fix rounds, a 5-minute cap on the whole step, and a cap of 3,000 selection
+  combinations per measure. A limit reached stops the step and is listed with what's left; it never loops.
+- **Cost log.** Every pbik command's line in `.pbik/log.jsonl` has the seconds it took; `synth make` adds tables,
+  relationships, measures OK / blank / error / not checked, reused, how dependencies were read, and limits reached.
+- **Honest reasons.** A blank measure names its cause only when the rows show it (a filter value no row has, a table
+  with no rows, a limit far outside the column's made-up values); otherwise "cause couldn't be determined".
+- **Limits never distort values.** A measure that compares a column with a limit far outside its made-up range (say
+  `> 1,000,000` on claim amounts, or `= -999,999,999`) is left possibly blank, with that reason, instead of shifting
+  the column: every other measure on it keeps realistic values.
+- **Model rules.** Every key in a table on the many side exists on the one side; a date table always keeps its date
+  column, runs whole years with every day and is marked (`dataCategory: Time`, `isKey`); inactive relationships,
+  many-to-many, both-way filters, calculation groups (items, ordinals, format strings, precedence) and field
+  parameters (`ParameterMetadata`, `groupByColumn`) are copied as is. The local check applies calculation items
+  (`SELECTEDMEASURE`). The pattern zoo (tools/pbik/tests/synth_zoo/zoo.py) holds one invented model per pattern:
+  bridge tables, role-playing dates, many-to-many, calculation groups, field parameters, TREATAS, time intelligence,
+  selections; each new gap found on a real model gets a new fixture.
 
 ### `synth slice-check <source> (--measures <name> ... | --wireframe <file>)`
 

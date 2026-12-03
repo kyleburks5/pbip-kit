@@ -441,6 +441,6 @@ def short_lines(res):
         out.append(f"not found: {x}")
     for x in res.get("limits") or []:
         out.append(f"limit: {x}")
-    if res.get("dependencies") == "text" and res.get("dependencyNote"):
-        out.append(res["dependencyNote"])
+    if res.get("dependencies") == "text" and res.get("dependencyNote") and "turned off" not in res["dependencyNote"]:
+        out.append(res["dependencyNote"])          # why the engine wasn't used (Desktop closed, an old engine)
     return out

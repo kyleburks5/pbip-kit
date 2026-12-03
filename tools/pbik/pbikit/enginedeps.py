@@ -166,12 +166,12 @@ def read(c, planned=None, port=None, runner=None, use_cache=True, timeout=120):
     DISCOVER_CALC_DEPENDENCY view), or "text" with `why` when the engine couldn't be used (deps None)."""
     fp = fingerprint(c, planned)
     f = cache_dir() / f"{fp}.json"
-    if use_cache and f.exists():
-        x = json.loads(f.read_text(encoding="utf-8"))
-        return dict(x, deps=from_json(x["deps"]), cached=True, fingerprint=fp)
     if os.environ.get("PBIK_ENGINE_DEPS", "").lower() in ("0", "off", "no") and runner is None:
         return {"method": TEXT, "deps": None, "why": "the engine route is turned off (PBIK_ENGINE_DEPS)",
                 "fingerprint": fp}
+    if use_cache and f.exists():
+        x = json.loads(f.read_text(encoding="utf-8"))
+        return dict(x, deps=from_json(x["deps"]), cached=True, fingerprint=fp)
     try:
         if runner is None:
             from . import slicerfit as SF

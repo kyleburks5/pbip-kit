@@ -347,5 +347,106 @@ class ZooTests(Tmp):
             self.assertIn(bit, json.dumps(S.build_contract(str(src))["relationships"]))
 
 
+# ---------------------------------------------------------------- 4: one step, reuse, hard limits, the log
+class OneStep(Tmp):
+    def setUp(self):
+        super().setUp()
+        os.environ["PBIK_ENGINE_DEPS"] = "off"
+
+    def tearDown(self):
+        os.environ.pop("PBIK_ENGINE_DEPS", None)
+
+    def project(self, name="timeintel"):
+        folder, c, g, lay = zoo_project(self.root, name)
+        return c, lay
+
+    def test_make_is_one_command_with_one_short_line(self):
+        import subprocess
+        c, lay = self.project()
+        pbik = HERE.parent / "pbik.py"
+        env = dict(os.environ, PBIK_ENGINE_DEPS="off")
+        r = subprocess.run([sys.executable, str(pbik), "synth", "make", "--layout", str(lay), "--name", "ZooModel"],
+                           cwd=self.root, capture_output=True, text=True, env=env)
+        out = r.stdout.strip().splitlines()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(out), 1, out)                          # all OK: one line, no details
+        self.assertRegex(out[0], r"^Made-up model: 2 tables, 1 relationship; 5 measures: 5 OK, 0 blank, 0 error "
+                                 r"\(\d+(\.\d)? s; dependencies: DAX text\)\.$")
+        log = [json.loads(x) for x in (self.root / ".pbik" / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+        last = log[-1]
+        self.assertEqual(last["command"], "synth make")
+        for k in ("seconds", "tables", "relationships", "measures", "ok", "blank", "error", "dependencies"):
+            self.assertIn(k, last)
+        self.assertEqual((last["ok"], last["blank"]), (5, 0))
+        r2 = subprocess.run([sys.executable, str(pbik), "synth", "make", "--layout", str(lay), "--name", "ZooModel"],
+                            cwd=self.root, capture_output=True, text=True, env=env)
+        self.assertEqual(r2.returncode, 0)
+
+    def test_unchanged_model_is_reused_and_only_changes_rebuilt(self):
+        c, lay = self.project()
+        first = SC.make(self.root, lay, "ZooModel")
+        self.assertEqual(first["written"], "unchanged")              # zoo_project wrote it already
+        again = SC.make(self.root, lay, "ZooModel")
+        self.assertTrue(again.get("cached"))                         # same model, same plan: nothing re-run
+        c2 = json.loads(json.dumps(c))
+        c2["tables"]["Sales"]["measures"]["Sales PY"]["expression"] = \
+            "CALCULATE ( [Total Sales], DATEADD ( 'Date'[Date], -1, YEAR ) )"
+        res = SC.run(self.root, lay, contract=c2)
+        self.assertEqual(res["reused"], 3, res["lines"])            # Total Sales, YTD, Last 3 Months: not re-run
+        ran = {r["measure"] for r in res["results"] if not r.get("reused")}
+        self.assertEqual(ran, {"Sales PY", "Sales YoY %"})           # the changed measure and the one that uses it
+
+    def test_time_limit_stops_and_lists_whats_left(self):
+        import time
+        c, lay = self.project()
+        res = SC.run(self.root, lay, force=True, write=False, deadline=time.monotonic() - 1)
+        self.assertEqual(res["unchecked"], 5)
+        self.assertTrue(all(r["why"] == DE.TIME_LIMIT for r in res["results"]))
+        self.assertTrue(any("5-minute limit was reached: 5 measure(s) left unchecked" in x for x in res["limits"]))
+        lines = SC.short_lines(res)
+        self.assertEqual(sum(1 for x in lines if x.startswith("not checked: ")), 5)
+        self.assertTrue(any(x.startswith("limit: ") for x in lines))
+
+    def test_fix_rounds_stop_at_three(self):
+        c = tiny({"Huge": {"expression": "IF ( SUM ( T[Num] ) > 1000000, 1 )"}})
+        sl, _ = S.slice_contract(c, {"visuals": [{"bindings": {"Values": ["[Huge]"]}}]})
+        g = {"seed": 1, "hints": {}, "plannedMeasures": {}, "slice": sl, "dateRange": ["2024-01-01", "2025-12-31"]}
+        calls = []
+        old = SC._fix
+        SC._fix = lambda *a: calls.append(1) or ["a made-up fix"]
+        try:
+            results, fixes, limits = SC._check(c, g, ["Huge"])
+        finally:
+            SC._fix = old
+        self.assertEqual(len(calls), 3)                              # never more than 3 rounds, never a loop
+        self.assertEqual(results[0]["status"], "blank")
+        self.assertTrue(any(x.startswith("3 automatic fix rounds used (the limit); still blank: Huge") for x in limits))
+
+    def test_selection_cap_is_said(self):
+        from test_v1136 import TOGGLES, TOGGLE_MEASURES
+        c = tiny(TOGGLE_MEASURES, tables=TOGGLES)
+        sl, _ = S.slice_contract(c, {"visuals": [{"bindings": {"Values": ["[Both]"]}}]})
+        vals = {"T": {"Num": [1, 2, 3], "Name": ["a", "b", "c"]}, "Show": {"Show": ["Yes", "No"]},
+                "Mode": {"Mode": ["Paid", "Allowed"]}}
+        old = DE.COMBO_MAX_TRIES
+        DE.COMBO_MAX_TRIES = 0
+        try:
+            r = DE.run(c, {"slice": sl}, vals, ["Both"])[0]
+        finally:
+            DE.COMBO_MAX_TRIES = old
+        self.assertEqual(r["status"], "blank")
+        self.assertIn("(the cap)", r["why"])
+        self.assertIn("4 combinations left untried", r["why"])
+        self.assertTrue(r.get("limit"))
+
+    def test_short_lines_give_details_for_failures_only(self):
+        res = {"tables": 2, "relationships": 1, "seconds": 1.5, "dependencies": "engine", "reused": 0, "limits": [],
+               "results": [{"measure": "A", "status": "value", "value": 1, "when": "T[x] is 1"},
+                           {"measure": "B", "status": "blank", "why": "cause couldn't be determined"}]}
+        lines = SC.short_lines(res)
+        self.assertEqual(lines, ["Made-up model: 2 tables, 1 relationship; 2 measures: 1 OK, 1 blank, 0 error "
+                                 "(1.5 s; dependencies: engine).", "blank: B: cause couldn't be determined"])
+
+
 if __name__ == "__main__":
     unittest.main()
