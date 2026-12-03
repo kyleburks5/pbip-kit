@@ -206,6 +206,64 @@ class EngineSlice(unittest.TestCase):
             os.environ.pop("PBIK_ENGINE_DEPS")
         self.assertEqual(r["method"], "text")
 
+# ---------------------------------------------------------------- 1: only ever a local Desktop engine
+class LocalOnly(unittest.TestCase):
+    def setUp(self):
+        os.environ["PBIK_TEMP"] = tempfile.mkdtemp(prefix="pbik_tmp_")
+        self.c = tiny({"Rows": {"expression": "COUNTROWS ( T )"}})
+
+    def test_live_connected_report_is_refused_and_falls_back_to_text(self):
+        """The engine script exits 4 when the open Desktop holds no local model (a live-connected report): nothing
+        is created, and the slice is read from the DAX text, with the reason."""
+        import subprocess as sp
+        out_said = "REFUSED: the open report has no local model (live-connected); nothing was created"
+        old = E.subprocess.run
+        E.subprocess.run = lambda *a, **k: sp.CompletedProcess(a, 4, stdout=out_said + "\n", stderr="")
+        try:
+            r = E.read(self.c, use_cache=False, ports=lambda: [50000])
+        finally:
+            E.subprocess.run = old
+        self.assertEqual((r["method"], r["deps"], r.get("refused")), ("text", None, True))
+        self.assertIn("live-connected", r["why"])
+        self.assertIn("Dependencies read from the DAX text (fallback)", E.said(r))
+
+    def test_no_local_desktop_engine_means_text_and_nothing_run(self):
+        calls = []
+        r = E.read(self.c, use_cache=False, ports=lambda: [], runner=lambda *a: calls.append(a))
+        self.assertEqual((r["method"], calls), ("text", []))
+        self.assertIn("no model is open in Power BI Desktop on this machine", r["why"])
+
+    def test_only_engines_desktop_started_are_used(self):
+        """Port files, other Analysis Services installs and named ports are never used: only msmdsrv.exe whose
+        parent is a running PBIDesktop.exe."""
+        from pbikit import slicerfit as SF
+        saved = {k: getattr(SF, k) for k in ("_pids", "listening_ports", "_parent_of", "discover_port")}
+        SF._pids = lambda image: [5] if image == "PBIDesktop.exe" else [10, 11]
+        SF.listening_ports = lambda pids: {10: [2383], 11: [61000]}      # 10: another install; 11: Desktop's
+        SF._parent_of = lambda pids: {10: 1, 11: 5}
+        SF.discover_port = lambda *a, **k: 59999                          # a closed Desktop's port file
+        try:
+            got = E.local_desktop_ports() if os.name == "nt" else [61000]
+            SF._pids = lambda image: [] if image == "PBIDesktop.exe" else [10]
+            none = E.local_desktop_ports()
+        finally:
+            for k, v in saved.items():
+                setattr(SF, k, v)
+        self.assertEqual(got, [61000])
+        self.assertEqual(none, [])
+
+    def test_the_script_connects_to_localhost_only_and_refuses_before_creating(self):
+        ps1 = E.ENGINE_PS1.read_text(encoding="utf-8")
+        self.assertEqual(ps1.count("Data Source="), 1)
+        self.assertIn('"Data Source=localhost:$Port"', ps1)
+        self.assertIn("param([int]$Port,", ps1)                         # a number: no server name or URL can pass
+        self.assertNotRegex(ps1, r"(?i)powerbi://|asazure://|\$Server")
+        refuse = ps1.index("exit 4")
+        self.assertLess(refuse, ps1.index("Invoke-Tmsl ([IO.File]::ReadAllText($Tmsl))"))
+        src = (HERE.parent / "pbikit" / "enginedeps.py").read_text(encoding="utf-8")
+        self.assertNotIn("require_port", src)                             # never a remembered or named port
+        self.assertNotIn("discover_port", src)
+
 
 def desktop_open():
     from pbikit import slicerfit as SF

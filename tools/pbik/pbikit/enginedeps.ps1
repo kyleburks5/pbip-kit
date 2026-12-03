@@ -19,6 +19,10 @@ $res = @{ method = 'engine'; rows = @(); notes = @(); version = '' }
 $conn = New-Object Microsoft.AnalysisServices.AdomdClient.AdomdConnection "Data Source=localhost:$Port"
 $conn.Open()
 $res.version = [string]$conn.ServerVersion
+# Only next to a model Desktop holds locally: an engine with no database of its own (a live-connected report, whose
+# model is published elsewhere) is refused, exit 4, and pbik reads the DAX text instead. Nothing is created.
+$own = @($conn.GetSchemaDataSet('DBSCHEMA_CATALOGS', $null).Tables[0].Rows | ForEach-Object { [string]$_['CATALOG_NAME'] } | Where-Object { $_ -notlike 'PBIK_Deps_*' })
+if ($own.Count -eq 0) { $conn.Close(); Write-Output 'REFUSED: the open report has no local model (live-connected); nothing was created'; exit 4 }
 $made = $false
 function Invoke-Tmsl([string]$text) { $c = $conn.CreateCommand(); $c.CommandTimeout = 120; $c.CommandText = $text; [void]$c.ExecuteNonQuery() }
 try {

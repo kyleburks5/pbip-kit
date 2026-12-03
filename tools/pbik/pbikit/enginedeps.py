@@ -149,6 +149,27 @@ def from_json(x):
     return {tuple(k): [tuple(r) for r in v] for k, v in x}
 
 
+LOCAL_ONLY = ("the temporary model is made only on the engine of a model open in Power BI Desktop on this machine; "
+              "a live-connected report has none")
+
+
+def local_desktop_ports():
+    """v1.13.7: the ports of the Analysis Services engines that Power BI Desktop itself started on this machine:
+    msmdsrv.exe processes whose parent is a running PBIDesktop.exe, listening on 127.0.0.1 / ::1. Never a port file
+    (a closed Desktop leaves one), never a port a caller names, never another Analysis Services install, never a
+    published or live-connected model (those are reached by a URL, which this route never uses)."""
+    from . import slicerfit as SF
+    if os.name != "nt":
+        return []
+    desk = set(SF._pids("PBIDesktop.exe"))
+    servers = SF._pids("msmdsrv.exe")
+    if not desk or not servers:
+        return []
+    ports = SF.listening_ports(servers)
+    parents = SF._parent_of(list(ports))
+    return [pt for child, ps_ in ports.items() if parents.get(child) in desk for pt in ps_]
+
+
 def _run_ps(port, tmsl_file, name, out_file, timeout):
     ps = shutil.which("powershell") or shutil.which("powershell.exe") or shutil.which("pwsh")
     if not ps:
@@ -156,14 +177,23 @@ def _run_ps(port, tmsl_file, name, out_file, timeout):
     r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(ENGINE_PS1),
                         "-Port", str(port), "-Tmsl", str(tmsl_file), "-Name", name, "-Out", str(out_file)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    said = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
+    if r.returncode == 4:                            # the engine holds no local model (a live-connected report)
+        raise Refused(said[-1] if said else LOCAL_ONLY)
     if r.returncode != 0 or not pathlib.Path(out_file).exists():
-        raise RuntimeError(((r.stdout or "") + (r.stderr or "")).strip().splitlines()[-1:] or ["the engine didn't answer"])
+        raise RuntimeError(said[-1] if said else "the engine didn't answer")
     return json.loads(pathlib.Path(out_file).read_text(encoding="utf-8-sig"))
 
 
-def read(c, planned=None, port=None, runner=None, use_cache=True, timeout=120):
+class Refused(RuntimeError):
+    """The engine route refused: the open Desktop holds no local model (a live-connected report)."""
+
+
+def read(c, planned=None, runner=None, use_cache=True, timeout=120, ports=None):
     """{method, deps, version, notes, cached, fingerprint}. method: "engine" (INFO.CALCDEPENDENCY), "engine-dmv" (the
-    DISCOVER_CALC_DEPENDENCY view), or "text" with `why` when the engine couldn't be used (deps None)."""
+    DISCOVER_CALC_DEPENDENCY view), or "text" with `why` when the engine couldn't be used (deps None). The engine is
+    only ever a local Desktop engine (local_desktop_ports; `ports` replaces it in tests); with none, or when the open
+    report is live-connected (no local model), the DAX text is read instead and the reason said."""
     fp = fingerprint(c, planned)
     f = cache_dir() / f"{fp}.json"
     if os.environ.get("PBIK_ENGINE_DEPS", "").lower() in ("0", "off", "no") and runner is None:
@@ -173,9 +203,10 @@ def read(c, planned=None, port=None, runner=None, use_cache=True, timeout=120):
         x = json.loads(f.read_text(encoding="utf-8"))
         return dict(x, deps=from_json(x["deps"]), cached=True, fingerprint=fp)
     try:
-        if runner is None:
-            from . import slicerfit as SF
-            port = SF.require_port(port)
+        found = (ports or (local_desktop_ports if runner is None else (lambda: [0])))()
+        if not found:
+            raise RuntimeError("no model is open in Power BI Desktop on this machine")
+        port = int(found[0])
         name = "PBIK_Deps_" + uuid.uuid4().hex[:12]
         from .slicerfit import kit_temp
         tf, of = kit_temp() / f"{name}.tmsl.json", kit_temp() / f"{name}.out.json"
@@ -188,6 +219,10 @@ def read(c, planned=None, port=None, runner=None, use_cache=True, timeout=120):
                     x.unlink()
                 except OSError:
                     pass
+    except Refused as e:
+        return {"method": TEXT, "deps": None, "refused": True, "fingerprint": fp,
+                "why": f"the open report has no local model, likely live-connected ({LOCAL_ONLY})" if not str(e)
+                or str(e).startswith("REFUSED") else str(e)}
     except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as e:
         why = str(e).strip() or type(e).__name__
         return {"method": TEXT, "deps": None, "why": f"Desktop's engine wasn't available ({why[:160]})",
