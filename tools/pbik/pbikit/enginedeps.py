@@ -170,13 +170,45 @@ def local_desktop_ports():
     return [pt for child, ps_ in ports.items() if parents.get(child) in desk for pt in ps_]
 
 
-def _run_ps(port, tmsl_file, name, out_file, timeout):
+class TimedOut(RuntimeError):
+    """v1.13.9: the engine didn't finish within the limit; the temporary model was cleaned up."""
+
+
+def _ps():
     ps = shutil.which("powershell") or shutil.which("powershell.exe") or shutil.which("pwsh")
     if not ps:
         raise RuntimeError("PowerShell isn't available")
-    r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(ENGINE_PS1),
-                        "-Port", str(port), "-Tmsl", str(tmsl_file), "-Name", name, "-Out", str(out_file)],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    return ps
+
+
+def drop_temp(port, name, runner=None):
+    """v1.13.9: delete the temporary PBIK_Deps_ database a stopped call left on the engine (never anything else).
+    Returns True when the script ran."""
+    if not str(name).startswith("PBIK_Deps_"):
+        return False
+    try:
+        cmd = [_ps(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(ENGINE_PS1),
+               "-Port", str(port), "-Name", name, "-DropOnly"]
+        (runner or (lambda c_: subprocess.run(c_, capture_output=True, text=True, timeout=60)))(cmd)
+        return True
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return False
+
+
+def _run_ps(port, tmsl_file, name, out_file, timeout):
+    ps = _ps()
+    per = max(10, int(timeout) - 5)                  # each engine command stops before the whole call does
+    try:
+        r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(ENGINE_PS1),
+                            "-Port", str(port), "-Tmsl", str(tmsl_file), "-Name", name, "-Out", str(out_file),
+                            "-Timeout", str(per)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        drop_temp(port, name)                        # v1.13.9: never leave the temporary model behind
+        raise TimedOut(f"timed out after {int(timeout)} s")
+    except BaseException:                            # stopped (Ctrl+C, the agent stopped): clean up, then stop
+        drop_temp(port, name)
+        raise
     said = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
     if r.returncode == 4:                            # the engine holds no local model (a live-connected report)
         raise Refused(said[-1] if said else LOCAL_ONLY)
@@ -185,11 +217,32 @@ def _run_ps(port, tmsl_file, name, out_file, timeout):
     return json.loads(pathlib.Path(out_file).read_text(encoding="utf-8-sig"))
 
 
+OPENING_QUIET_S = 180      # v1.13.9: no engine call in the first 3 minutes after the kit opened Desktop
+
+
 class Refused(RuntimeError):
     """The engine route refused: the open Desktop holds no local model (a live-connected report)."""
 
 
-def read(c, planned=None, runner=None, use_cache=True, timeout=120, ports=None):
+BASE_TIMEOUT_S = 120
+
+
+def timeout_for(c, base=None):
+    """v1.13.9: the engine step's limit in seconds, scaled with the model's size (120 s, plus 2 s a table and 0.25 s a
+    measure or calculated column), or PBIK_ENGINE_TIMEOUT when set."""
+    env = os.environ.get("PBIK_ENGINE_TIMEOUT")
+    if env:
+        try:
+            return max(10, int(float(env)))
+        except ValueError:
+            pass
+    tabs = c.get("tables") or {}
+    n_m = sum(len(t.get("measures") or {}) for t in tabs.values())
+    n_c = sum(1 for t in tabs.values() for x in (t.get("columns") or {}).values() if x.get("expression"))
+    return int(max(base or BASE_TIMEOUT_S, BASE_TIMEOUT_S + 2 * len(tabs) + 0.25 * (n_m + n_c)))
+
+
+def read(c, planned=None, runner=None, use_cache=True, timeout=None, ports=None):
     """{method, deps, version, notes, cached, fingerprint}. method: "engine" (INFO.CALCDEPENDENCY), "engine-dmv" (the
     DISCOVER_CALC_DEPENDENCY view), or "text" with `why` when the engine couldn't be used (deps None). The engine is
     only ever a local Desktop engine (local_desktop_ports; `ports` replaces it in tests); with none, or when the open
@@ -202,7 +255,12 @@ def read(c, planned=None, runner=None, use_cache=True, timeout=120, ports=None):
     if use_cache and f.exists():
         x = json.loads(f.read_text(encoding="utf-8"))
         return dict(x, deps=from_json(x["deps"]), cached=True, fingerprint=fp)
+    timeout = timeout or timeout_for(c)
     try:
+        from . import desktop as D
+        if runner is None and ports is None and D.just_opened(within=OPENING_QUIET_S):
+            raise RuntimeError("Power BI Desktop is still opening a model, and the engine isn't asked anything while "
+                               "it opens")
         found = (ports or (local_desktop_ports if runner is None else (lambda: [0])))()
         if not found:
             raise RuntimeError("no model is open in Power BI Desktop on this machine")
@@ -223,9 +281,13 @@ def read(c, planned=None, runner=None, use_cache=True, timeout=120, ports=None):
         return {"method": TEXT, "deps": None, "refused": True, "fingerprint": fp,
                 "why": f"the open report has no local model, likely live-connected ({LOCAL_ONLY})" if not str(e)
                 or str(e).startswith("REFUSED") else str(e)}
+    except TimedOut as e:                        # v1.13.9: said whole, never cut off
+        return {"method": TEXT, "deps": None, "timedOut": True, "fingerprint": fp,
+                "why": f"Desktop's engine {e} (set PBIK_ENGINE_TIMEOUT to allow longer); the temporary model was "
+                       "removed"}
     except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as e:
-        why = str(e).strip() or type(e).__name__
-        return {"method": TEXT, "deps": None, "why": f"Desktop's engine wasn't available ({why[:160]})",
+        why = " ".join((str(e).strip() or type(e).__name__).split())
+        return {"method": TEXT, "deps": None, "why": f"Desktop's engine wasn't available ({why[:300]})",
                 "fingerprint": fp}
     if got.get("method") not in ("engine", "engine-dmv") or not got.get("rows"):
         return {"method": TEXT, "deps": None, "fingerprint": fp, "notes": got.get("notes", []),

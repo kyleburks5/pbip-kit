@@ -5,7 +5,7 @@ says which return a value, which are blank and which fail. It covers the DAX tha
 aggregations and iterators, CALCULATE with column, table and time-intelligence filters (relationships both ways,
 USERELATIONSHIP, ALL / REMOVEFILTERS / KEEPFILTERS), RELATED, VAR / RETURN, logic, text and date functions, and the
 DAX tables a model builds (GENERATESERIES, CALENDAR, DATATABLE, table constructors, SELECTCOLUMNS, ADDCOLUMNS,
-SUMMARIZE, DISTINCT / VALUES). A measure using anything else is "not checked here", never guessed.
+SUMMARIZE, SUMMARIZECOLUMNS (v1.13.9), DISTINCT / VALUES). A measure using anything else is "not checked here", never guessed.
 
 It is a check, not Power BI: it reads every measure at the grand total (and, when that is blank by design, with one
 value picked on the column a measure selects on), and it treats ALLSELECTED as ALL.
@@ -771,6 +771,41 @@ class Engine:
                 c3.memo = {}
                 rows.append(combo + tuple(self.eval(e, c3) for e in exprs))
             return TV(cols, rows)
+        if fn == "SUMMARIZECOLUMNS":                    # v1.13.9: group-by columns, filter tables, name / expression
+            k, groups, filt = 0, [], []
+            while k < len(args) and args[k][0] == "col":
+                if args[k][1] is None:
+                    raise Unsupported("SUMMARIZECOLUMNS with a column named without its table")
+                groups.append(args[k])
+                k += 1
+            while k < len(args) and args[k][0] != "str":
+                filt.append(args[k])
+                k += 1
+            names = [self.eval(args[j], ctx) for j in range(k, len(args), 2)]
+            exprs = [args[j] for j in range(k + 1, len(args), 2)]
+            c1 = self.apply_filters(filt, ctx) if filt else ctx
+            tabs = list(dict.fromkeys(key(gc[1]) for gc in groups))
+            if len(tabs) == 1:                           # the combinations that exist in that table
+                t = self.m.tab(tabs[0])
+                data = [self.m.col(t.name, gc[2]) for gc in groups]
+                combos = list(dict.fromkeys(tuple(d[i] for d in data) for i in self.visible(t.name, c1)))
+            else:                                        # columns of several tables: every combination, then the
+                combos = [()]                            # rows where an expression has a value (as Power BI does)
+                for gc in groups:
+                    combos = [r + (v[0],) for r in combos for v in self.values(gc[1], gc[2], c1).rows]
+                if not exprs:
+                    raise Unsupported("SUMMARIZECOLUMNS of columns from several tables with no expression")
+            rows = []
+            for combo in combos:
+                c3 = c1.copy()
+                for gc, v in zip(groups, combo):
+                    c3.filters[(key(gc[1]), key(gc[2]))] = {v}
+                c3.memo = {}
+                got = tuple(self.eval(e, c3) for e in exprs)
+                if exprs and all(_blank(v) for v in got):
+                    continue
+                rows.append(combo + got)
+            return TV([(key(gc[1]), key(gc[2])) for gc in groups] + [(None, n_) for n_ in names], rows)
         if fn == "TOPN":
             n = int(num(self.eval(args[0], ctx)))
             tv = self.table(args[1], ctx)
@@ -884,7 +919,8 @@ class Engine:
             cols = self.refcols(a, ctx)
             tables = {t for t, _ in cols}
             if len(tables) != 1:
-                raise Unsupported("a filter on no column, or on columns of several tables")
+                raise Unsupported("a filter that compares columns of more than one table in one condition (or no "
+                                  "column at all)")
             tk = tables.pop()
             t = self.m.tab(tk)
             if len(cols) == 1:
@@ -1266,7 +1302,7 @@ class Engine:
 TABLE_FNS = {"FILTER", "ALL", "ALLNOBLANKROW", "REMOVEFILTERS", "ALLSELECTED", "ALLCROSSFILTERED", "VALUES",
              "DISTINCT", "CALCULATETABLE", "RELATEDTABLE", "KEEPFILTERS", "GENERATESERIES", "CALENDAR",
              "CALENDARAUTO", "DATATABLE", "ROW", "SELECTCOLUMNS", "ADDCOLUMNS", "SUMMARIZE", "TOPN", "CROSSJOIN",
-             "UNION", "INTERSECT", "EXCEPT", "TREATAS"}
+             "UNION", "INTERSECT", "EXCEPT", "TREATAS", "SUMMARIZECOLUMNS"}
 
 
 def aggregate(fn, xs):

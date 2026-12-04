@@ -45,6 +45,7 @@ SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests
           ("v1133", "tools/pbik/tests/test_v1133.py"), ("v1134", "tools/pbik/tests/test_v1134.py"),
           ("v1135", "tools/pbik/tests/test_v1135.py"), ("v1136", "tools/pbik/tests/test_v1136.py"),
           ("v1137", "tools/pbik/tests/test_v1137.py"),
+          ("v1139", "tools/pbik/tests/test_v1139.py"),
           ("kit", "tools/tests/test_kit.py")]
 
 
@@ -84,9 +85,10 @@ RELATED = [("tools/run_tests.py", ALL),
            ("tools/pbik/pbikit/steps.py", ["phase1", "live"]), ("tools/pbik/rules/*", ["phase1", "synth"]),
            ("tools/usage.py", ["phase1"]), ("tools/hooks/*", ["phase1", "v17"]), (".vscode/*", ["phase1", "kit"]),
            ("docs/PLAIN-WORDS.md", ["phase1", "v17", "kit"]), ("tools/pbik/tests/synth_sample/*", ["synth", "bind"]),
-           ("tools/pbik/pbikit/synth*.py", ["synth", "bind", "v1135", "v1136", "v1137"]), ("tools/pbik/pbikit/packs.py", ["synth", "v1135"]),
-           ("tools/pbik/pbikit/daxeval.py", ["v1135", "v1136", "v1137", "synth"]), ("tools/pbik/pbikit/enginedeps.*", ["v1137", "v1136"]), ("tools/pbik/tests/test_v1135.py", ["v1135", "v1136"]),
-           ("tools/pbik/tests/test_v1136.py", ["v1136", "v1137"]), ("tools/pbik/tests/test_v1137.py", ["v1137"]),
+           ("tools/pbik/pbikit/synth*.py", ["synth", "bind", "v1135", "v1136", "v1137", "v1139"]), ("tools/pbik/pbikit/packs.py", ["synth", "v1135"]),
+           ("tools/pbik/pbikit/daxeval.py", ["v1135", "v1136", "v1137", "v1139", "synth"]), ("tools/pbik/pbikit/enginedeps.*", ["v1137", "v1136", "v1139"]), ("tools/pbik/tests/test_v1135.py", ["v1135", "v1136"]),
+           ("tools/pbik/tests/test_v1136.py", ["v1136", "v1137"]), ("tools/pbik/tests/test_v1137.py", ["v1137"]), ("tools/pbik/tests/test_v1139.py", ["v1139"]),
+           ("tools/pbik/tests/synth_1139/*", ["v1139"]),
            ("tools/pbik/tests/synth_whole/*", ["v1135", "v1136", "v1137"]), ("tools/pbik/tests/synth_zoo/*", ["v1137"]), ("tools/pbik/pbikit/tmdl.py", ["v1135"]),
            ("tools/pbik/pbikit/bind*.py", ["bind", "live"]), ("tools/pbik/pbikit/filtertypes.py", ["bind", "pbik"]),
            ("tools/pbik/pbikit/dataclass_.py", ["synth", "bind", "layout"]),

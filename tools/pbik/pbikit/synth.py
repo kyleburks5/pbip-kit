@@ -1025,7 +1025,7 @@ def load_contract(root, need_approval=True):
     return c
 
 
-def deps_for(c, planned=None, timeout=120):
+def deps_for(c, planned=None, timeout=None):
     """v1.13.7: {method, deps, ...} from enginedeps.read: the engine's dependency map, cached by the definition's
     fingerprint; {method: "text", deps: None, why} when the engine can't be used."""
     from . import enginedeps as E

@@ -138,7 +138,8 @@ def filter_literals(c, exprs, scope):
         for m in re.finditer(REF + r"\s+IN\s*\{([^{}]*)\}", code, re.I):
             for part in re.findall(STR + "|" + NUM, m.group(3)):
                 add(where, (m.group(1), m.group(2)), _value(f'"{part[0]}"' if part[0] or not part[1] else part[1]))
-        for m in re.finditer(r"\bSWITCH\s*\(\s*" + REF + r"\s*,", code, re.I):
+        for m in re.finditer(r"\bSWITCH\s*\(\s*(?:(?:SELECTEDVALUE|MAX|MIN|VALUES)\s*\(\s*)?" + REF + r"(?:\s*\))?\s*,",
+                             code, re.I):        # v1.13.9: SWITCH ( SELECTEDVALUE ( T[C] ), "a", ... ) too
             from .synthgen import _split_top
             depth, j = 1, m.end()
             while j < len(code) and depth:

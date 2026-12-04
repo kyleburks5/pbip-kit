@@ -24,8 +24,8 @@ def _whole_slice(c):
 
 
 def _stamp(c, g):
-    keys = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange")
-    body = {k: g.get(k) for k in keys} | {"contract": S.content_hash(c), "generator": G.GEN_VERSION, "check": 1}
+    keys = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "rowsPerYear", "maxTableRows")
+    body = {k: g.get(k) for k in keys} | {"contract": S.content_hash(c), "generator": G.GEN_VERSION, "check": 2}
     import hashlib
     return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
@@ -60,10 +60,11 @@ def _fix(c, g, values, results):
 TIME_LIMIT_S = 300          # v1.13.7: the whole model step (slice, generate, check, fix) stops at 5 minutes
 
 
-def _check(c, g, names, deadline=None, reuse=None):
+def _check(c, g, names, deadline=None, reuse=None, keep=None):
     """Make the rows in memory and run the measures, fixing blanks in `g` (made-up values) up to ROUNDS times.
     `reuse` {measure: result}: results still valid (their key unchanged), not run again. Stops at `deadline`
-    (time.monotonic()). Returns (results, fixes, limits): limits are plain lines for every limit reached."""
+    (time.monotonic()). Returns (results, fixes, limits): limits are plain lines for every limit reached. `keep`, a
+    dict, is given the last made-up rows (values, c, g) for the load check (v1.13.9)."""
     fixes, results, limits = [], [], []
     reuse = dict(reuse or {})
     todo = [n for n in names if n not in reuse]
@@ -74,6 +75,8 @@ def _check(c, g, names, deadline=None, reuse=None):
         gg = copy.deepcopy(g)
         G.calculated_tables(cc, gg)
         values = G.generate_values(cc, gg)
+        if keep is not None:
+            keep.update(values=values, c=cc, g=gg)
         got = {r["measure"]: r for r in DE.run(cc, gg, values, todo, deadline)}
         results = [reuse.get(n) or got[n] for n in names]
         if not any(r["status"] == "blank" and not r.get("limit") for r in got.values()):
@@ -93,6 +96,8 @@ def _check(c, g, names, deadline=None, reuse=None):
             gg = copy.deepcopy(g)
             G.calculated_tables(cc, gg)
             values = G.generate_values(cc, gg)
+            if keep is not None:
+                keep.update(values=values, c=cc, g=gg)
             got = {r["measure"]: r for r in DE.run(cc, gg, values, todo, deadline)}
             results = [reuse.get(n) or got[n] for n in names]
     if any(r.get("why") == DE.TIME_LIMIT for r in results):
@@ -143,7 +148,9 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
     dep = {"method": "whole model", "deps": None}
     if layout and pathlib.Path(layout).exists():
         if engine:
-            dep = S.deps_for(c, g.get("plannedMeasures"), timeout=max(5, min(120, int(deadline - time.monotonic()))))
+            from . import enginedeps as E           # v1.13.9: the limit scales with the model, within the deadline
+            dep = S.deps_for(c, g.get("plannedMeasures"),
+                             timeout=max(5, min(E.timeout_for(c), int(deadline - time.monotonic()))))
         sl, _ = S.slice_contract(c, S.read_json(layout), g.get("plannedMeasures"), dep.get("deps"))
         names = [m for e in sl.values() for m in e["measures"]]
     else:                                            # before a plan: the whole model, every measure
@@ -168,7 +175,9 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
     reuse = {} if force or not old else {
         r["measure"]: dict(r, reused=True) for r in old.get("results", [])
         if r["status"] == "value" and (old.get("keys") or {}).get(r["measure"]) == keys.get(r["measure"])}
-    results, fixes, limits = _check(c, g, names, deadline, reuse)
+    keep = {}
+    results, fixes, limits = _check(c, g, names, deadline, reuse, keep)
+    load = load_of(c, g, keep)                       # v1.13.9: the rows the way Desktop loads them
     count = lambda s: sum(1 for r in results if r["status"] == s)      # noqa: E731
     rels = [r for r in c["relationships"] if S.split_field(r["from"])[0] in sl and S.split_field(r["to"])[0] in sl]
     res = {"stamp": _stamp(c, g), "contractHash": S.content_hash(S.load_contract(root, need_approval=False))
@@ -177,7 +186,7 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
            "blank": count("blank"), "error": count("error"), "unchecked": count("not checked"),
            "seconds": round(time.time() - t0, 1), "results": results, "fixes": fixes, "skipped": skipped,
            "limits": limits, "dependencies": dep["method"], "dependencyNote": _dep_line(dep),
-           "reused": sum(1 for r in results if r.get("reused")), "keys": keys,
+           "reused": sum(1 for r in results if r.get("reused")), "keys": keys, "load": load,
            "scope": "report" if layout and pathlib.Path(layout).exists() else "model"}
     res["lines"] = lines(res)
     if write:
@@ -188,6 +197,16 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
                 S.write_json(gf, saved)
         S.write_json(check_file(root), {k: v for k, v in res.items()})
     return res
+
+
+def load_of(c, g, keep):
+    """v1.13.9: {errors, said, slow} of the load check on the made-up rows (made again when every measure was reused)."""
+    if "values" not in keep:
+        cc, gg = copy.deepcopy(c), copy.deepcopy(g)
+        G.calculated_tables(cc, gg)
+        keep.update(values=G.generate_values(cc, gg), c=cc, g=gg)
+    got = G.load_check(keep["c"], keep["g"], keep["values"])
+    return {"errors": got["errors"], "said": got["said"], "slow": got["slow"]}
 
 
 def _dep_line(dep):
@@ -244,6 +263,10 @@ def lines(res):
             out.append(f"{r['measure']} fails: {r.get('why', '')}.")
         elif r["status"] == "not checked":
             out.append(f"{r['measure']} not checked here: it {r.get('why', '')}.")
+    load = res.get("load") or {}
+    for x in load.get("errors") or []:               # v1.13.9: what Desktop would refuse, before anyone approves
+        out.append(f"Desktop would refuse the made-up model: {x}.")
+    out += [x if x.endswith(".") else x + "." for x in load.get("said") or []]
     by = {}
     for x in skipped:                                # v1.13.6: skipped, never confused with blank
         by.setdefault(x["why"], []).append(x["measure"])
@@ -266,6 +289,11 @@ def problem_lines(res):
                 by.setdefault(f"it {why}" if status == "not checked" else why, []).append(r["measure"])
         for why, ms in by.items():
             out.append(f"{pl(len(ms))} {says}: {', '.join(ms)}. Reason: {why}.")
+    load = res.get("load") or {}
+    for x in load.get("errors") or []:               # v1.13.9: never approved without saying it
+        out.append(f"The made-up model would not load in Desktop: {x}.")
+    if load.get("slow"):
+        out += [x for x in load.get("said") or [] if x.startswith("Expected open size")]
     return out
 
 
@@ -441,6 +469,11 @@ def short_lines(res):
         out.append(f"not found: {x}")
     for x in res.get("limits") or []:
         out.append(f"limit: {x}")
+    load = res.get("load") or {}
+    for x in load.get("errors") or []:               # v1.13.9: the load check's refusals, then a slow open
+        out.append(f"won't load: {x}")
+    if load.get("slow"):
+        out += [x for x in load.get("said") or [] if x.startswith("Expected open size")]
     if res.get("dependencies") == "text" and res.get("dependencyNote") and "turned off" not in res["dependencyNote"]:
         out.append(res["dependencyNote"])          # why the engine wasn't used (Desktop closed, an old engine)
     return out

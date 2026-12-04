@@ -3,12 +3,14 @@
 Every table is a calculated table (inline DATATABLE). Values are deterministic: each column draws from
 random.Random(sha1(seed/table/column)). Dimension keys are unique, fact keys draw from them, a date key covers
 generate.json `dateRange`; hints (`rows`, `rowsPerYear`, `fact`, `trend`, `seasonality`, `monthEnd`, `values`: a column's labels) shape the
-rest; a fact table gets generate.json `rowsPerYear` (default 6,000) rows for each year of the date range.
+rest; a fact table gets generate.json `rowsPerYear` (default 1,200) rows for each year of the date range, a typed-in table
+its own row count. v1.13.9: a column's data type decides its values, never its name; keys copy the other side's
+values; every table stays under the row cap (synthload.py, which also checks the rows the way Desktop loads them).
 """
 import datetime as dt, hashlib, json, pathlib, random, re, uuid
 
 from . import dataclass_ as DC, names as N, tmdl
-from . import synthvalues as SV
+from . import synthvalues as SV, synthload as SL
 from .synth import ContractError, content_hash, load_contract, read_json, specs, split_field
 
 DAX_TYPE = {"int64": "INTEGER", "double": "DOUBLE", "decimal": "CURRENCY", "string": "STRING", "boolean": "BOOLEAN",
@@ -144,11 +146,75 @@ def fact_dates(r, g, hint, n, col=None):
     return out
 
 
-def date_part(col, d):
+def date_part(col, d, typ=None):
+    """The part of date d a date-table column named `col` holds (Year, Month, Quarter, ...). With `typ`, v1.13.9: the
+    column's data type decides the value, never its name: a whole-number Month is the month number, a text Year the
+    year as text, and a part that can't be of that type is None (the caller makes the column another way)."""
+    raw = _date_part(col, d)
+    if typ is None or raw is None:
+        return raw
+    return fit_part(raw, d, typ)
+
+
+def fit_part(raw, d, typ):
+    if typ == "int64":
+        if isinstance(raw, bool):
+            return None
+        if isinstance(raw, int):
+            return raw
+        if isinstance(raw, dt.date):
+            return raw.year * 10000 + raw.month * 100 + raw.day
+        if raw in MONTHS:
+            return d.month
+        if raw in WEEKDAYS:
+            return d.isoweekday()
+        if isinstance(raw, str) and re.fullmatch(r"Q[1-4]", raw):
+            return int(raw[1])
+        if isinstance(raw, str) and re.fullmatch(r"[A-Z][a-z]{2} \d{4}", raw):
+            return d.year * 100 + d.month
+        return None
+    if typ in ("double", "decimal"):
+        v = fit_part(raw, d, "int64")
+        return float(v) if v is not None else None
+    if typ == "string":
+        return raw.isoformat() if isinstance(raw, dt.date) else str(raw)
+    if typ == "dateTime":
+        return raw if isinstance(raw, dt.date) else None
+    return None
+
+
+MONTHEND_RE = re.compile(r"(month|period)[ _]?end|eom", re.I)
+MONTHSTART_RE = re.compile(r"month|period", re.I)
+
+
+def id_day(col, d):
+    """v1.13.9: the day a date ID or date column stands for: a month-end ID the last day of d's month, a month or
+    period ID (MonthID, Period Key) its first day, any other date ID the day itself."""
+    if MONTHEND_RE.search(col or ""):
+        return month_end(d)
+    if MONTHSTART_RE.search(col or "") and not re.search(r"date|day", col or "", re.I):
+        return dt.date(d.year, d.month, 1)
+    return d
+
+
+def ymd(d):
+    return d.year * 10000 + d.month * 100 + d.day
+
+
+def is_date_id(col, typ):
+    """v1.13.9: a whole-number date ID (DateKey, Day ID, MonthEndID, Period Key): always yyyymmdd."""
+    return typ == "int64" and bool(DATEID_RE.search(col or ""))
+
+
+def _date_part(col, d):
     k = N.key(col)
     words = set(re.split(r"\W+", k))
     if "month" in k and words & {"start", "begin"} or k.replace(" ", "") in ("startofmonth", "monthstart"):
         return dt.date(d.year, d.month, 1)             # v1.13.1: a month-start column: a trend by month across years
+    if "day" in k and "month" in k and not words & {"name"}:   # v1.13.9: Day of Month is the day, never the month
+        return d.day
+    if "year" in k and "month" in k:                   # v1.13.9: Year Month is "Jan 2024" (text) or 202401 (number)
+        return f"{MONTHS[d.month - 1]} {d.year}"
     if "year" in k:
         return d.year
     if "quarter" in k:
@@ -157,9 +223,97 @@ def date_part(col, d):
         return d.month
     if "month" in k:
         return MONTHS[d.month - 1]
+    if "weekday" in k or "day of week" in k or ("day" in k and "name" in words):
+        return WEEKDAYS[d.weekday()]                   # v1.13.9: a weekday column is Mon..Sun, not the day of the month
     if "day" in k:
         return d.day
     return None
+
+
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def script_rows(c, t):
+    """v1.13.9: the row count of a table typed into the model (Enter data), from the script, or None. A typed-in map
+    or lookup keeps about its own size in the made-up model (180 rows stay 180, never 30,000)."""
+    for f in c.get("flags") or []:
+        if f.get("kind") == "enter-data" and N.same(f.get("table"), t) and f.get("rows"):
+            return int(f["rows"])
+    return None
+
+
+def year_col(col, typ):
+    return typ in ("int64", "string") and bool(YEAR_RE.search(col or "")) and not FLAG_RE.search(col or "")
+
+
+def year_list(g):
+    a, b = date_range(g)
+    return list(range(a.year, b.year + 1))
+
+
+def year_table(t, cols, types, keys_to, facts, hint):
+    """v1.13.9: the year column of a year list (a disconnected year table for a year slicer: Year, perhaps a label
+    beside it, no date), or None. Its rows are each year of the date range once, never random years."""
+    if t in facts or hint.get("fact") or any(types[x] == "dateTime" for x in cols):
+        return None
+    ys = [x for x in cols if year_col(x, types[x]) and not re.search(r"month|quarter|week|day", x, re.I)]
+    if not ys or len(cols) > 3:
+        return None
+    return ys[0]
+
+
+def _ymd_date(v):
+    try:
+        v = int(v)
+        return dt.date(v // 10000, v // 100 % 100, v % 100) if 19000101 <= v <= 29991231 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def row_dates(t, cols, types, vals, keys_from, out, date_cols):
+    """v1.13.9: each row's own date, or None: its date column, else a yyyymmdd date ID, else the date its key to a
+    date table stands for."""
+    for x in cols:
+        if types[x] == "dateTime" and x in vals:
+            return vals[x]
+    for x in cols:
+        if x in vals and is_date_id(x, types[x]):
+            return [_ymd_date(v) for v in vals[x]]
+    for x in cols:
+        hit = keys_from.get((t, x))
+        if hit and x in vals and date_cols.get(hit[0]) and hit[0] in out:
+            tt, tc = hit
+            m = dict(zip(out[tt].get(tc) or [], out[tt].get(date_cols[tt]) or []))
+            return [m.get(v) for v in vals[x]]
+    return None
+
+
+def share_key_types(c, sl):
+    """v1.13.9: the two sides of a relationship in one type. A model can say text on one side and a whole number on
+    the other (a typed-in table, a DAX table read without its types), and then no key ever matches: the made-up model
+    uses one type for both (the many side takes the one side's type; a DAX side keeps its own), in memory only. Returns plain lines;
+    a pair that can't be made one type (both sides calculated) is left for the load check to refuse."""
+    notes = []
+    for r in c["relationships"]:
+        (ft, fc), (tt, tc) = split_field(r["from"]), split_field(r["to"])
+        if ft not in sl or tt not in sl:
+            continue
+        a = (c["tables"].get(ft) or {}).get("columns", {}).get(fc)
+        b = (c["tables"].get(tt) or {}).get("columns", {}).get(tc)
+        if not a or not b or a.get("type") == b.get("type"):
+            continue
+        calc = lambda t_, col: bool(col.get("expression")) or (c["tables"].get(t_) or {}).get("source") == "calculated"
+        if not calc(ft, a):                      # the many side follows the one side (or the DAX side)
+            src, dst, keep = a, (ft, fc), b
+        elif not calc(tt, b):
+            src, dst, keep = b, (tt, tc), a
+        else:
+            continue
+        was = src.get("type")
+        src["type"] = keep.get("type")
+        notes.append(f"{dst[0]}[{dst[1]}] is made up as {SL.TYPE_WORDS.get(src['type'], src['type'])} to match the "
+                     f"other side of its relationship (the model says {SL.TYPE_WORDS.get(was, was)})")
+    return notes
 
 
 def relations(c, sl):
@@ -172,7 +326,8 @@ def relations(c, sl):
     return keys_to, keys_from
 
 
-FACT_ROWS_PER_YEAR = 6000                         # thousands a year, like a real desk: histograms and quarters take shape
+FACT_ROWS_PER_YEAR = 1200                         # v1.13.9: enough for histograms and quarters, light to open (was 6,000)
+DEFAULT_TREND = 0.08                              # v1.13.9: fact rows grow gently year on year, so years differ
 LIT_TYPE = {"INTEGER": "int64", "STRING": "string", "DOUBLE": "double", "CURRENCY": "decimal", "DATETIME": "dateTime",
             "BOOLEAN": "boolean"}
 DAYS_RE = re.compile(r"days|hours|duration|\btime\b", re.I)
@@ -336,6 +491,7 @@ def calculated_tables(c, g):
             elif isinstance(date_part(x, dt.date(2024, 1, 1)), int) and not re.search(r"name|label", x, re.I):
                 col["type"] = "int64"
         notes.append(f"{tt}: a date table, filled from the date range")
+    notes += share_key_types(c, sl)                     # v1.13.9: both sides of a relationship in one type
     return notes
 
 
@@ -362,20 +518,24 @@ def dax_rows(c, g, t, made=None):
 
 
 ID_RE = re.compile(r"(\bid|\bkey|\bnumber|\bno\.?)$", re.I)
-DATEID_RE = re.compile(r"(date|\bdt|day)\w*?[ _]?(key|id|sk)$|^(date|dt)[ _]?(key|id|sk)", re.I)   # a date ID (v1.13.5)
+DATEID_RE = re.compile(r"(date|\bdt|day|month|period|eom|week)\w*?[ _]?(key|id|sk)$|^(date|dt)[ _]?(key|id|sk)",
+                       re.I)                      # a date ID (v1.13.5; v1.13.9: month-end, month, period, week IDs)
 YEAR_RE = re.compile(r"\b(year|yr)\b", re.I)
 
 
-def date_table_key(c, t, cols, types, keys_to):
+def date_table_key(c, t, cols, types, keys_to, facts=()):
     """v1.13.5: the date column a date table is built on (one row per day of the date range), or None: a dateTime
     key other tables point at, or the date column of a table marked as a date table or named like one (Date,
     Calendar, Dim Date), whatever its key is called."""
     dts = [x for x in cols if types[x] == "dateTime"]
-    if not dts:
-        return None
     keyed = [x for x in dts if x in keys_to.get(t, ())]
     if keyed:
         return keyed[0]
+    ids = [x for x in cols if is_date_id(x, types[x]) and x in keys_to.get(t, ())]
+    if ids and t not in (facts or ()):               # v1.13.9: a whole-number date-ID key (DateKey, MonthEndID): its
+        return next((x for x in dts if N.key(x) == "date"), dts[0]) if dts else ids[0]   # date column, if it has one
+    if not dts:
+        return None
     tb = c["tables"].get(t) or {}
     if (tb.get("dataCategory") or "").lower() == "time" or re.fullmatch(
             r"(dim[ _]?)?(date|dates|calendar|period|time)([ _]?(dim|table))?", t.strip(), re.I):
@@ -459,8 +619,12 @@ def generate_values(c, g):
     facts = {ft for (ft, _) in keys_from}
     lits, _ = SV.filter_literals(c, SV.model_exprs(c, g), list(sl))
     out, date_cols, row_weights, label_orders = {}, {}, {}, {}
+    g.pop("_oversize", None)
+    g.pop("_capped", None)
     for t in sl:                                       # v1.13.5: DAX tables keep their DAX; their rows key the facts
         if c["tables"][t].get("keepDax"):
+            if oversize(c, g, t, out):
+                continue
             rows = dax_rows(c, g, t)
             if rows:
                 out[t] = rows
@@ -483,12 +647,16 @@ def generate_values(c, g):
         if not cols:
             continue
         hint, types = hints.get(t, {}), {x: tcols[x]["type"] for x in cols}
-        year_cols = []
+        year_cols, year_only = [], None
         kept = c["tables"][t].get("rows")
         if kept:                                           # option-table rows a person kept (item 7)
             out[t] = {x: [row[i] for row in kept["rows"]] for i, x in enumerate(kept["columns"]) if x in cols}
             continue
-        date_key = date_table_key(c, t, cols, types, keys_to)
+        date_key = date_table_key(c, t, cols, types, keys_to, facts)
+        is_fact = bool(hint.get("fact") or t in facts) and not date_key
+        if is_fact and "trend" not in hint:               # v1.13.9: a gentle trend, so each year's totals differ
+            hint = dict(hint, trend=DEFAULT_TREND)
+        typed_in = script_rows(c, t)                       # v1.13.9: a typed-in table keeps about its own row count
         vals, days = {}, None
         own = {x: lits.get((t, x)) for x in cols}
         label_pool = None                                 # v1.13.5: a small option table: one row per label
@@ -503,17 +671,33 @@ def generate_values(c, g):
             a, b = date_range(g)
             a, b = dt.date(a.year, 1, 1), dt.date(b.year, 12, 31)   # v1.13.7: whole years, every day, no gaps
             days = [a + dt.timedelta(days=k) for k in range((b - a).days + 1)]
-            if not wants_month_end(hint, date_key):     # v1.13.7: marked as a date table on its date column
-                c["tables"][t].setdefault("dataCategory", "Time")
+            grain_keys = [date_key] + [x for x in keys_to.get(t, ()) if x in types and x != date_key
+                                       and (is_date_id(x, types[x]) or types[x] == "dateTime")]
+            month_end_grain = wants_month_end(hint, date_key) or any(MONTHEND_RE.search(x) for x in grain_keys)
+            month_grain = not month_end_grain and any(types[x] != "dateTime" and id_day(x, b).day == 1
+                                                      for x in grain_keys)
+            if not month_end_grain and not month_grain and types[date_key] == "dateTime"                     and not wants_month_end(hint, date_key):
+                c["tables"][t].setdefault("dataCategory", "Time")   # v1.13.7: marked as a date table on its date column
                 c["tables"][t]["dateKey"] = date_key
-            if wants_month_end(hint, date_key):
+            if month_end_grain:                           # v1.13.9: a month-end key: one row per month end
                 days = [d for d in days if d == month_end(d)]
-            vals[date_key], n = days, len(days)
-            date_cols[t] = date_key
+            elif month_grain:                             # a month or period ID key: one row per month
+                days = [d for d in days if d.day == 1]
+            n = len(days)
+            vals[date_key] = days if types[date_key] == "dateTime" else \
+                [ymd(id_day(date_key, d)) for d in days] if types[date_key] == "int64" else \
+                [str(ymd(id_day(date_key, d))) for d in days]
+            if types[date_key] == "dateTime":
+                date_cols[t] = date_key
         else:
+            year_only = year_table(t, cols, types, keys_to, facts, hint)
             if hint.get("rows"):
                 n = int(hint["rows"])
-            elif hint.get("fact") or t in facts:      # a fact table: rows per year of the date range (v1.12)
+            elif typed_in:                            # v1.13.9: a typed-in map or lookup: its own row count
+                n = typed_in
+            elif year_only:                           # v1.13.9: a year list (a disconnected year slicer): each year once
+                n = len(year_list(g))
+            elif is_fact:                             # a fact table: rows per year of the date range (v1.12)
                 a_, b_ = date_range(g)
                 years = max(1, round(((b_ - a_).days + 1) / 365.25))
                 n = int(hint.get("rowsPerYear") or g.get("rowsPerYear") or FACT_ROWS_PER_YEAR) * years
@@ -523,6 +707,14 @@ def generate_values(c, g):
                 n = 8
             if trend.get(t, set()) & set(cols):
                 n = max(n, MIN_PERIODS)               # one row per period at least (a summary table with rows: 1)
+            limit = SL.cap(g)
+            if n > limit:                             # v1.13.9: never above the row cap, said
+                g.setdefault("_capped", {})[t] = n
+                n = limit
+            if year_only:
+                ys = year_list(g)
+                vals[year_only] = [ys[k % len(ys)] if types[year_only] == "int64" else str(ys[k % len(ys)])
+                                   for k in range(n)]
         if label_pool and n == len(label_pool[1][0]):  # each label once, in its natural order; facts draw by its share
             vals[label_pool[0]] = list(label_pool[1][0])
             row_weights[t] = list(label_pool[1][1])
@@ -534,13 +726,19 @@ def generate_values(c, g):
             if (hint.get("values") or {}).get(x) and not ((t, x) in keys_from):   # the column's own values first
                 pool = list(hint["values"][x])
                 vals[x] = [r.choice(pool) for _ in range(n)]
-            elif days and typ == "int64" and (x in keys_to.get(t, ()) or ID_RE.search(x) or DATEID_RE.search(x)) \
-                    and date_part(x, days[0]) is None:
-                vals[x] = [d.year * 10000 + d.month * 100 + d.day for d in days]   # a date ID: yyyymmdd (v1.13.5)
-            elif days and date_part(x, days[0]) is not None:
-                vals[x] = [date_part(x, d) for d in days]
-                if typ == "string":
-                    vals[x] = [v if isinstance(v, str) else str(v) for v in vals[x]]
+            elif days and (x in keys_to.get(t, ()) or is_date_id(x, typ) or (typ == "int64" and ID_RE.search(x)
+                                                                             and not _is_month_number(x))):
+                # v1.13.9: a key or a date ID in a date table is never a date part: yyyymmdd (v1.13.5), one per row
+                if typ == "dateTime":
+                    vals[x] = [id_day(x, d) for d in days]
+                elif typ in ("int64", "double", "decimal"):
+                    vals[x] = [ymd(id_day(x, d)) if typ == "int64" else float(ymd(id_day(x, d))) for d in days]
+                else:
+                    vals[x] = [str(ymd(id_day(x, d))) for d in days]
+            elif days and typ == "dateTime":
+                vals[x] = [date_part(x, d, typ) or id_day(x, d) for d in days]   # Month Start, Month End Date
+            elif days and date_part(x, days[0], typ) is not None:
+                vals[x] = [date_part(x, d, typ) for d in days]   # v1.13.9: of the column's own type
             elif (t, x) in keys_from and keys_from[(t, x)][0] in out:
                 tt_, tc_ = keys_from[(t, x)]
                 pool = out[tt_].get(tc_) or [None]
@@ -571,8 +769,8 @@ def generate_values(c, g):
                     [f"{x} {k}" for k in range(1, n + 1)]
             elif typ == "dateTime":
                 vals[x] = fact_dates(r, g, hint, n, x)
-            elif typ == "int64" and DATEID_RE.search(x):
-                vals[x] = [d.year * 10000 + d.month * 100 + d.day for d in fact_dates(r, g, hint, n, x)]
+            elif is_date_id(x, typ):
+                vals[x] = [ymd(id_day(x, d)) for d in fact_dates(r, g, hint, n, x)]
             elif typ in ("int64", "string") and YEAR_RE.search(x) and not FLAG_RE.search(x):
                 a_, b_ = date_range(g)
                 ys = [r.randint(a_.year, b_.year) for _ in range(n)]      # real years; the row's own date's below
@@ -611,14 +809,16 @@ def generate_values(c, g):
                     if isinstance(v, (int, float)) and not isinstance(v, bool) and v not in vals[x] and vals[x] \
                             and not SV.extreme(v, vals[x]):  # v1.13.7: never a far-off value in a realistic column
                         vals[x][rng(seed, t, x, "eq", str(v)).randrange(n)] = v
-        when = next((x for x in cols if types[x] == "dateTime" and x in vals and x != date_key), None)
-        for x in year_cols:                                # a year column: the year of the row's own date
-            if when:
-                vals[x] = [(d.year if types[x] == "int64" else str(d.year)) if hasattr(d, "year") else y
-                           for d, y in zip(vals[when], vals[x])]
         for x in trend.get(t, ()):
             if x in vals and x != date_key and types.get(x) == "dateTime":
                 vals[x] = spread_periods(vals[x], g)
+        if not days:                                       # v1.13.9: a year beside a date is always that date's year
+            when = row_dates(t, cols, types, vals, keys_from, out, date_cols)
+            if when:
+                for x in cols:
+                    if x in keys_to.get(t, ()) or (t, x) in keys_from or x == year_only or not year_col(x, types[x]):
+                        continue
+                    vals[x] = [(date_part(x, d, types[x]) if d else None) for d in when]
         consistent_rows(vals, types, keys_to.get(t, ()), {x for (ft, x) in keys_from if ft == t}, n, rng(seed, t, "rows"))
         shaped_rows(vals, types, hint, n, rng(seed, t, "shaped"))
         fks = {x for (ft, x) in keys_from if ft == t}
@@ -634,10 +834,22 @@ def generate_values(c, g):
         out[t] = vals
     for t in sl:                                       # DAX tables built from made-up tables, for the measure check
         if c["tables"][t].get("keepDax") and t not in out:
+            if oversize(c, g, t, out):
+                continue                               # v1.13.9: never built here; the load check refuses it by name
             rows = dax_rows(c, g, t, out)
             if rows:
                 out[t] = rows
     return out
+
+
+def oversize(c, g, t, made):
+    """v1.13.9: True (and recorded in g["_oversize"]) when a DAX table's estimated rows are over the cap, so it is
+    never built in memory (45 million rows would stop the check) and the load check names it."""
+    n = SL.estimate(c, g, t, made)
+    if n is not None and n > SL.cap(g):
+        g.setdefault("_oversize", {})[t] = n
+        return True
+    return False
 
 
 def label_key(v):
@@ -913,9 +1125,14 @@ def generate(root, name, out_folder=None, notes=None):
         said.append(period_note)
     if notes is not None:
         notes.extend(said)
+    vals = generate_values(c, g)
+    load = load_check(c, g, vals)                 # v1.13.9: the way Desktop loads it, before anything is written
+    if notes is not None:
+        notes.extend(load["said"])
+    if load["errors"]:
+        raise ContractError(refusal(load["errors"]))
     d = folder / "definition"
     (d / "tables").mkdir(parents=True, exist_ok=True)
-    vals = generate_values(c, g)
     write_text(folder / "definition.pbism", json.dumps({"version": "4.2", "settings": {}}, indent=2) + "\n")
     write_text(d / "database.tmdl", "database\n\tcompatibilityLevel: 1606\n")
     tables = sorted(g["slice"])
@@ -948,13 +1165,32 @@ def generate(root, name, out_folder=None, notes=None):
     return folder
 
 
+def load_check(c, g, vals):
+    """v1.13.9: synthload.check plus what the generator capped, and the open-size line: {errors, notes, said,
+    rows, estimated, slow}. `said` holds the plain lines for the person."""
+    res = SL.check(c, g, vals, g.get("_oversize"))
+    said = [f"{t} was cut to {SL.cap(g):,} rows (it would have had {n:,}; the cap is maxTableRows)"
+            for t, n in (g.get("_capped") or {}).items()]
+    said += res["notes"]
+    line, slow = SL.open_size(res)
+    said.append(line)
+    return dict(res, said=said, slow=slow)
+
+
+def refusal(errors):
+    more = f" (and {len(errors) - 5} more)" if len(errors) > 5 else ""
+    return ("the made-up model wasn't written, because Desktop would refuse it: " + "; ".join(errors[:5]) + more
+            + ". Nothing changed on disk.")
+
+
 PLAN_MARK = "PBIK_SynthPlan"
-GEN_VERSION = 15                                  # raise when the made-up rows change (15: v1.13.7)
+GEN_VERSION = 16                                  # raise when the made-up rows change (16: v1.13.9)
 
 
 def plan_stamp(g):
     """What the made-up model was made from (the slice, planned measures and columns, seed, hints, dates)."""
-    keys = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "contractHash", "prepared")
+    keys = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "contractHash", "prepared",
+            "rowsPerYear", "maxTableRows")         # v1.13.9: the row settings count too
     body = {k: g.get(k) for k in keys} | {"generator": GEN_VERSION}     # a kit change to the made-up rows remakes it
     return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
