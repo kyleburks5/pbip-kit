@@ -198,7 +198,7 @@ def model_exprs(c, g):
     for t, e in sl.items():
         tb = c["tables"].get(t) or {}
         for m in e.get("measures", []):
-            src = tb.get("measures", {}).get(m) or (g.get("plannedMeasures") or {}).get(m) or {}
+            src = tb.get("measures", {}).get(m) or (g.get("plannedMeasures") or {}).get(m) or                 (g.get("reportMeasures") or {}).get(m) or {}        # v1.13.9: report-level measures too
             if src.get("expression"):
                 out.append((f"measure {m}", src["expression"]))
         for x in e.get("columns", []):

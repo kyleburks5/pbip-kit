@@ -132,6 +132,13 @@ def model_summary(c, root, examples=False):
     lines = [f"Model {c['model']}: {pl(len(c['tables']), 'table')}, "
              f"{pl(sum(len(t['measures']) for t in c['tables'].values()), 'measure')}, "
              f"{pl(len(c['relationships']), 'relationship')}.", ""]
+    try:                                         # v1.13.9: a new contract from the same script says what changed
+        ch, was = S.changes_since_approval(root, c)
+    except Exception:                            # noqa: BLE001  never stops the window
+        ch, was = [], False
+    if was and ch:
+        lines[1:1] = [f"Changed since you last approved it ({len(ch)}): " + "; ".join(ch[:5])
+                      + (f"; +{len(ch) - 5} more" if len(ch) > 5 else "") + "."]
     why = {}
     for f in g["rules"]:
         k = REASONS.get((f["kind"], f.get("resolution")), f"{R.PLAIN.get(f['kind'], f['kind'])}: {f.get('resolution')}")

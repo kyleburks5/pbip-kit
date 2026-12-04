@@ -93,16 +93,24 @@ def script(map_rows=180):
 
 
 LAYOUT = {
+    "pages": {"P1": {"displayName": "Plans"}},
     "report": {"filters": [{"field": "'Amount Type'[Amount Type]", "values": ["Paid"]}]},
+    "retired": [],
     "visuals": [
-        {"id": "P1-V01", "type": "advancedSlicerVisual", "bindings": {"Values": ["Years[Year]"]}},
-        {"id": "P1-V02", "type": "advancedSlicerVisual", "bindings": {"Values": ["'Plan Map'[Region]"]},
+        {"id": "P1-V01", "name": "year-buttons", "page": "P1", "type": "advancedSlicerVisual", "x": 32, "y": 32,
+         "w": 600, "h": 64, "bindings": {"Values": ["Years[Year]"]}, "build": {"method": "native"},
+         "template": "advancedSlicerVisual.button-slicer-single"},
+        {"id": "P1-V02", "name": "region-buttons", "page": "P1", "type": "advancedSlicerVisual", "x": 656, "y": 32,
+         "w": 600, "h": 64, "bindings": {"Values": ["'Plan Map'[Region]"]}, "build": {"method": "native"},
          "filters": [{"field": "[Show Region]", "op": "=", "value": 1}]},
-        {"id": "P1-V03", "type": "cardVisual", "bindings": {"Data": ["[Selected Year Paid]", "[Amount]"]}},
-        {"id": "P1-V04", "type": "cardVisual", "bindings": {"Data": ["[Total Paid]", "[Claim Count]", "[Map Rows]",
-                                                                   "[Map Month Rows]", "[Paid By Region]"]}},
-        {"id": "P1-V05", "type": "tableEx", "bindings": {"Values": ["Calendar[Month Name]", "Days[Day of Month]",
-                                                                  "Plans[Plan Name]", "[Total Paid]"]}}]}
+        {"id": "P1-V03", "name": "year-cards", "page": "P1", "type": "cardVisual", "x": 32, "y": 128, "w": 600,
+         "h": 200, "bindings": {"Data": ["[Selected Year Paid]", "[Amount]"]}, "build": {"method": "native"}},
+        {"id": "P1-V04", "name": "totals", "page": "P1", "type": "cardVisual", "x": 656, "y": 128, "w": 1232,
+         "h": 200, "bindings": {"Data": ["[Total Paid]", "[Claim Count]", "[Map Rows]", "[Map Month Rows]",
+                                         "[Paid By Region]"]}, "build": {"method": "native"}},
+        {"id": "P1-V05", "name": "detail", "page": "P1", "type": "tableEx", "x": 32, "y": 360, "w": 1856, "h": 688,
+         "bindings": {"Values": ["Calendar[Month Name]", "Days[Day of Month]", "Plans[Plan Name]", "[Total Paid]"]},
+         "build": {"method": "native"}}]}
 
 
 def write(folder, map_rows=180):

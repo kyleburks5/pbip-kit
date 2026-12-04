@@ -635,8 +635,12 @@ def apply_filters(ctx, owner, d, specs, order=None):
     """Replace pbik's own filters (name pbik_*) in place; keep filters made in Desktop. order: filterSortOrder
     (ascending, descending, custom = by each filter's ordinal; roadmap gap 4)."""
     fc = d.setdefault("filterConfig", {}).setdefault("filters", [])
-    try:
-        new = [build_filter(ctx, owner, k, sp) for k, sp in enumerate(specs or [])]
+    try:                                    # v1.13.9: a filter still waiting for a person's value isn't written
+        new = [build_filter(ctx, owner, k, sp) for k, sp in enumerate(specs or [])
+               if not (sp.get("ask") and not sp.get("values"))]
+        for sp in specs or []:
+            if sp.get("ask") and not sp.get("values"):
+                ctx.res.warnings.append(f"{owner}: the filter on {sp.get('field')} waits for a value (ask the person)")
     except F.FieldError as e:
         raise BuildError(f"{owner}: {e}")
     if order is not None:
@@ -1401,6 +1405,40 @@ def apply_props(ctx, vid, v, d):
 PICKERS = ("slicer", "advancedSlicerVisual", "listSlicer")
 
 
+def clean_button_slicer(tpl, clean=None):
+    """v1.13.9: a button slicer's template as the clean button-slicer template (a Desktop-made one with no saved
+    state) plus the named template's formatting only: its saved selection (objects.general filter), its filters
+    (filterConfig, "show items when the value is 1" among them) and sync group are dropped. Returns (template,
+    [what was dropped])."""
+    t = copy.deepcopy(tpl)
+    dropped = []
+    vis = t.setdefault("visual", {})
+    gen = (vis.get("objects") or {}).get("general") or []
+    kept = []
+    for e in gen:
+        props = dict(e.get("properties") or {})
+        if "filter" in props:
+            props.pop("filter")
+            dropped.append("saved selection")
+        if props:
+            kept.append(dict(e, properties=props))
+    if gen:
+        if kept:
+            vis["objects"]["general"] = kept
+        else:
+            vis["objects"].pop("general", None)
+    if (t.get("filterConfig") or {}).get("filters"):
+        dropped.append("filters")
+    t.pop("filterConfig", None)
+    vis.pop("syncGroup", None)
+    if clean is not None:
+        base = (clean.get("visual") or {})
+        if "query" in base and "query" not in vis:
+            vis["query"] = copy.deepcopy(base["query"])
+        t.setdefault("$schema", clean.get("$schema"))
+    return t, list(dict.fromkeys(dropped))
+
+
 def apply_selection(ctx, vid, v, d):
     """`selection: {field, values}` (or `value`): the picker's saved default selection, so the page never opens empty
     (rail + panel study M-3). Written as Desktop saves a clicked value, `objects.general.filter` with the values typed
@@ -1420,6 +1458,9 @@ def apply_selection(ctx, vid, v, d):
     bound = [it if isinstance(it, str) else it.get("field") for b in (v.get("bindings") or {}).values()
              for it in (b if isinstance(b, list) else [b])]
     if bound and sel["field"] not in bound:
+        if v["type"] == "advancedSlicerVisual":        # v1.13.9: it stops a button slicer's clicks working
+            raise BuildError(f"{vid}: selection field {sel['field']} isn't the button slicer's own field "
+                             f"({', '.join(map(str, bound))}); a saved selection on another field is never written")
         ctx.res.warnings.append(f"{vid}: selection field {sel['field']} isn't the slicer's field ({', '.join(map(str, bound))}); "
                                 "Desktop ignores a saved selection on another field")
     single = (v.get("props") or {}).get("selection.singleSelect")
@@ -2288,6 +2329,12 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
             if v.get("template") and tpl is None:
                 errors.append(f"{vid}: template {tf} not found")
                 continue
+            if tpl is not None and v["type"] == "advancedSlicerVisual":   # v1.13.9: the clean button-slicer base
+                clean_tf = templates / "advancedSlicerVisual.json"
+                tpl, dropped = clean_button_slicer(tpl, load(clean_tf) if clean_tf.exists() else None)
+                if dropped:
+                    log.append(f"{vid}: from the clean button-slicer template; the template's {' and '.join(dropped)} "
+                               "dropped (they kept year buttons from changing the page)")
             if tpl is None and templates.is_dir() and v["type"] != "group" and not v.get("_custom"):   # gap 26
                 ctx.res.warnings.append(
                     f"{vid}: no template for {v['type']} in {templates.name}/: built bare (Desktop's defaults, no kit "

@@ -594,6 +594,8 @@ def approve(root, by, ask=None, cfile=None, out=print):
         hook()
     c["approval"] = dict(st, hash=content_hash(c))
     write_json(cfile, c)
+    if cfile == specs(root) / "contract.json":       # v1.13.9: kept, to say what changes before the next approval
+        write_json(specs(root) / APPROVED_FILE, c)
     if cfile == specs(root) / "contract.json":       # v1.13.2: kept per model, for the next report on it
         try:
             from . import packs as PK
@@ -601,6 +603,77 @@ def approve(root, by, ask=None, cfile=None, out=print):
         except Exception:                             # noqa: BLE001  keeping a copy never stops an approval
             pass
     return c
+
+
+APPROVED_FILE = "contract.approved.json"      # v1.13.9: the contract as last approved, to say what changed since
+
+
+def contract_changes(old, new):
+    """v1.13.9: plain lines for what differs between the contract a person approved and this one (tables, columns
+    and their types, measures and their DAX, relationships, DAX tables, flags)."""
+    out = []
+    ot, nt = old.get("tables") or {}, new.get("tables") or {}
+    for t in sorted(set(nt) - set(ot)):
+        out.append(f"table {t} added")
+    for t in sorted(set(ot) - set(nt)):
+        out.append(f"table {t} removed")
+    for t in sorted(set(ot) & set(nt)):
+        a, b = ot[t], nt[t]
+        for x in sorted(set(b.get("columns") or {}) - set(a.get("columns") or {})):
+            out.append(f"{t}: column {x} added")
+        for x in sorted(set(a.get("columns") or {}) - set(b.get("columns") or {})):
+            out.append(f"{t}: column {x} removed")
+        for x in sorted(set(a.get("columns") or {}) & set(b.get("columns") or {})):
+            ca, cb = a["columns"][x], b["columns"][x]
+            if ca.get("type") != cb.get("type"):
+                out.append(f"{t}[{x}]: type {ca.get('type')} is now {cb.get('type')}")
+            if (ca.get("expression") or "") != (cb.get("expression") or ""):
+                out.append(f"{t}[{x}]: its DAX changed")
+            if ca.get("sortBy") != cb.get("sortBy"):
+                out.append(f"{t}[{x}]: sorts by {cb.get('sortBy') or 'nothing'} now")
+        for m in sorted(set(b.get("measures") or {}) - set(a.get("measures") or {})):
+            out.append(f"measure {m} added")
+        for m in sorted(set(a.get("measures") or {}) - set(b.get("measures") or {})):
+            out.append(f"measure {m} removed")
+        for m in sorted(set(a.get("measures") or {}) & set(b.get("measures") or {})):
+            if " ".join((a["measures"][m].get("expression") or "").split()) != \
+                    " ".join((b["measures"][m].get("expression") or "").split()):
+                out.append(f"measure {m}: its DAX changed")
+        if " ".join((a.get("expression") or "").split()) != " ".join((b.get("expression") or "").split()):
+            out.append(f"table {t}: its DAX changed")
+        if a.get("source") != b.get("source"):
+            out.append(f"table {t}: loaded another way ({a.get('source')} is now {b.get('source')})")
+    key = lambda r: (r.get("from"), r.get("to"))                        # noqa: E731
+    orl, nrl = {key(r): r for r in old.get("relationships") or []}, {key(r): r for r in new.get("relationships") or []}
+    for k in sorted(set(nrl) - set(orl), key=str):
+        out.append(f"relationship {k[0]} -> {k[1]} added")
+    for k in sorted(set(orl) - set(nrl), key=str):
+        out.append(f"relationship {k[0]} -> {k[1]} removed")
+    for k in sorted(set(orl) & set(nrl), key=str):
+        if orl[k] != nrl[k]:
+            out.append(f"relationship {k[0]} -> {k[1]}: its settings changed")
+    of = {(f.get("kind"), f.get("table")): f.get("resolution") for f in old.get("flags") or []}
+    nf = {(f.get("kind"), f.get("table")): f.get("resolution") for f in new.get("flags") or []}
+    for k in sorted(set(nf) - set(of), key=str):
+        out.append(f"new item to decide: {k[0]} on {k[1] or 'the model'}")
+    for k in sorted(set(of) & set(nf), key=str):
+        if of[k] != nf[k]:
+            out.append(f"{k[0]} on {k[1] or 'the model'}: {of[k]} is now {nf[k] or 'undecided'}")
+    if old.get("source") != new.get("source"):
+        out.append(f"read from another file ({new.get('source')})")
+    return out
+
+
+def changes_since_approval(root, c=None):
+    """v1.13.9: (lines, approved_before): what changed since the contract was last approved, or ([], False) when it
+    never was. Said before the approval window opens, so a new approval never just appears."""
+    old = read_json(specs(root) / APPROVED_FILE)
+    c = c if c is not None else read_json(specs(root) / "contract.json")
+    if not old or not c:
+        return [], False
+    if content_hash(old) == content_hash(c):
+        return [], True
+    return contract_changes(old, c) or ["details only (names written differently, order)"], True
 
 
 def type_header(source):
@@ -1032,6 +1105,34 @@ def deps_for(c, planned=None, timeout=None):
     return E.read(c, planned, timeout=timeout)
 
 
+def report_measures(root, layout, c):
+    """v1.13.9: report-level measures (a reference's, in layout.json `reportMeasures`, and the ones the project's own
+    report defines in reportExtensions.json), as planned-measure entries homed on a model table. The check follows
+    what they use into the model; they are never written into the made-up model (they live in the report)."""
+    from .fromreport import report_measures as from_files
+    out = dict((layout or {}).get("reportMeasures") or {})
+    for rep_ in sorted(pathlib.Path(root).glob("*.Report")) if root else []:
+        for k, v in from_files(rep_).items():
+            out.setdefault(k, v)
+    home = next((t for t, tb in c["tables"].items() if tb.get("measures")), next(iter(c["tables"]), None))
+    fixed = {}
+    for k, v in out.items():
+        if any(N.find(tb.get("measures") or {}, k) for tb in c["tables"].values()):
+            continue                                  # a model measure of that name wins (as in Desktop)
+        e = dict(v)
+        if not N.find(c["tables"], e.get("table") or ""):
+            e["table"] = home
+        else:
+            e["table"] = N.find(c["tables"], e["table"])
+        fixed[k] = e
+    return fixed
+
+
+def with_report_measures(root, layout, c, planned):
+    """The planned measures plus the report-level ones (planned win on a name clash)."""
+    return dict(report_measures(root, layout, c), **(planned or {}))
+
+
 def slice_(root, layout_path):
     c = load_contract(root)
     gf = specs(root) / "generate.json"
@@ -1040,8 +1141,15 @@ def slice_(root, layout_path):
                        "deviations": []})
     chash = content_hash(c)                          # the approved contract, before planned columns join it
     with_planned_columns(c, g)
-    dep = deps_for(c, g.get("plannedMeasures"))      # v1.13.7: the engine's map (cached), else the DAX text
-    sl, missing = slice_contract(c, read_json(layout_path), g.get("plannedMeasures"), dep.get("deps"))
+    lay = read_json(layout_path)
+    rms = report_measures(root, lay, c)              # v1.13.9: report-level measures are followed, not "not found"
+    planned = dict(rms, **(g.get("plannedMeasures") or {}))
+    dep = deps_for(c, planned)                       # v1.13.7: the engine's map (cached), else the DAX text
+    sl, missing = slice_contract(c, lay, planned, dep.get("deps"))
+    if rms:
+        g["reportMeasures"] = {k: v for k, v in rms.items() if not N.ci_in(k, g.get("plannedMeasures") or {})}
+    else:
+        g.pop("reportMeasures", None)
     for f in c["flags"]:
         if f.get("resolution") == "drop" and f.get("table") in sl:
             sl.pop(f["table"])

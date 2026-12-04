@@ -496,6 +496,10 @@ def _main(argv=None):
     sym.add_argument("--name", help="write <name>.SemanticModel when the contract is approved")
     sym.add_argument("--root", default=".")
     sym.add_argument("--force", action="store_true", help="check every measure again, even unchanged ones")
+    syw = sys_.add_parser("after-write", help="v1.13.9: pbik steps run after every write of the made-up model")
+    syw.add_argument("--add", action="append", help="a pbik command, e.g. \"synth check --layout design/specs/layout.json\"")
+    syw.add_argument("--clear", action="store_true", help="no steps")
+    syw.add_argument("--root", default=".")
     syq = sys_.add_parser("slice-check", help="v1.13.6: build only the slice some measures (or a wireframe) need from a "
                                               "model script, folder or model.bim and check each measure; no report "
                                               "needed, nothing written, no values shown")
@@ -834,7 +838,7 @@ def _main(argv=None):
             said_ = []
             name_ = pathlib.Path(args.report).name
             name_ = name_[:-len(".Report")] if name_.endswith(".Report") else name_
-            how_ = SG_.ensure(".", name_, args.layout, notes=said_)
+            how_ = SG_.ensure(".", name_, args.layout, notes=said_, announce=print)   # v1.13.9: said before
             if how_ in ("made", "updated"):
                 print(f"{'made' if how_ == 'made' else 'updated'} the made-up model {name_}.SemanticModel from the plan")
                 for x in said_:
@@ -1273,7 +1277,8 @@ def _main(argv=None):
         from . import fromreport as FR
         from .synth import write_json
         try:
-            layout, findings, left_out = FR.from_report(args.report)
+            from .synth import read_json as _rj, specs as _sp
+            layout, findings, left_out = FR.from_report(args.report, contract=_rj(_sp(".") / "contract.json"))
         except FR.FromReportError as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
@@ -1282,6 +1287,10 @@ def _main(argv=None):
               + (f"; left out {len(left_out)}: " + "; ".join(left_out) if left_out else ""))
         for vid, feat, native, _ in findings:
             print(f"note {vid}: {feat}: {native}")
+        for q_ in layout.get("questions") or []:       # v1.13.9: filter values that may be names are asked for
+            print(f"QUESTION: {q_}")
+        if layout.get("reportMeasures"):
+            print(f"kept {len(layout['reportMeasures'])} report-level measure(s): the made-up model check follows them")
         print("next: I'll turn it into a plan and show it to you as a picture")
     elif c == "score":
         from . import score as SC, status as ST, history as HI, steps as STP
@@ -1837,6 +1846,13 @@ def synth_cmd(args):
             for f in c["flags"]:
                 print(f"  {f['id']} {f['kind']:10} {f.get('table') or '(model)'}: {f['detail']}"
                       + (f" -> {f['resolution']} (rule {f.get('rule')})" if f.get("resolution") else ""))
+            ch_, was_ = S.changes_since_approval(args.root, c)     # v1.13.9: why the approval no longer holds
+            if was_ and ch_:
+                print(f"The last approval no longer holds: {len(ch_)} change(s) since it was approved:")
+                for x in ch_:
+                    print(f"  {x}")
+            elif was_:
+                print("Same as the approved model: the approval still holds after a new approval click")
             return 0
         if args.sub == "resolve":
             for f in S.resolve(args.root, args.flag, args.resolution, args.why, args.every):
@@ -1873,7 +1889,23 @@ def synth_cmd(args):
             res = SC.make(args.root, args.layout, args.name, force=args.force)
             for x in res["lines"]:
                 print(x)
-            return 1 if res["blank"] or res["error"] or res["unchecked"] or res["limits"] else 0
+            bad_ = (res.get("load") or {}).get("errors") or any(r.get("why") for r in res.get("selections") or [])
+            return 1 if res["blank"] or res["error"] or res["unchecked"] or res["limits"] or bad_ else 0
+        if args.sub == "after-write":                   # v1.13.9: steps run after every write of the made-up model
+            gf_ = S.specs(args.root) / "generate.json"
+            g_ = S.read_json(gf_) or {}
+            if args.clear:
+                g_.pop("afterWrite", None)
+            for x in args.add or []:
+                g_.setdefault("afterWrite", [])
+                if x not in g_["afterWrite"]:
+                    g_["afterWrite"].append(x)
+            if args.clear or args.add:
+                S.write_json(gf_, g_)
+            steps_ = g_.get("afterWrite") or []
+            print(f"{len(steps_)} step(s) after every write of the made-up model" + (": " + "; ".join(steps_)
+                                                                                     if steps_ else ""))
+            return 0
         if args.sub == "slice-check":
             from . import synthcheck as SC
             res = SC.slice_check(args.source, args.measures, args.wireframe)

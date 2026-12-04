@@ -974,7 +974,8 @@ def table_tmdl(c, g, t, vals):
         if col.get("parameterMetadata"):
             L += ["", f"\t\textendedProperty ParameterMetadata = {col['parameterMetadata'].strip()}"]
         L.append("")
-    prepared = {N.key(x) for x in g.get("prepared", [])}     # planned measures bind prepare moved to the report
+    prepared = {N.key(x) for x in list(g.get("prepared", [])) + list(g.get("reportMeasures") or {})}
+    # planned measures bind prepare moved to the report, and v1.13.9 report-level measures: never in the model
     for m in sl["measures"]:
         if N.key(m) in prepared and m not in tb["measures"]:
             continue
@@ -1114,6 +1115,7 @@ def generate(root, name, out_folder=None, notes=None):
         raise ContractError("no slice: run `pbik synth slice <layout.json>` first")
     if g.get("contractHash") != content_hash(c):
         raise ContractError("the slice was made from another contract: run `pbik synth slice` again")
+    body0 = plan_body(g)                          # v1.13.9: as generate.json has it, before any in-memory change
     check_kept_rows(c, g)
     folder = pathlib.Path(out_folder) if out_folder else pathlib.Path(root) / f"{name}.SemanticModel"
     chash = content_hash(c)                       # before month_sorts sets sort-by columns in memory
@@ -1156,6 +1158,8 @@ def generate(root, name, out_folder=None, notes=None):
             rels += [f"relationship {tag('rel', r['from'], r['to'])}"] + rel_props(r) + [
                 f"\tfromColumn: {q(ft)}.{q(fc)}", f"\ttoColumn: {q(tt)}.{q(tc)}", ""]
     write_text(d / "relationships.tmdl", "\n".join(rels))
+    if not out_folder:
+        remember_plan(root, body0)                # v1.13.9: what it was made from, for the next rewrite's reason
     from . import udf as U                       # UDFs installed for the synthetic model (pbik udf install)
     wanted = [n for n, v in U.state(root).get("installed", {}).items() if v.get("model") == "synthetic"]
     if wanted:
@@ -1187,15 +1191,81 @@ PLAN_MARK = "PBIK_SynthPlan"
 GEN_VERSION = 16                                  # raise when the made-up rows change (16: v1.13.9)
 
 
+PLAN_KEYS = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "contractHash", "prepared",
+             "rowsPerYear", "maxTableRows", "reportMeasures")      # v1.13.9: the row settings count too
+
+
+def plan_body(g):
+    return {k: g.get(k) for k in PLAN_KEYS} | {"generator": GEN_VERSION}   # a kit change to the made-up rows remakes it
+
+
 def plan_stamp(g):
     """What the made-up model was made from (the slice, planned measures and columns, seed, hints, dates)."""
-    keys = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "contractHash", "prepared",
-            "rowsPerYear", "maxTableRows")         # v1.13.9: the row settings count too
-    body = {k: g.get(k) for k in keys} | {"generator": GEN_VERSION}     # a kit change to the made-up rows remakes it
-    return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    return hashlib.sha1(json.dumps(plan_body(g), sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def ensure(root, name, layout_path, notes=None):
+PLAN_FILE = pathlib.Path(".pbik") / "synth-plan.json"
+WHY_WORDS = {"slice": "the plan uses different fields", "plannedMeasures": "the planned measures changed",
+             "plannedColumns": "the planned columns changed", "seed": "the made-up value seed changed",
+             "hints": "the made-up value settings changed", "dateRange": "the date range changed",
+             "contractHash": "the approved model description changed", "prepared": "measures moved to the report",
+             "rowsPerYear": "the rows-per-year setting changed", "maxTableRows": "the row cap changed",
+             "reportMeasures": "the report-level measures changed",
+             "generator": "the kit's way of making rows changed (a kit update)"}
+
+
+def rewrite_reasons(root, g):
+    """v1.13.9: why the made-up model is about to be written again, in plain words (from what it was last made
+    from), or [] when it was never made."""
+    f = pathlib.Path(root) / PLAN_FILE
+    try:
+        old = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ["it was made from another plan before (the details weren't kept)"] if \
+            any(pathlib.Path(root).glob("*.SemanticModel/definition/model.tmdl")) else []
+    new = json.loads(json.dumps(plan_body(g), default=str))
+    return [WHY_WORDS.get(k, k) for k in PLAN_KEYS + ("generator",) if old.get(k) != new.get(k)]
+
+
+def remember_plan(root, body):
+    f = pathlib.Path(root) / PLAN_FILE
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(body, sort_keys=True, default=str), encoding="utf-8")
+
+
+def announce_line(name, reasons):
+    return (f"The made-up model {name}.SemanticModel is being written again now"
+            + (", because " + "; ".join(reasons) if reasons else "") + ". Desktop must close it without saving "
+            "and open it again afterwards.")
+
+
+def after_write(root):
+    """v1.13.9: the steps a person asked to run after every write of the made-up model (generate.json `afterWrite`:
+    pbik commands, e.g. "synth check --layout design/specs/layout.json"). Returns plain lines; a step never stops
+    the build. With none set, one line offers it."""
+    import shlex, subprocess, sys
+    g = read_json(specs(root) / "generate.json", {}) or {}
+    steps = [x for x in g.get("afterWrite") or [] if isinstance(x, str) and x.strip()]
+    if not steps:
+        return ["To run a step after every write of the made-up model (a check, a note), say which and I'll add it "
+                "(pbik synth after-write --add)."]
+    out = []
+    pbik = pathlib.Path(__file__).resolve().parents[1] / "pbik.py"
+    for x in steps:
+        args = shlex.split(x)
+        if args and args[0] == "pbik":
+            args = args[1:]
+        try:
+            r = subprocess.run([sys.executable, str(pbik), *args], cwd=root, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=600)
+            out.append(f"after the write: pbik {' '.join(args)}: " + ("done" if r.returncode == 0 else
+                                                                    f"exit {r.returncode}"))
+        except (OSError, subprocess.SubprocessError) as e:
+            out.append(f"after the write: pbik {' '.join(args)} didn't run ({e})")
+    return out
+
+
+def ensure(root, name, layout_path, notes=None, announce=None):
     """Before a build on the made-up model (v1.12): slice from the layout and write <name>.SemanticModel when it is
     missing or was made from another plan (new fields, planned measures or columns), then verify it. Returns "made",
     "updated", "current", or None when the project has no approved contract or the folder is the person's own model
@@ -1217,10 +1287,14 @@ def ensure(root, name, layout_path, notes=None):
     if missing:
         raise ContractError("the plan uses field(s) the model doesn't have: " + ", ".join(missing))
     f = folder / "definition" / "model.tmdl"
-    stamp = plan_stamp(read_json(specs(root) / "generate.json", {}))
+    g_now = read_json(specs(root) / "generate.json", {})
+    stamp = plan_stamp(g_now)
     if f.exists() and f"{PLAN_MARK} = {stamp}" in f.read_text(encoding="utf-8"):
         return "current"
     was = folder.exists()
+    if was:                                       # v1.13.9: said first, plainly, never a silent rewrite
+        line = announce_line(name, rewrite_reasons(root, g_now))
+        (announce or (notes.append if notes is not None else (lambda *_: None)))(line)
     try:                                          # v1.13.7: check and fix first (in memory), then write once
         from . import synthcheck as SC
         res = SC.run(root, layout_path)
@@ -1237,6 +1311,8 @@ def ensure(root, name, layout_path, notes=None):
     errs, _ = verify(root, folder)
     if errs:
         raise ContractError("the made-up model doesn't match the contract: " + "; ".join(errs[:3]))
+    if notes is not None:
+        notes.extend(after_write(root))
     return "updated" if was else "made"
 
 
@@ -1276,7 +1352,7 @@ def verify(root, model_folder):
                 else:
                     errs.append(f"{t}[{x}]: type {got}, contract {want}")
         for x in e["measures"]:
-            if N.ci_in(x, g.get("prepared", [])) and x not in c["tables"][t]["measures"]:
+            if N.ci_in(x, list(g.get("prepared", [])) + list(g.get("reportMeasures") or {}))                     and x not in c["tables"][t]["measures"]:
                 continue
             ms = N.find(m.tables[mt].measures, x)
             want = c["tables"][t]["measures"].get(x, planned.get(x, {})).get("expression")

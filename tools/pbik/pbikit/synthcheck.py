@@ -146,7 +146,8 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
     g0 = json.dumps(g, sort_keys=True, default=str)
     S.with_planned_columns(c, g)
     dep = {"method": "whole model", "deps": None}
-    if layout and pathlib.Path(layout).exists():
+    if layout and pathlib.Path(layout).exists():     # v1.13.9: report-level measures checked like planned ones
+        g["plannedMeasures"] = S.with_report_measures(root, S.read_json(layout), c, g.get("plannedMeasures"))
         if engine:
             from . import enginedeps as E           # v1.13.9: the limit scales with the model, within the deadline
             dep = S.deps_for(c, g.get("plannedMeasures"),
@@ -178,6 +179,7 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
     keep = {}
     results, fixes, limits = _check(c, g, names, deadline, reuse, keep)
     load = load_of(c, g, keep)                       # v1.13.9: the rows the way Desktop loads them
+    sels = selections_of(keep, layout)               # v1.13.9: every slicer lists values and changes a number
     count = lambda s: sum(1 for r in results if r["status"] == s)      # noqa: E731
     rels = [r for r in c["relationships"] if S.split_field(r["from"])[0] in sl and S.split_field(r["to"])[0] in sl]
     res = {"stamp": _stamp(c, g), "contractHash": S.content_hash(S.load_contract(root, need_approval=False))
@@ -186,7 +188,7 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
            "blank": count("blank"), "error": count("error"), "unchecked": count("not checked"),
            "seconds": round(time.time() - t0, 1), "results": results, "fixes": fixes, "skipped": skipped,
            "limits": limits, "dependencies": dep["method"], "dependencyNote": _dep_line(dep),
-           "reused": sum(1 for r in results if r.get("reused")), "keys": keys, "load": load,
+           "reused": sum(1 for r in results if r.get("reused")), "keys": keys, "load": load, "selections": sels,
            "scope": "report" if layout and pathlib.Path(layout).exists() else "model"}
     res["lines"] = lines(res)
     if write:
@@ -207,6 +209,18 @@ def load_of(c, g, keep):
         keep.update(values=G.generate_values(cc, gg), c=cc, g=gg)
     got = G.load_check(keep["c"], keep["g"], keep["values"])
     return {"errors": got["errors"], "said": got["said"], "slow": got["slow"]}
+
+
+def selections_of(keep, layout):
+    """v1.13.9: the selections check (synthselect.py) on the made-up rows, for the layout's slicers."""
+    if not layout or not pathlib.Path(layout).exists():
+        return []
+    from . import synthselect as SS
+    try:
+        return SS.check(keep["c"], keep["g"], keep["values"], S.read_json(layout))
+    except Exception as e:                           # noqa: BLE001  said, never a stop
+        return [{"visual": None, "field": None, "listed": 0, "changes": None,
+                 "why": f"the selections check didn't run ({e})"}]
 
 
 def _dep_line(dep):
@@ -267,6 +281,8 @@ def lines(res):
     for x in load.get("errors") or []:               # v1.13.9: what Desktop would refuse, before anyone approves
         out.append(f"Desktop would refuse the made-up model: {x}.")
     out += [x if x.endswith(".") else x + "." for x in load.get("said") or []]
+    from . import synthselect as SS
+    out += SS.lines(res.get("selections") or [])
     by = {}
     for x in skipped:                                # v1.13.6: skipped, never confused with blank
         by.setdefault(x["why"], []).append(x["measure"])
@@ -294,6 +310,9 @@ def problem_lines(res):
         out.append(f"The made-up model would not load in Desktop: {x}.")
     if load.get("slow"):
         out += [x for x in load.get("said") or [] if x.startswith("Expected open size")]
+    for r in res.get("selections") or []:          # v1.13.9: a slicer that lists nothing or changes nothing
+        if r.get("why"):
+            out.append(f"Slicer {r['visual']} ({r['field']}) may not work: {r['why']}.")
     return out
 
 
@@ -337,15 +356,22 @@ def make(root, layout=None, name=None, force=False, limit_s=TIME_LIMIT_S):
                     elif f.exists() and f"{G.PLAN_MARK} = {stamp}" in f.read_text(encoding="utf-8"):
                         written = "unchanged"
                     else:
+                        if folder.exists():          # v1.13.9: a rewrite is said first, with its reason
+                            res["announce"] = G.announce_line(name, G.rewrite_reasons(
+                                root, S.read_json(S.specs(root) / "generate.json", {})))
                         G.generate(root, name)
                         errs, _ = G.verify(root, folder)
                         written = "written" if not errs else ("written, but it doesn't match the contract: "
                                                                 + "; ".join(errs[:3]))
+                        if not errs:
+                            res["afterWrite"] = G.after_write(root)
         except S.ContractError as e:
             written = f"not written: {e}"
     res["seconds"] = round(time.time() - t0, 1)
     res["written"] = written
-    res["lines"] = short_lines(res) + ([] if written in (None, "written", "unchanged") else [f"model: {written}"])
+    res["lines"] = ([res["announce"]] if res.get("announce") else []) + short_lines(res) + \
+        ([] if written in (None, "written", "unchanged") else [f"model: {written}"]) + \
+        [x for x in res.get("afterWrite") or [] if x.startswith("after the write")]
     try:
         from . import selfhelp as SH
         SH.EXTRA.update({"seconds": res["seconds"], "tables": res["tables"], "relationships": res["relationships"],
@@ -362,6 +388,9 @@ def wireframe_refs(path):
     """A layout-like dict of the fields a wireframe names: a layout.json as it is; an HTML wireframe's visible text
     (`Table[Column]`, `[Measure]`, and measure names written out in full, matched against the model later)."""
     p = pathlib.Path(path)
+    if p.is_dir():                                   # v1.13.9: a report folder (its fields and report-level measures)
+        from . import fromreport as FR
+        return FR.from_report(p)[0], None
     text = p.read_text(encoding="utf-8-sig")
     if p.suffix.lower() == ".json":
         return json.loads(text), None
@@ -391,7 +420,10 @@ def slice_check(source, measures=None, wireframe=None, out=None, engine=True):
             layout["visuals"].append({"bindings": {"Values": [f"[{m}]" for m in named]}})
     else:
         layout = {"visuals": [{"bindings": {"Values": [f"[{m.strip().strip('[]')}]" for m in measures or []]}}]}
-    sl, missing = S.slice_contract(c, layout, None, dep.get("deps"))
+    planned = S.report_measures(None, layout, c)     # v1.13.9: report-level measures are followed into the model
+    if planned and engine:
+        dep = S.deps_for(c, planned)
+    sl, missing = S.slice_contract(c, layout, planned, dep.get("deps"))
     if wireframe and words is not None:
         missing = []                                 # prose in a wireframe is not a list of fields
     top = [m for t, e in sl.items() for m in e["measures"]]
@@ -399,11 +431,12 @@ def slice_check(source, measures=None, wireframe=None, out=None, engine=True):
         want = {m.strip().strip("[]").casefold() for m in measures}
         top = [m for m in top if m.casefold() in want]
     else:
-        ix = S.Index(c)
+        ix = S.Index(c, planned)
         hits = [ix.resolve(t, n) for t, n in S.layout_refs(layout)]
-        want = {h[2].casefold() for h in hits if h and h[0] == "measure"}
+        want = {h[2].casefold() for h in hits if h and h[0] in ("measure", "planned")}
         top = [m for m in top if m.casefold() in want]
-    g = {"seed": 1, "hints": {}, "plannedMeasures": {}, "deviations": [], "slice": sl, "dateRange": SV.default_range()}
+    g = {"seed": 1, "hints": {}, "plannedMeasures": planned, "deviations": [], "slice": sl,
+         "dateRange": SV.default_range()}
     SV.fit_dates(c, g)
     results, fixes, limits = _check(c, g, top, deadline) if top else ([], [], [])
     rels = [r for r in c["relationships"] if S.split_field(r["from"])[0] in sl and S.split_field(r["to"])[0] in sl]
@@ -437,7 +470,7 @@ def slice_lines(res):
             line += f": it {r.get('why', '')}"
         out.append(line)
     for x in res["missing"]:
-        out.append(f"not found   {x}: not in the model")
+        out.append(f"not found   {x}: in neither the report nor the model")
     for x in res.get("limits") or []:
         out.append(f"limit       {x}")
     if res.get("dependencyNote"):
@@ -472,6 +505,9 @@ def short_lines(res):
     load = res.get("load") or {}
     for x in load.get("errors") or []:               # v1.13.9: the load check's refusals, then a slow open
         out.append(f"won't load: {x}")
+    for r in res.get("selections") or []:
+        if r.get("why"):
+            out.append(f"slicer: {r['visual']} ({r['field']}): {r['why']}")
     if load.get("slow"):
         out += [x for x in load.get("said") or [] if x.startswith("Expected open size")]
     if res.get("dependencies") == "text" and res.get("dependencyNote") and "turned off" not in res["dependencyNote"]:

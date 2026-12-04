@@ -190,8 +190,146 @@ def read_report(report):
     return {"width": width, "height": height, "pages": pages}, left_out
 
 
-def from_report(report):
-    """(layout, findings, left_out): the report as a draft layout.json with its fields as bindings."""
+def report_measures(report):
+    """v1.13.9: {name: {expression, table, dataType?, formatString?}} of the report-level measures a report defines
+    (definition/reportExtensions.json): the made-up model check follows what they use into the model."""
+    f = pathlib.Path(report) / "definition" / "reportExtensions.json"
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for e in d.get("entities") or []:
+        for m in e.get("measures") or []:
+            if m.get("name") and m.get("expression"):
+                x = {"expression": m["expression"], "table": e.get("name") or "_Measures", "report": True}
+                for k in ("dataType", "formatString", "dataCategory"):
+                    if m.get(k):
+                        x[k] = m[k]
+                out[m["name"]] = x
+    return out
+
+
+def _literal(v):
+    """A PBIR literal ('text', 2024L, 1.5D, true, datetime'...') as a layout value."""
+    s = str(v)
+    if s.startswith("'") and s.endswith("'"):
+        return s[1:-1].replace("''", "'")
+    m = re.fullmatch(r"(-?\d+)L", s)
+    if m:
+        return int(m.group(1))
+    m = re.fullmatch(r"(-?\d+(?:\.\d+)?)[DM]", s)
+    if m:
+        return float(m.group(1))
+    if s in ("true", "false"):
+        return s == "true"
+    return s
+
+
+def _condition(flt):
+    """(table, column, values, invert) of a PBIR categorical filter (In, or Not In), else None."""
+    alias = {f.get("Name"): f.get("Entity") for f in flt.get("From") or []}
+    where = flt.get("Where") or []
+    if len(where) != 1:
+        return None
+    cond, invert = where[0].get("Condition") or {}, False
+    if "Not" in cond:
+        cond, invert = (cond["Not"].get("Expression") or {}), True
+    inn = cond.get("In")
+    if not inn or len(inn.get("Expressions") or []) != 1:
+        return None
+    col = (inn["Expressions"][0] or {}).get("Column") or {}
+    src = ((col.get("Expression") or {}).get("SourceRef") or {})
+    ent = alias.get(src.get("Source")) or src.get("Entity")
+    if not ent or not col.get("Property"):
+        return None
+    vals = [_literal(((row[0] or {}).get("Literal") or {}).get("Value")) for row in inn.get("Values") or [] if row]
+    return ent, col["Property"], vals, invert
+
+
+def option_value(c, table, col, v, lits=None):
+    """v1.13.9: True when a filter value may be copied from a reference: a number, a yes / no, or a label of an option
+    table the person approved (kept rows, a DAX list, or a value the model's own DAX names). Any other text may be a
+    name (a customer, a person) and is asked for instead."""
+    if isinstance(v, (bool, int, float)):
+        return True
+    if not c or not isinstance(v, str):
+        return False
+    from . import names as N
+    t = N.find(c.get("tables") or {}, table)
+    if not t:
+        return False
+    tb = c["tables"][t]
+    kept = tb.get("rows") or {}
+    if kept and any(v in r for r in kept.get("rows") or []):
+        return True
+    if tb.get("source") == "calculated" and tb.get("expression") and f'"{v}"' in tb["expression"]:
+        return True
+    hit = (lits or {}).get((t, N.find(tb.get("columns") or {}, col)))
+    return bool(hit and v in hit.get("values", []))
+
+
+def report_filters(report, c=None):
+    """v1.13.9: (report filters, {page folder: filters}, questions) of a reference report, as layout filter specs
+    ({field, values, invert}). Values are copied only when they are option values (option_value); any other is left
+    empty and asked for by name of the field, never copied. Filters that aren't a plain list are listed, not copied."""
+    report = pathlib.Path(report)
+    lits = {}
+    if c:
+        try:
+            from . import synthvalues as SV
+            exprs = [(f"measure {m}", x.get("expression") or "") for tb in c["tables"].values()
+                     for m, x in (tb.get("measures") or {}).items()]
+            lits, _ = SV.filter_literals(c, exprs, list(c["tables"]))
+        except Exception:                                # noqa: BLE001  no literals: values are asked for
+            lits = {}
+    questions = []
+
+    def specs(doc, where):
+        out = []
+        for f in ((doc.get("filterConfig") or {}).get("filters")) or []:
+            got = _condition(f.get("filter") or {}) if f.get("filter") else None
+            name = field_name(f.get("field") or {}) or "a field"
+            if not got:
+                if f.get("filter"):
+                    questions.append(f"{where}: the {f.get('type', '')} filter on {name} isn't a plain list of "
+                                     "values, so it wasn't carried over: say if the report needs it")
+                continue
+            ent, prop, vals, invert = got
+            keep = [v for v in vals if option_value(c, ent, prop, v, lits)]
+            spec = {"field": f"'{ent}'[{prop}]" if not re.fullmatch(r"\w+", ent) else f"{ent}[{prop}]",
+                    "values": keep}
+            if invert:
+                spec["invert"] = True
+            if f.get("isHiddenInViewMode"):
+                spec["hidden"] = True
+            if len(keep) < len(vals):
+                spec["ask"] = True
+                questions.append(f"{where}: which value(s) should the filter on {spec['field']} keep? The reference's "
+                                 "value isn't copied (it may be a name)")
+            out.append(spec)
+        return out
+    try:
+        rep_doc = json.loads((report / "definition" / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rep_doc = {}
+    pages = {}
+    pages_dir = report / "definition" / "pages"
+    for pf in sorted(pages_dir.glob("*/page.json")) if pages_dir.is_dir() else []:
+        try:
+            pg = json.loads(pf.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        got = specs(pg, f"page {pg.get('displayName', pf.parent.name)}")
+        if got:
+            pages[pg.get("displayName", pf.parent.name)] = got
+    return specs(rep_doc, "the report"), pages, questions
+
+
+def from_report(report, contract=None):
+    """(layout, findings, left_out): the report as a draft layout.json with its fields as bindings. v1.13.9: its
+    report and page filters come along (option values only, the rest asked for: layout `questions`), and its
+    report-level measures (layout `reportMeasures`), so the made-up model check finds what they use."""
     sys.path.insert(0, str(KIT / "design" / "scripts"))
     import ref_layout as RL
     ref, left_out = read_report(report)
@@ -234,6 +372,21 @@ def from_report(report):
             v["id"], v["name"] = v["_kit"]
     for v in layout["visuals"]:
         v.pop("_kit", None)
+    rfil, pfil, questions = report_filters(report, contract)
+    if rfil:
+        layout.setdefault("report", {})["filters"] = rfil
+    names = {(p.get("displayName") or ""): k for k, p in (layout.get("pages") or {}).items()}
+    for disp, fl in pfil.items():
+        pk = names.get(disp)
+        if pk:
+            layout["pages"][pk]["filters"] = fl
+        else:
+            questions.append(f"page {disp}: its filters weren't carried over (the page itself was left out)")
+    if questions:
+        layout["questions"] = questions
+    rm = report_measures(report)
+    if rm:
+        layout["reportMeasures"] = rm
     layout["_note"] = ("Draft from an existing report (pbik layout from-report): positions on the grid, types and "
                        "fields from the report. The plan picture shows it; the person adjusts it in plain words.")
     return layout, findings, left_out

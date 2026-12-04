@@ -285,6 +285,207 @@ class C12SummarizeColumns(Tmp):
         self.assertIn("compares columns of more than one table", r["why"])
 
 
+# ---------------------------------------------------------------- Group C items 9, 10, 11, 13
+KIT = HERE.parents[2]
+TPL = KIT / "design" / "templates"
+
+
+def _cat_filter(name, entity, prop, values, hidden=False):
+    lit = [[{"Literal": {"Value": "'" + v + "'" if isinstance(v, str) else f"{v}L"}}] for v in values]
+    f = {"name": name, "field": {"Column": {"Expression": {"SourceRef": {"Entity": entity}}, "Property": prop}},
+         "type": "Categorical",
+         "filter": {"Version": 2, "From": [{"Name": "a", "Entity": entity, "Type": 0}],
+                    "Where": [{"Condition": {"In": {"Expressions": [{"Column": {"Expression": {"SourceRef": {
+                        "Source": "a"}}, "Property": prop}}], "Values": lit}}}]}}
+    if hidden:
+        f["isHiddenInViewMode"] = True
+    return f
+
+
+def reference_report(folder, report_filters=(), page_filters=(), bookmarks=()):
+    """A tiny invented reference report: one page, report and page filters, bookmarks."""
+    rep = pathlib.Path(folder) / "Ref.Report"
+    d = rep / "definition"
+    (d / "pages" / "aa11").mkdir(parents=True)
+    (rep / "definition.pbir").write_text(json.dumps({"version": "4.0", "datasetReference": {
+        "byPath": {"path": "../Ref.SemanticModel"}}}), encoding="utf-8")
+    (d / "report.json").write_text(json.dumps({"filterConfig": {"filters": list(report_filters)}}), encoding="utf-8")
+    (d / "pages" / "pages.json").write_text(json.dumps({"pageOrder": ["aa11"], "activePageName": "aa11"}),
+                                            encoding="utf-8")
+    (d / "pages" / "aa11" / "page.json").write_text(json.dumps({
+        "name": "aa11", "displayName": "Plans", "width": 1920, "height": 1080,
+        "filterConfig": {"filters": list(page_filters)}}), encoding="utf-8")
+    if bookmarks:
+        (d / "bookmarks").mkdir()
+        for b in bookmarks:
+            (d / "bookmarks" / f"{b['name']}.bookmark.json").write_text(json.dumps(b), encoding="utf-8")
+    return rep
+
+
+class C9CleanButtonSlicer(Tmp):
+    def test_every_button_slicer_starts_from_the_clean_template(self):
+        from pbikit import build as B
+        clean = json.loads((TPL / "advancedSlicerVisual.json").read_text(encoding="utf-8"))
+        named = json.loads((TPL / "advancedSlicerVisual.button-slicer-single.json").read_text(encoding="utf-8"))
+        self.assertIn("filterConfig", named)                      # the template that carried saved state
+        got, dropped = B.clean_button_slicer(named, clean)
+        self.assertNotIn("filterConfig", got)
+        self.assertNotIn("syncGroup", got["visual"])
+        gen = (got["visual"].get("objects") or {}).get("general") or []
+        self.assertFalse(any("filter" in (e.get("properties") or {}) for e in gen))
+        self.assertIn("filters", dropped)
+        self.assertEqual(got["visual"]["query"], clean["visual"]["query"])
+
+    def test_the_built_year_buttons_hold_no_saved_selection(self):
+        import shutil, subprocess
+        root = self.root
+        SC.make(root, self.project(), "Plans")
+        shutil.copy(KIT / "design" / "tokens.json", root / "design" / "tokens.json")
+        lay = dict(F.LAYOUT, pages={"P1": {"displayName": "Plans", "filters": [     # C10: an unanswered filter
+            {"field": "Plans[Plan Name]", "values": [], "ask": True}]}})
+        (root / "design/specs/layout.json").write_text(json.dumps(lay), encoding="utf-8")
+        r = subprocess.run([sys.executable, str(HERE.parent / "pbik.py"), "build", "Plans.Report",
+                            "design/specs/layout.json", "--templates", str(TPL)], cwd=root, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+        self.assertIn("clean button-slicer template", r.stdout)
+        v = next((root / "Plans.Report/definition/pages").glob("*/visuals/P1-V01_*/visual.json"))
+        d = json.loads(v.read_text(encoding="utf-8"))
+        self.assertNotIn("filterConfig", d)
+        self.assertNotIn("2024L", json.dumps(d))
+        page = json.loads(next((root / "Plans.Report/definition/pages").glob("*/page.json")).read_text(
+            encoding="utf-8"))
+        self.assertNotIn("Plan Name", json.dumps(page.get("filterConfig") or {}))   # left out until answered
+        self.assertIn("Amount Type", (root / "Plans.Report/definition/report.json").read_text(encoding="utf-8"))
+
+
+class C10ReferenceFilters(Tmp):
+    def test_the_toggle_filter_is_carried_and_a_name_is_asked_for(self):
+        from pbikit import fromreport as FR
+        self.project()
+        c = S.load_contract(self.root)
+        rep = reference_report(self.root / "refrep",
+                               report_filters=[_cat_filter("f1", "Amount Type", "Amount Type", ["Paid"])],
+                               page_filters=[_cat_filter("f2", "Plans", "Plan Name", ["Invented Customer Co"])])
+        lay, _, _ = FR.from_report(rep, c)
+        self.assertEqual(lay["report"]["filters"], [{"field": "'Amount Type'[Amount Type]", "values": ["Paid"]}])
+        pf = next(iter(lay["pages"].values()))["filters"][0]
+        self.assertEqual(pf["values"], [])
+        self.assertTrue(pf["ask"])
+        self.assertNotIn("Invented Customer Co", json.dumps(lay))
+        self.assertTrue(any("Plans[Plan Name]" in q for q in lay["questions"]))
+
+
+class C11Selections(Tmp):
+    def test_every_slicer_lists_values_and_changes_a_number(self):
+        res = SC.make(self.root, self.project(), "Plans")
+        sel = res["selections"]
+        self.assertEqual({r["visual"] for r in sel}, {"P1-V01", "P1-V02"})
+        for r in sel:
+            self.assertIsNone(r["why"], r)
+            self.assertGreater(r["listed"], 0)
+        self.assertTrue(next(r for r in sel if r["visual"] == "P1-V01")["changes"])
+
+    def test_a_toggle_dependent_slicer_without_its_toggle_lists_nothing(self):
+        lay = self.project(layout=dict(F.LAYOUT, report={}))
+        res = SC.make(self.root, lay, "Plans")
+        r = next(x for x in res["selections"] if x["visual"] == "P1-V02")
+        self.assertEqual(r["listed"], 0)
+        self.assertIn("lists no values", r["why"])
+        self.assertTrue(any("P1-V02" in x for x in SC.lines(res)) or any("P1-V02" in x for x in res["lines"]))
+
+
+class C13ReportMeasures(Tmp):
+    def test_report_measures_are_followed_into_the_model(self):
+        src, _ = F.write(self.root / "ref")
+        lay = {"reportMeasures": {"Paid Share": {"expression": "DIVIDE ( [Total Paid], [Total Allowed] )",
+                                                 "table": "Claims"}},
+               "visuals": [{"bindings": {"Values": ["[Paid Share]", "[Nowhere Measure]"]}}]}
+        f = self.root / "w.json"
+        f.write_text(json.dumps(lay), encoding="utf-8")
+        res = SC.slice_check(str(src), wireframe=str(f), engine=False)
+        text = "\n".join(res["lines"])
+        self.assertNotIn("not found   Paid Share", text)
+        self.assertIn("Nowhere Measure", " ".join(res["missing"]))
+        self.assertIn("in neither the report nor the model", text)
+        self.assertIn("Claims", {t for t in S.slice_contract(S.build_contract(str(src)), lay,
+                                                              S.report_measures(None, lay, S.build_contract(
+                                                                  str(src))))[0]})
+
+    def test_the_projects_own_report_measures_count(self):
+        lay = self.project()
+        ext = self.root / "Plans.Report" / "definition"
+        ext.mkdir(parents=True)
+        (ext / "reportExtensions.json").write_text(json.dumps({"name": "extension", "entities": [
+            {"name": "Claims", "measures": [{"name": "Paid Twice", "expression": "[Total Paid] * 2"}]}]}),
+            encoding="utf-8")
+        d = json.loads(lay.read_text(encoding="utf-8"))
+        d["visuals"][3]["bindings"]["Data"].append("[Paid Twice]")
+        lay.write_text(json.dumps(d), encoding="utf-8")
+        g, missing = S.slice_(self.root, lay)
+        self.assertEqual(missing, [])
+        self.assertIn("Paid Twice", g.get("reportMeasures") or {})
+
+
+# ---------------------------------------------------------------- Group D items 15, 16
+class D15RewriteSaid(Tmp):
+    def test_a_rewrite_is_said_first_with_its_reason(self):
+        lay = self.project()
+        self.assertEqual(SC.make(self.root, lay, "Plans")["written"], "written")
+        gf = self.root / "design/specs/generate.json"
+        g = S.read_json(gf)
+        g["rowsPerYear"] = 300
+        S.write_json(gf, g)
+        res = SC.make(self.root, lay, "Plans")
+        self.assertEqual(res["written"], "written")
+        self.assertTrue(res["lines"][0].startswith("The made-up model Plans.SemanticModel is being written again"))
+        self.assertIn("the rows-per-year setting changed", res["lines"][0])
+
+    def test_a_step_after_every_write_is_offered_then_run(self):
+        lay = self.project()
+        res = SC.make(self.root, lay, "Plans")
+        self.assertTrue(any("after every write" in x for x in res["afterWrite"]))
+        gf = self.root / "design/specs/generate.json"
+        g = S.read_json(gf)
+        g["afterWrite"] = ["pbik --help"]
+        g["rowsPerYear"] = 300
+        S.write_json(gf, g)
+        res = SC.make(self.root, lay, "Plans")
+        self.assertTrue(any(x.startswith("after the write: pbik --help") for x in res["lines"]), res["lines"])
+
+    def test_the_build_announces_too(self):
+        lay = self.project()
+        SC.make(self.root, lay, "Plans")
+        gf = self.root / "design/specs/generate.json"
+        g = S.read_json(gf)
+        g["rowsPerYear"] = 300
+        S.write_json(gf, g)
+        said = []
+        G.ensure(self.root, "Plans", lay, notes=[], announce=said.append)
+        self.assertEqual(len(said), 1)
+        self.assertIn("being written again", said[0])
+
+
+class D16ApprovalChanges(Tmp):
+    def test_a_new_contract_lists_what_changed(self):
+        self.project()
+        src = self.root / "ref" / "plans.tmdl"
+        text = src.read_text(encoding="utf-8").replace("measure 'Claim Count' = COUNTROWS ( Claims )",
+                                                       "measure 'Claim Count' = DISTINCTCOUNT ( Claims[ClaimID] )")
+        src.write_text(text, encoding="utf-8")
+        c = S.contract(str(src), self.root)[0]
+        ch, was = S.changes_since_approval(self.root, c)
+        self.assertTrue(was)
+        self.assertIn("measure Claim Count: its DAX changed", ch)
+        from pbikit import gates as GT
+        lines = GT.model_summary(c, self.root)
+        self.assertTrue(any(x.startswith("Changed since you last approved it") and "Claim Count" in x
+                            for x in (lines if isinstance(lines, list) else lines["lines"])))
+
+    def test_never_approved_says_nothing(self):
+        self.assertEqual(S.changes_since_approval(self.root, {"tables": {}}), ([], False))
+
+
 # ---------------------------------------------------------------- Group E item 17
 class E17EngineTimeout(unittest.TestCase):
     def test_limit_scales_with_the_model(self):
