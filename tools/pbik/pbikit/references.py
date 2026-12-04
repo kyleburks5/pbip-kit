@@ -16,6 +16,9 @@ the agent reads:
 - Earlier reports (.Report folders): their definition (pages, visuals, fields, measures in reportExtensions.json) is
   copied; data, cache and Desktop settings folders are skipped automatically (.pbi, cache files, localSettings). A
   .SemanticModel beside it keeps its TMDL (tables, columns, measures) without typed-in rows or data caches.
+  v1.13.9: every filter value (report, page and visual filters, a slicer's saved selection) and every bookmark value
+  and bookmark name becomes a placeholder too (a filter or bookmark can name a customer), unless it is a label of an
+  option table in the approved made-up model description.
 - Real data files (CSV, Excel, PBIX, data caches, record lists): set aside, never read, left where they are, with a
   plain message and the next step; the rest of the request carries on.
 
@@ -109,7 +112,98 @@ def clean_tmdl(text):
     return "\n".join(out) + "\n", n
 
 
-def _copy_folder(src, dst, counts, skipped):
+FILTER_KEYS = {"filter", "filters", "filterconfig", "where", "selection", "selector", "explorationstate",
+               "highlight", "datapoint", "values"}
+LIT_TEXT = re.compile(r"^'(.*)'$", re.S)
+
+
+def option_labels(root):
+    """v1.13.9: the labels a cleaned reference may keep in a filter: the kept rows and DAX-list labels of the option
+    tables in the approved model description (nothing when there is none)."""
+    try:
+        c = json.loads((pathlib.Path(root) / "design" / "specs" / "contract.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not c.get("approval"):
+        return set()
+    out = set()
+    for tb in (c.get("tables") or {}).values():
+        for r in ((tb.get("rows") or {}).get("rows")) or []:
+            out.update(str(x) for x in r if isinstance(x, str))
+        if tb.get("source") == "calculated" and tb.get("expression"):
+            out.update(re.findall(r'"([^"\n]{1,80})"', tb["expression"]))
+    try:                                   # labels the model's own DAX compares a column with (SWITCH, filters)
+        from . import synthvalues as SV
+        exprs = [(f"measure {m}", x.get("expression") or "") for tb in c["tables"].values()
+                 for m, x in (tb.get("measures") or {}).items()]
+        lits, _ = SV.filter_literals(c, exprs, list(c["tables"]))
+        for hit in lits.values():
+            out.update(str(x) for x in hit.get("values", []) if isinstance(x, str))
+    except Exception:                      # noqa: BLE001  fewer labels kept, never a stop
+        pass
+    return out
+
+
+def clean_values(doc, keep=frozenset(), counts=None, bookmark=False, names=None):
+    """v1.13.9: a report JSON document with its filter and bookmark values as placeholders: text 'value N' (the same
+    value gets the same placeholder), whole numbers 0L, decimals 0D, dates 2000-01-01; true / false stay. In a
+    bookmark file every value is a filter value, and its display name becomes "Bookmark N"."""
+    counts = counts if counts is not None else {}
+    names = names if names is not None else {}
+
+    def lit(v):
+        if not isinstance(v, str):
+            return v
+        m = LIT_TEXT.match(v)
+        if m:
+            raw = m.group(1).replace("''", "'")
+            if raw in keep or raw == "":
+                return v
+            if raw not in names:
+                names[raw] = f"value {len(names) + 1}"
+            out = "'" + names[raw] + "'"
+        elif re.fullmatch(r"-?\d+L", v):
+            out = "0L"
+        elif re.fullmatch(r"-?\d+(\.\d+)?[DM]", v):
+            out = "0D"
+        elif v.startswith("datetime'"):
+            out = "datetime'2000-01-01T00:00:00'"
+        else:
+            return v
+        if out != v:
+            counts["filter or bookmark value"] = counts.get("filter or bookmark value", 0) + 1
+        return out
+
+    def walk(x, inside):
+        if isinstance(x, dict):
+            res = {}
+            for k, v in x.items():
+                if inside and k == "Literal" and isinstance(v, dict) and "Value" in v:
+                    res[k] = dict(v, Value=lit(v["Value"]))
+                else:
+                    res[k] = walk(v, inside or k.lower() in FILTER_KEYS)
+            return res
+        if isinstance(x, list):
+            return [walk(v, inside) for v in x]
+        return x
+    out = walk(doc, bookmark)
+    if bookmark and isinstance(out, dict) and out.get("displayName"):
+        counts["bookmark name"] = counts.get("bookmark name", 0) + 1
+        out["displayName"] = f"Bookmark {counts['bookmark name']}"
+    return out
+
+
+def _bookmark_index(doc, counts):
+    """bookmarks.json: the display names of bookmark groups become placeholders."""
+    for i, it in enumerate(doc.get("items") or []):
+        if isinstance(it, dict) and it.get("displayName") and it.get("children"):
+            counts["bookmark name"] = counts.get("bookmark name", 0) + 1
+            it["displayName"] = f"Bookmark group {i + 1}"
+    return doc
+
+
+def _copy_folder(src, dst, counts, skipped, keep=frozenset()):
+    names = {}
     for f in sorted(src.rglob("*")):
         if not f.is_file():
             continue
@@ -128,7 +222,19 @@ def _copy_folder(src, dst, counts, skipped):
         elif rel.suffix.lower() in IMAGES:
             shutil.copy2(f, out)
         else:
-            text, pc = P.blank(f.read_text(encoding="utf-8", errors="replace"))
+            text = f.read_text(encoding="utf-8", errors="replace")
+            if rel.suffix.lower() == ".json":             # v1.13.9: filter and bookmark values never copied
+                try:
+                    doc = json.loads(text)
+                except ValueError:
+                    doc = None
+                if doc is not None:
+                    is_bm = rel.name.lower().endswith(".bookmark.json")
+                    doc = clean_values(doc, keep, counts, bookmark=is_bm, names=names)
+                    if rel.name.lower() == "bookmarks.json" and isinstance(doc, dict):
+                        doc = _bookmark_index(doc, counts)
+                    text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+            text, pc = P.blank(text)
             for k, v in pc.items():
                 counts[k] = counts.get(k, 0) + v
             out.write_text(text, encoding="utf-8")
@@ -168,6 +274,7 @@ def prepare(root="."):
         for k, v in c.items():
             counts[k] = counts.get(k, 0) + v
     folders = []
+    keep = option_labels(root)
     for p in sorted(ref.rglob("*")) if ref.is_dir() else []:
         rel = p.relative_to(ref)
         if any(rel.parts[:len(f.parts)] == f.parts for f in folders):
@@ -177,7 +284,7 @@ def prepare(root="."):
         name = rel.as_posix()
         if p.is_dir() and p.suffix.lower() in (".report", ".semanticmodel", ".dataset"):
             folders.append(rel)
-            _copy_folder(p, out / rel, counts, skipped)
+            _copy_folder(p, out / rel, counts, skipped, keep)
             used.append(("earlier report" if p.suffix.lower() == ".report" else "model definition", name))
             continue
         if p.is_dir() and p.name.lower() in SKIP_DIRS:
@@ -217,9 +324,11 @@ def prepare(root="."):
         lines.append(f"Read {len(used)} reference(s) as design only: " +
                      "; ".join(f"{n} ({k})" for k, n in used) + ".")
     note = P.note({k: v for k, v in counts.items() if k not in ("number", "table cell value", "typed-in rows",
-                                                                 "script (where mockups keep their data)")})
+                                                                 "script (where mockups keep their data)",
+                                                                 "filter or bookmark value", "bookmark name")})
     shown = {k: v for k, v in counts.items() if k in ("number", "table cell value", "typed-in rows",
-                                                       "script (where mockups keep their data)")}
+                                                       "script (where mockups keep their data)",
+                                                       "filter or bookmark value", "bookmark name")}
     if shown:
         lines.append("Data values became placeholders before I looked: " +
                      ", ".join(f"{v} {k}{'s' if v > 1 and not k.endswith(')') else ''}" for k, v in shown.items()) + ".")

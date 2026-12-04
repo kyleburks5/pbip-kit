@@ -428,6 +428,38 @@ class C13ReportMeasures(Tmp):
 
 
 # ---------------------------------------------------------------- Group D items 15, 16
+class D14CleanedReferences(Tmp):
+    def test_filter_and_bookmark_values_never_reach_the_cleaned_copy(self):
+        from pbikit import drops, references as R
+        self.project()                                   # an approved model: Amount Type labels may stay
+        ref = drops.reference_dir(self.root)
+        rep = reference_report(ref, report_filters=[_cat_filter("f1", "Amount Type", "Amount Type", ["Paid"])],
+                               page_filters=[_cat_filter("f2", "Plans", "Plan Name", ["Invented Customer Co"]),
+                                             _cat_filter("f3", "Plans", "PlanCode", [918273])],
+                               bookmarks=[{"name": "b1", "displayName": "Invented Customer Co view",
+                                           "explorationState": {"version": "1.3", "sections": {"aa11": {
+                                               "filters": {"byExpr": [_cat_filter(
+                                                   "f4", "Plans", "Plan Name", ["Invented Customer Co"])]}}}}}])
+        self.assertTrue(rep.exists())
+        res = R.prepare(self.root)
+        text = "".join(f.read_text(encoding="utf-8") for f in res["folder"].rglob("*.json"))
+        self.assertNotIn("Invented Customer Co", text)
+        self.assertNotIn("918273", text)
+        self.assertIn("'Paid'", text)                    # an approved option label stays
+        self.assertIn("Bookmark 1", text)
+        self.assertTrue(any("filter or bookmark value" in x for x in res["lines"]), res["lines"])
+        # the person's own reference is untouched
+        self.assertIn("Invented Customer Co", (rep / "definition/pages/aa11/page.json").read_text(encoding="utf-8"))
+
+    def test_without_an_approved_model_every_text_value_goes(self):
+        from pbikit import references as R
+        doc = {"filterConfig": {"filters": [_cat_filter("f1", "Amount Type", "Amount Type", ["Paid"])]},
+               "objects": {"title": [{"properties": {"text": {"expr": {"Literal": {"Value": "'Plans'"}}}}}]}}
+        got = R.clean_values(doc)
+        self.assertNotIn("Paid", json.dumps(got))
+        self.assertIn("'Plans'", json.dumps(got))       # formatting is design, kept
+
+
 class D15RewriteSaid(Tmp):
     def test_a_rewrite_is_said_first_with_its_reason(self):
         lay = self.project()
