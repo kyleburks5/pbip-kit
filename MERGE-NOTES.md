@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.8
+# Merge notes: v1.5 to v1.13.9
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,53 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.9 (pbik 0.39.0): made-up models that load, open fast and click
+
+From a real made-up model build on a large restricted model at work. Every fix is general; nothing is specific to
+that model.
+
+**Added**
+- tools/pbik/pbikit/synthload.py: the load check before a made-up model is written and before its approval (values of
+  the column's type, one key type per relationship, unique and non-blank keys on the one side, keys found on both
+  sides, one sort value per label, a 500,000-row cap per table refused by name, `maxTableRows` in generate.json), and
+  the expected open size with a slow-open warning (never queries Desktop while it opens, never runs a trace).
+- tools/pbik/pbikit/synthselect.py: the selections check: every slicer lists values under the report, page and
+  visual filters, and picking one changes a number on its page.
+- `pbik synth after-write --add "<pbik command>"`: a step run after every write of the made-up model.
+- design/specs/contract.approved.json: the last approved model description, so the approval window and
+  `synth contract` list what changed since.
+
+**Changed**
+- Made-up values (generator 17): the column's type decides (a month name never in a whole-number ID; date IDs are
+  yyyymmdd; a foreign key copies the other side); a "Day" key is never a day of month; a year is its row's date's
+  year; a typed-in table keeps its row count; 1,200 fact rows per year (`rowsPerYear`), and changing it rewrites the
+  model; the values the layout's filters keep (a toggle) are in the rows.
+- pbik build: every button slicer starts from the clean button-slicer template; the named template's saved
+  selection, filters and sync group are dropped (Desktop test: a leftover hidden filter on a table the model doesn't
+  have broke every click). A filter whose value is still to be asked for is left out.
+- `pbik from-report`: report and page filters come along (option values only; other values asked for by field), and
+  report-level measures (reportExtensions.json) are followed into the model, here and in `synth slice-check`.
+- The measure check: SUMMARIZECOLUMNS is worked out; a condition across two tables is "not checked" with the reason.
+- `pbik references`: every filter and bookmark value and bookmark name becomes a placeholder, unless it is an option
+  label of the approved model.
+- A rewrite of the made-up model is said first, with the reason (build and `synth make`).
+- The engine dependency route: the time limit scales with the model (`PBIK_ENGINE_TIMEOUT`), says "timed out after
+  N s", and removes its temporary model when stopped; it never asks while Desktop is still opening.
+- A build from a side layout (the smoke page) adds its fields to the project's layout: the made-up model keeps every
+  page's tables.
+- The harness gets the installed browser by its own path (Chrome under Program Files (x86)); a browser policy block
+  is said plainly. svg_to_png finds Edge or Chrome in either Program Files folder.
+- Tests: the Chrome lookup uses a temp folder for the drive; the full app-visual route test runs only with
+  PBIK_REAL_MACHINE=1.
+
+**Copilot**: .claude/rules/pbik.md has one new paragraph (button slicer clicks); synced.
+
+**At work after the import**: made-up models are made again on next use (generator 17), said first. A model whose
+approval was given before asks once more only if its description changed; the window lists what changed. Run /smoke
+(one card, one button slicer, one table) before building anything large.
+
+**Tests**: all suites (new suite v1139) and the regression suite.
 
 ## v1.13.8 (pbik 0.38.1): the dependency model only on Desktop's own local engine
 

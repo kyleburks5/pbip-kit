@@ -340,7 +340,7 @@ class C9CleanButtonSlicer(Tmp):
         import shutil, subprocess
         root = self.root
         SC.make(root, self.project(), "Plans")
-        shutil.copy(KIT / "design" / "tokens.json", root / "design" / "tokens.json")
+        shutil.copy(KIT / "tools" / "tests" / "sample" / "tokens.json", root / "design" / "tokens.json")
         lay = dict(F.LAYOUT, pages={"P1": {"displayName": "Plans", "filters": [     # C10: an unanswered filter
             {"field": "Plans[Plan Name]", "values": [], "ask": True}]}})
         (root / "design/specs/layout.json").write_text(json.dumps(lay), encoding="utf-8")
