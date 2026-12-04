@@ -518,6 +518,27 @@ class D16ApprovalChanges(Tmp):
         self.assertEqual(S.changes_since_approval(self.root, {"tables": {}}), ([], False))
 
 
+# ---------------------------------------------------------------- Group E item 18
+class E18SmokeKeepsTheModel(Tmp):
+    def test_a_side_layout_never_shrinks_the_made_up_model(self):
+        lay = self.project()
+        main = self.root / "design/specs/layout.json"
+        main.write_text(lay.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(SC.make(self.root, main, "Plans")["written"], "written")
+        tables = self.root / "Plans.SemanticModel/definition/tables"
+        before = sorted(f.name for f in tables.glob("*.tmdl"))
+        self.assertIn("Days.tmdl", before)
+        smoke = self.root / "design/specs/smoke-layout.json"          # one page with one card
+        smoke.write_text(json.dumps({"pages": {"P0": {"displayName": "_smoke"}}, "visuals": [
+            {"id": "P0-V01", "page": "P0", "type": "cardVisual", "x": 32, "y": 32, "w": 300, "h": 200,
+             "bindings": {"Data": ["[Total Paid]"]}}]}), encoding="utf-8")
+        notes = []
+        how = G.ensure(self.root, "Plans", smoke, notes=notes)
+        self.assertEqual(sorted(f.name for f in tables.glob("*.tmdl")), before)
+        self.assertEqual(how, "current", notes)
+        self.assertTrue(any("keeps every page's tables" in x for x in notes))
+
+
 # ---------------------------------------------------------------- Group E item 17
 class E17EngineTimeout(unittest.TestCase):
     def test_limit_scales_with_the_model(self):

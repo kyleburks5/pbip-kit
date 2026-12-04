@@ -442,6 +442,8 @@ class G2InstalledNode(unittest.TestCase):
         """pbiviz build, the app-visual template, the spatial-canvas starter, the harness with the installed browser
         and adding the visual to a report, with only the installed Node and packages and no network."""
         from pbikit import apptools as AT, appvisual as AV
+        if os.environ.get("PBIK_REAL_MACHINE") != "1":     # v1.13.9: never reads this machine's tools unless asked
+            self.skipTest("reads this machine's installed Node and packages: set PBIK_REAL_MACHINE=1 to run it")
         node = shutil.which("node")
         mods = pathlib.Path(os.path.expanduser("~")) / ".pbik-tools" / "node_modules"
         if not node or not (mods / "powerbi-visuals-tools" / "package.json").exists():

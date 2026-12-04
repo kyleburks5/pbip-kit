@@ -1265,6 +1265,35 @@ def after_write(root):
     return out
 
 
+def whole_plan(root, layout_path, notes=None):
+    """v1.13.9: a build from a side layout (the smoke check's one page, a scratch page) never shrinks the made-up
+    model to that page: its fields join the project's own layout.json, so every page keeps its tables. Returns the
+    layout path to slice from (the project's own when it is that one, or there is no other)."""
+    main = specs(root) / "layout.json"
+    lp = pathlib.Path(layout_path)
+    if not lp.is_absolute():
+        lp = pathlib.Path(root) / lp
+    try:
+        if not main.exists() or lp.resolve() == main.resolve():
+            return layout_path
+        side, own = read_json(lp, {}) or {}, read_json(main, {}) or {}
+    except OSError:
+        return layout_path
+    merged = dict(own)
+    merged["visuals"] = list(own.get("visuals") or []) + list(side.get("visuals") or [])
+    rm = dict(side.get("reportMeasures") or {})
+    rm.update(own.get("reportMeasures") or {})
+    if rm:
+        merged["reportMeasures"] = rm
+    from .slicerfit import kit_temp
+    out = kit_temp() / f"whole-plan-{abs(hash(str(pathlib.Path(root).resolve()))) % 10**8}.json"
+    out.write_text(json.dumps(merged), encoding="utf-8")
+    if notes is not None:
+        notes.append(f"the made-up model keeps every page's tables: the fields of {lp.name} were added to the "
+                     "project's own layout.json, never in place of it")
+    return out
+
+
 def ensure(root, name, layout_path, notes=None, announce=None):
     """Before a build on the made-up model (v1.12): slice from the layout and write <name>.SemanticModel when it is
     missing or was made from another plan (new fields, planned measures or columns), then verify it. Returns "made",
@@ -1283,6 +1312,7 @@ def ensure(root, name, layout_path, notes=None, announce=None):
     folder = root / f"{name}.SemanticModel"
     if folder.exists() and not DC.is_synthetic(folder):
         return None
+    layout_path = whole_plan(root, layout_path, notes)
     g, missing = S.slice_(root, layout_path)
     if missing:
         raise ContractError("the plan uses field(s) the model doesn't have: " + ", ".join(missing))

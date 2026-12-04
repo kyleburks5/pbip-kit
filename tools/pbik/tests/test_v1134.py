@@ -116,17 +116,28 @@ class A3ChromeLookup(unittest.TestCase):
         self.assertTrue(any("program files (x86)\\google\\chrome" in p for p in paths))
 
     def test_x86_chrome_is_chosen_over_edge(self):
+        """v1.13.9: a temp folder stands in for the drive; nothing on this machine is read."""
+        import shutil, tempfile
         from pbikit import apptools as AT
-        x86 = r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
-        real = pathlib.Path.exists
-        env = {k: v for k, v in os.environ.items() if k != "PBIK_FAKE_BROWSERS"}
-        with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch("pbikit.layers.harness_browser", return_value="chrome"), \
-                mock.patch.object(AT, "chromium_path", return_value=None), \
-                mock.patch.object(pathlib.Path, "exists",
-                                  lambda self: str(self) == x86 or ("Edge" in str(self) and True)
-                                  if ("Chrome" in str(self) or "Edge" in str(self)) else real(self)):
+        drive = pathlib.Path(tempfile.mkdtemp(prefix="pbik_drive_"))
+        self.addCleanup(shutil.rmtree, drive, True)
+        x86 = drive / "Program Files (x86)" / "Google" / "Chrome" / "Application" / "chrome.exe"
+        x86.parent.mkdir(parents=True)
+        x86.write_bytes(b"")
+        fake = {"chrome": [str(drive / "Program Files" / "Google" / "Chrome" / "Application" / "chrome.exe"),
+                           str(x86)],
+                "msedge": [str(drive / "Program Files" / "Microsoft" / "Edge" / "Application" / "msedge.exe")]}
+        env = {k: v for k, v in os.environ.items() if k not in ("PBIK_FAKE_BROWSERS", "PBIK_FAKE_BROWSER_DIR")}
+        with mock.patch.dict(os.environ, env, clear=True),                 mock.patch.dict(AT.BROWSER_EXES, fake),                 mock.patch("pbikit.layers.harness_browser", return_value="chrome"),                 mock.patch.object(AT, "chromium_path", return_value=None):
             self.assertEqual(AT.harness_channel(), ("chrome", "chrome"))
+            self.assertEqual(AT.browser_path("chrome"), str(x86))
+            self.assertEqual(AT.env().get("PBIK_HARNESS_EXE"), str(x86))   # the harness gets it by path
+
+    def test_harness_launches_by_path_and_says_a_policy_block(self):
+        run = (KIT / "tools" / "appvisuals" / "harness" / "run.mjs").read_text(encoding="utf-8")
+        self.assertIn("executablePath: process.env.PBIK_HARNESS_EXE", run)
+        self.assertIn("browser policy (set by IT)", run)
+        self.assertEqual(run.count("chromium.launch("), 1)              # every launch goes through the plain message
 
 
 # ---------------------------------------------------------------- Group B

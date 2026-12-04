@@ -16,7 +16,24 @@ const mods = process.env.PBIK_NODE_MODULES || path.join(tools, "node_modules");
 const req = createRequire(path.join(path.dirname(mods), "package.json"));
 const { chromium } = req("playwright");
 // v1.12.6: the harness browser (pbik machine set harnessBrowser, or the layer): Playwright's own Chromium unless set
-const channel = process.env.PBIK_HARNESS_CHANNEL ? { channel: process.env.PBIK_HARNESS_CHANNEL } : {};
+// v1.13.9: the installed browser by its own path when pbik found one (Playwright's "chrome" channel doesn't look under
+// Program Files (x86)), else by channel
+const channel = process.env.PBIK_HARNESS_EXE ? { executablePath: process.env.PBIK_HARNESS_EXE }
+  : process.env.PBIK_HARNESS_CHANNEL ? { channel: process.env.PBIK_HARNESS_CHANNEL } : {};
+// v1.13.9: a browser that won't start is said plainly (a company policy that blocks automated browsers among them)
+async function launch(opts) {
+  try {
+    return await chromium.launch(opts);
+  } catch (err) {
+    const msg = String(err && err.message || err);
+    const policy = /polic|administrator|blocked|managed by your organization|DevToolsActivePort|remote-debugging/i.test(msg);
+    console.log("  failed: " + (policy
+      ? "the browser wouldn't start for the harness: this computer's browser policy (set by IT) blocks a browser run by a program. Ask IT to allow automated use of the browser, or set the harness browser to Playwright's own (pbik machine set harnessBrowser chromium)."
+      : "the browser wouldn't start for the harness: " + msg.split("
+")[0]));
+    process.exit(2);
+  }
+}
 
 const [scenarioPath, outDir] = process.argv.slice(2);
 const sc = JSON.parse(fs.readFileSync(scenarioPath, "utf8"));
@@ -70,7 +87,7 @@ const pad = 16;
 
 async function runOnce(record) {
   // WebGL in headless Chromium: SwiftShader (software). sc.noWebgl turns WebGL off to test a visual's fallback.
-  const browser = await chromium.launch({ ...channel, args: sc.noWebgl ? ["--disable-webgl", "--disable-3d-apis"]
+  const browser = await launch({ ...channel, args: sc.noWebgl ? ["--disable-webgl", "--disable-3d-apis"]
     : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const ctxOpts = { viewport: { width: viewport.width + pad * 2, height: viewport.height + pad * 2 }, deviceScaleFactor: sc.scale || 1,
     hasTouch: !!(sc.mobile || sc.touch), isMobile: !!sc.mobile,
@@ -438,7 +455,7 @@ async function runOnce(record) {
   else await ctx.close();
   // frame strips: each frames step as one image, left to right
   if (!record && report.frames.length) {
-    const b2 = await chromium.launch({ ...channel });
+    const b2 = await launch({ ...channel });
     const p2 = await b2.newPage({ viewport: { width: 400, height: 300 } });
     for (const fr of report.frames) {
       const imgs = fr.files.map(f => `<img src="data:image/png;base64,${fs.readFileSync(path.join(outDir, f)).toString("base64")}" style="width:${Math.round(viewport.width / 2)}px;border:1px solid #ddd;margin:2px">`).join("");

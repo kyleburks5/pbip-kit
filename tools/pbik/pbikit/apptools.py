@@ -173,6 +173,11 @@ def env():
         e["PBIK_HARNESS_CHANNEL"] = ch
     else:
         e.pop("PBIK_HARNESS_CHANNEL", None)
+    exe = browser_path(ch) if ch else None           # v1.13.9: found by path (Chrome under Program Files (x86))
+    if exe:
+        e["PBIK_HARNESS_EXE"] = exe
+    else:
+        e.pop("PBIK_HARNESS_EXE", None)
     return e
 
 
@@ -184,6 +189,21 @@ BROWSER_EXES = {"msedge": [r"C:\Program Files (x86)\Microsoft\Edge\Application\m
                            r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
                            r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
                            r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"]}
+
+
+def browser_path(name):
+    """v1.13.9: the installed browser's own path (the first that exists), else None. Tests: PBIK_FAKE_BROWSERS names
+    the browsers there are, and PBIK_FAKE_BROWSER_DIR (a temp folder) stands in for the drive."""
+    if os.environ.get("PBIK_FAKE_BROWSERS") is not None:
+        if name not in os.environ["PBIK_FAKE_BROWSERS"].split(","):
+            return None
+        base = os.environ.get("PBIK_FAKE_BROWSER_DIR")
+        return str(pathlib.Path(base) / f"{name}.exe") if base else None
+    for x in BROWSER_EXES.get(name, []):
+        p = pathlib.Path(os.path.expandvars(x))
+        if p.exists():
+            return str(p)
+    return None
 
 
 def browser_installed(name):

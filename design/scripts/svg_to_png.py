@@ -24,7 +24,24 @@ def _project_root():  # v1.13.4: the project, never the kit (project_root.py)
 
 
 ROOT = _project_root()  # v1.13.2: a linked project (pbik script)
-EDGE = os.environ.get("EDGE", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+
+
+def _find_browser():
+    """v1.13.9: Edge or Chrome where it is installed (either Program Files folder, or the user's own), EDGE first."""
+    if os.environ.get("EDGE"):
+        return os.environ["EDGE"]
+    for x in (r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+              r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
+              r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+              r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
+              r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"):
+        p = os.path.expandvars(x)
+        if "%" not in p and os.path.exists(p):
+            return p
+    return r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+
+
+EDGE = _find_browser()
 WAIT = float(os.environ.get("EDGE_WAIT", "30"))
 PNG_SIGNATURE = bytes([137, 80, 78, 71, 13, 10, 26, 10])
 
