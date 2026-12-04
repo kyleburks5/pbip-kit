@@ -24,7 +24,8 @@ def _whole_slice(c):
 
 
 def _stamp(c, g):
-    keys = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "rowsPerYear", "maxTableRows")
+    keys = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "rowsPerYear", "maxTableRows",
+            "filterValues")
     body = {k: g.get(k) for k in keys} | {"contract": S.content_hash(c), "generator": G.GEN_VERSION, "check": 2}
     import hashlib
     return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
@@ -165,6 +166,12 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
     names = [m for m in names if any(m in e["measures"] for e in sl.values())]
     skipped = skipped_measures(c, g, sl, names, dropped)
     g["slice"] = sl
+    if layout and pathlib.Path(layout).exists():     # v1.13.9: the values the layout's filters keep are made
+        fv = {k: v for k, v in S.layout_filter_values(c, S.read_json(layout)).items() if S.split_field(k)[0] in sl}
+        if fv:
+            g["filterValues"] = fv
+        else:
+            g.pop("filterValues", None)
     if not g.get("dateRange"):
         g["dateRange"] = SV.default_range()
     SV.fit_dates(c, g)

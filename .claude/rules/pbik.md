@@ -91,6 +91,12 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   name, `'control.tileRadius'`) took no clicks, and a template's leftover `syncGroup` tied slicers on different
   fields together; the button-slicer template is now a clean harvest of one made in Desktop (no formatting), pbik
   build resolves or rejects token names, and validate flags both.
+- Button slicer clicks (v1.13.9 Desktop test, a made-up model, year buttons on a disconnected year table): a
+  template's leftover hidden visual filter (filterConfig on Date[Year], a table the model doesn't have) makes Desktop
+  show "Something's wrong with one or more filters" and no buttons, so clicks change nothing. A leftover saved
+  selection on another field, a saved selection on the slicer's own field, and a "show items when the value is 1"
+  measure filter all kept working. pbik build starts every button slicer from the clean template and drops the
+  named template's filters, saved selection and sync group.
 - Temp files (v1.13.2, work laptop): an agent's shell may have its own per-session TEMP that PowerShell, Desktop and
   later sessions can't see (and that is cleared when the session ends). pbik writes query files and other temp files
   in the kit's own temp folder (`~/.pbik/tmp`, PBIK_TEMP; `pbikit.slicerfit.kit_temp()`), never `tempfile.gettempdir()`.

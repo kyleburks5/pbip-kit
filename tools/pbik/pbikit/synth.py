@@ -799,7 +799,36 @@ def layout_refs(layout):
                 walk(v)
     walk(layout.get("visuals", []))
     walk(layout.get("pages", {}))
+    walk(layout.get("report", {}))                   # v1.13.9: report filters name fields too
     return list(dict.fromkeys(out))
+
+
+def layout_filter_values(c, layout):
+    """v1.13.9: {"Table[Column]": [text values]} the layout's categorical filters keep (report, page and visual
+    filters, slicer selections): the made-up rows must hold them, or the filter keeps nothing and the page is blank."""
+    out = {}
+    lay = layout or {}
+    specs_ = list(((lay.get("report") or {}).get("filters")) or [])
+    for pg in (lay.get("pages") or {}).values():
+        specs_ += list((pg or {}).get("filters") or [])
+    for v in lay.get("visuals") or []:
+        specs_ += list(v.get("filters") or [])
+        if isinstance(v.get("selection"), dict):
+            specs_.append(v["selection"])
+    for f in specs_:
+        if not isinstance(f, dict) or f.get("op") or f.get("invert"):
+            continue
+        t, col = split_field(f.get("field") or "")
+        t = tmdl.unquote(t.strip()) if t else t
+        vals = f.get("values") if isinstance(f.get("values"), list) else             [f.get("value")] if "value" in f else []
+        vals = [x for x in vals if isinstance(x, str) and x]
+        tt = N.find(c["tables"], t or "") if t else None
+        cc = N.find(c["tables"][tt].get("columns") or {}, col) if tt else None
+        if not vals or not cc:
+            continue
+        got = out.setdefault(f"{tt}[{cc}]", [])
+        got += [x for x in vals if x not in got]
+    return out
 
 
 TREND_ROLES = {"Category", "X", "Axis", "TrendVisualCategory"}     # the axis of a trend or a small chart in a card
@@ -1155,6 +1184,11 @@ def slice_(root, layout_path):
             sl.pop(f["table"])
     g["slice"], g["contractHash"] = sl, chash
     g["dependencies"] = dep["method"]
+    fv = {k: v for k, v in layout_filter_values(c, lay).items() if split_field(k)[0] in sl}
+    if fv:                                           # v1.13.9: the values the layout's filters keep are made
+        g["filterValues"] = fv
+    else:
+        g.pop("filterValues", None)
     said = SV.fit_dates(c, g)                        # v1.13.5: real years; the model's own calendar's dates
     if said:
         g.setdefault("notes", [])

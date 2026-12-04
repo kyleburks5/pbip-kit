@@ -395,6 +395,26 @@ class C11Selections(Tmp):
         self.assertTrue(any("P1-V02" in x for x in SC.lines(res)) or any("P1-V02" in x for x in res["lines"]))
 
 
+class C11FilterValuesAreMade(Tmp):
+    def test_a_value_the_report_filter_keeps_is_in_the_made_up_rows(self):
+        """Desktop test round (v1.13.9): a toggle table with no measure naming its labels still holds the value
+        the report filter keeps, so the page isn't blank."""
+        lay = dict(F.LAYOUT, visuals=[v for v in F.LAYOUT["visuals"] if v["id"] in ("P1-V01", "P1-V04")])
+        c, g, v = self.values(self.project(layout=lay))
+        self.assertEqual(g.get("filterValues"), {"Amount Type[Amount Type]": ["Paid"]})
+        self.assertIn("Paid", v["Amount Type"]["Amount Type"])
+
+    def test_every_label_that_must_stay_stays_in_a_small_table(self):
+        for seed in range(1, 30):
+            g = {"seed": seed, "slice": {}}
+            c = {"tables": {"T": {"columns": {"Kind": {"type": "string"}}, "measures": {}, "source": "m"}},
+                 "relationships": [], "flags": [{"kind": "enter-data", "table": "T", "rows": 2}]}
+            g["slice"] = {"T": {"columns": ["Kind"], "measures": []}}
+            g["filterValues"] = {"T[Kind]": ["Paid"]}
+            g["dateRange"] = ["2022-01-01", "2024-12-31"]
+            self.assertIn("Paid", G.generate_values(c, g)["T"]["Kind"], seed)
+
+
 class C13ReportMeasures(Tmp):
     def test_report_measures_are_followed_into_the_model(self):
         src, _ = F.write(self.root / "ref")

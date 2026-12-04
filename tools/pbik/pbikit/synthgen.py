@@ -618,6 +618,11 @@ def generate_values(c, g):
     keys_to, keys_from = relations(c, sl)
     facts = {ft for (ft, _) in keys_from}
     lits, _ = SV.filter_literals(c, SV.model_exprs(c, g), list(sl))
+    for f, vals in (g.get("filterValues") or {}).items():   # v1.13.9: the layout's filter values are made too
+        ft, fc = split_field(f)
+        hit = lits.setdefault((ft, fc), {"values": [], "nums": []})
+        hit.setdefault("values", [])
+        hit["values"] += [x for x in vals if x not in hit["values"]]
     out, date_cols, row_weights, label_orders = {}, {}, {}, {}
     g.pop("_oversize", None)
     g.pop("_capped", None)
@@ -789,9 +794,17 @@ def generate_values(c, g):
             elif typ == "string" and SV.pool_for(x, t, own.get(x)):
                 labels, weights = SV.pool_for(x, t, own.get(x))  # v1.13.5: realistic labels, filter values included
                 vals[x] = r.choices(labels, weights=weights, k=n)
-                spots = r.sample(range(n), min(n, len(labels)))
-                for v, i in zip(labels, spots):               # every label at least once
-                    if v not in vals[x]:
+                must = labels[:min(n, len(labels))]           # every label at least once (filter values first)
+                missing = [v for v in must if v not in vals[x]]
+                if missing:                                   # v1.13.9: never over a label that must stay
+                    seen, free = set(), []
+                    for i in r.sample(range(n), n):
+                        v = vals[x][i]
+                        if v in must and v not in seen:
+                            seen.add(v)
+                        else:
+                            free.append(i)
+                    for v, i in zip(missing, free):
                         vals[x][i] = v
                 label_orders[(t, x)] = labels
             elif FLAG_RE.search(x):
@@ -1188,11 +1201,11 @@ def refusal(errors):
 
 
 PLAN_MARK = "PBIK_SynthPlan"
-GEN_VERSION = 16                                  # raise when the made-up rows change (16: v1.13.9)
+GEN_VERSION = 17                                  # raise when the made-up rows change (16: v1.13.9)
 
 
 PLAN_KEYS = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "contractHash", "prepared",
-             "rowsPerYear", "maxTableRows", "reportMeasures")      # v1.13.9: the row settings count too
+             "rowsPerYear", "maxTableRows", "reportMeasures", "filterValues")      # v1.13.9: the row settings count too
 
 
 def plan_body(g):
@@ -1211,6 +1224,7 @@ WHY_WORDS = {"slice": "the plan uses different fields", "plannedMeasures": "the 
              "contractHash": "the approved model description changed", "prepared": "measures moved to the report",
              "rowsPerYear": "the rows-per-year setting changed", "maxTableRows": "the row cap changed",
              "reportMeasures": "the report-level measures changed",
+             "filterValues": "the values the report's filters keep changed",
              "generator": "the kit's way of making rows changed (a kit update)"}
 
 
