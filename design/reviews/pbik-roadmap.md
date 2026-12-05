@@ -358,3 +358,11 @@ Orders model (public), 15 cards on one page, saved once in Desktop and compared 
 Also seen in Desktop on 2026-11-16: an inlined card returns the same image as the function call (Card2: 840, then
 764 characters after K-11, exact); `hidden: true` projections for calc mode are kept on save. Not yet seen: the button
 form with a real category. The wireframe draws a `udfCard` as a plain card (U-7).
+
+## Kit fixes found in builds (open)
+
+| ID | Found | Fix |
+| --- | --- | --- |
+| KF-1 | 2026-12-04, a public-data demo build | `test_v112.BaseThemeTests.test_no_recorded_release_for_an_older_target_stops` fails only in the full run (781 tests) and passes on its own: an earlier test leaves a Desktop release recorded that the base-theme lookup then reads (test order dependence). Isolate the observed-releases state per test (load it from a temp copy, or reset any cache in setUp) and add a test that runs the two in the failing order. |
+| KF-2 | 2026-12-04, the same build | `pbik layout polish` adds a full-width white header band behind the title on every run, even when the page already has a glass filter bar shape at the top; on the light glass preset it hides the gradient and the bar. Skip the band when a decorative shape already sits in the top row (or the preset has `canvasGradient`), and say so in the polish facts. |
+| KF-3 | 2026-12-04, the same build | The plan picture draws placeholder category names ("Airport 6", "Weekday 1") and no kit visuals or card styles, so a plan was drawn by hand from real values. Belongs with v1.15 (wireframe overhaul): draw categories from the shaped data when the data class allows it. |
