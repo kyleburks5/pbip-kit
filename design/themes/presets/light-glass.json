@@ -1,0 +1,77 @@
+{
+  "_note": "Light glass preset (light glassmorphism, GENERIC): a soft pale-sky-blue to white gradient canvas (a wallpaper PNG drawn by design/scripts/gen_wallpaper.py from `canvasGradient`), frosted white glass panels (white at `glass.panel` transparency, a thin white edge, one soft shadow), dark navy text, and one warm accent kept for the bad direction of the main measure (delays, overruns). Contrast is checked against the darkest canvas stop (`background`) and the panel white (`card`): the glass sits between the two. Colours are the kit's own choice; /theme checks every pair for AA.",
+  "name": "light-glass",
+  "description": "Pale sky-blue to white gradient canvas, frosted white glass panels with a thin white edge and a soft shadow, dark navy text, one amber accent, Segoe UI.",
+  "mode": "light",
+  "brand": [
+    "primary=#12315A",
+    "brand=#B86200",
+    "bad=#C2362B",
+    "good=#1D7A4E",
+    "second=#5F7896",
+    "#2F6FB5",
+    "#5B9BD5",
+    "#2A8C8C",
+    "#8FA6C1"
+  ],
+  "colors": {
+    "background": "#D8E8F7",
+    "card": "#FFFFFF",
+    "border": "#FFFFFF",
+    "text": "#0F2340",
+    "textMuted": "#425874",
+    "selected": "#12315A",
+    "brandLight": "#F0A23B"
+  },
+  "canvasGradient": {
+    "_note": "The page wallpaper: a linear gradient from the top-left stop to the bottom-right stop (gen_wallpaper.py). `background` above is the darker stop, so every contrast check is the worst case.",
+    "from": "#D8E8F7",
+    "to": "#FFFFFF",
+    "angle": 135
+  },
+  "glass": {
+    "_note": "Power BI transparency (0-100) of the white glass layers: panel = shape fill behind groups, tile = a visual's own background. Higher is clearer.",
+    "panel": 35,
+    "tile": 30,
+    "selected": 0,
+    "hover": 20
+  },
+  "container": {
+    "radius": 16,
+    "borderWidth": 1,
+    "padding": 20,
+    "paddingTop": 14,
+    "shadow": "0 1px 2px rgba(18,49,90,0.06), 0 12px 32px rgba(18,49,90,0.12)",
+    "pbiShadow": {
+      "_note": "One soft navy-tinted shadow under each glass panel; the thin white edge does the rest.",
+      "blur": 24,
+      "distance": 6,
+      "transparency": 86
+    }
+  },
+  "control": {
+    "radius": 10
+  },
+  "font": {
+    "weights": {
+      "_note": "Segoe UI family: Semibold for titles and big numbers, Regular for labels and body, Light for captions only at 10pt and up.",
+      "title": "Semibold",
+      "cardTitle": "Semibold",
+      "header": "Semibold",
+      "kpi": "Semibold",
+      "body": "Regular",
+      "caption": "Regular",
+      "tableHeader": "Semibold"
+    }
+  },
+  "card": {
+    "_note": "KPI cards: label, value, comparison and chart aligned left.",
+    "align": "left"
+  },
+  "emphasis": {
+    "_note": "One accent only: amber marks the bad direction (delay, the worst hour) and nothing else; data is blue (series1) and muted slate (second).",
+    "rule": "one-accent",
+    "muted": "second",
+    "accent": "brand"
+  }
+}

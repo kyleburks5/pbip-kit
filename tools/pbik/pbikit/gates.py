@@ -296,7 +296,10 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
         unknown = DC.read_project(root).get("classSource") == "unknown"
         head = (f"Set this project's data class to {to_class}. It wasn't known, so the kit has kept it on made-up "
                 "data until now." if unknown else f"Loosen this project's data class from {old} to {to_class}.")
-        if PJ.own_pbip(root):                         # v1.13.1: route A after this: privacy mode, said plainly
+        if PJ.own_pbip(root) and to_class in PJ.real_data_classes():    # v1.13.10: the screenshot policy allows it
+            then = (" Then I work on your own project as it is, and may take screenshots of it and check its "
+                    f"numbers ({to_class} data).")
+        elif PJ.own_pbip(root):                       # v1.13.1: route A after this: privacy mode, said plainly
             then = (" Then I work on your own project as it is, in privacy mode: still no screenshots, no data values "
                     "and no queries.")
         elif old == "restricted":

@@ -33,7 +33,8 @@ measures, and raises the live-connection choice; say its lines as they are, put 
 .pbik/references, never the Reference folder itself. Its QUESTION ("What's this report for?", only for an empty project) is the one question
 allowed before the plan picture. When the person types what the report is for in the chat, save it as the brief
 (`pbik start brief "<their words>"`); never ask them to make a file. Route A (their own project with its data): no
-approval windows, no screenshots, no data values, no queries; adding a measure to their model is one line in the
+approval windows; public and internal data may be screenshotted and checked (the screenshot policy, v1.13.10), any
+other class is privacy mode: no screenshots, no data values, no queries; adding a measure to their model is one line in the
 chat, not a window; skip the model intake. Route B: the made-up copy of their model, live later. Route C: the made-up
 model from the requirements in one step, `pbik start model --table "Sales: Order Date date, Region text, Amount
 number" --measure "Sales: Total Sales = SUM ( Sales[Amount] )"` (tables, columns and measures read from the brief; a

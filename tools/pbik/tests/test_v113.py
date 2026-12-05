@@ -202,8 +202,8 @@ class ProjectsAndRoutes(unittest.TestCase):
             a = proj(e.root / "a", "internal")
             own_pbip(a)
             r = PJ.detect_route(a)
-            self.assertEqual((r["route"], r["privacy"]), ("A", True))
-            self.assertIn("Privacy mode is on", r["line"])
+            self.assertEqual((r["route"], r["privacy"]), ("A", False), "v1.13.10: internal is on the policy's list")
+            self.assertIn("screenshots and checks on it are allowed", r["line"])
             for cls, unknown, why in (("restricted", False, "restricted data"), ("restricted", True, "isn't known")):
                 x = proj(e.root / f"x{unknown}", cls, unknown)
                 own_pbip(x)
@@ -221,27 +221,46 @@ class ProjectsAndRoutes(unittest.TestCase):
             self.assertEqual(PJ.detect_route(d)["route"], "D")
 
     def test_privacy_mode_and_screenshot_policy_in_code(self):
+        """v1.13.10 screenshot policy (core): public and internal real data may be screenshotted and checked;
+        restricted and a class that isn't known may not. A layer's list replaces the core's."""
+        live = lambda p: ((p / ".pbik" / "bind").mkdir(parents=True),  # noqa: E731
+                          (p / ".pbik" / "bind" / "state.json").write_text(
+                              json.dumps({"mode": "live", "model": "M"}), encoding="utf-8"))
         with Env() as e:
+            self.assertEqual(PJ.real_data_classes(), ("public", "internal"))
+            for cls in ("public", "internal"):
+                a = proj(e.root / f"a-{cls}", cls)
+                own_pbip(a)
+                PJ.record_route(a, PJ.detect_route(a))
+                self.assertFalse(PJ.privacy_mode(a))
+                self.assertTrue(PJ.real_data(a), "route A is real data")
+                for action in ("dax", "screenshot"):
+                    self.assertIsNone(DC.guard(a, action), f"{cls} own data: {action} allowed")
+                c = proj(e.root / f"c-{cls}", cls)
+                self.assertIsNone(DC.guard(c, "screenshot"), "made-up data: yes")
+                live(c)
+                self.assertIsNone(DC.guard(c, "screenshot"), f"{cls} live data: screenshots allowed")
+            r = proj(e.root / "r", "restricted")
+            live(r)
+            self.assertIsNotNone(DC.guard(r, "screenshot"), "restricted live data: never")
+            self.assertIsNotNone(DC.guard(r, "dax"), "restricted live data: no queries either")
+            u = proj(e.root / "u", "restricted", unknown=True)
+            live(u)
+            self.assertIsNotNone(DC.guard(u, "screenshot"), "a class that isn't known: never")
+            with self.assertRaises(GT.GateError):
+                GT.prepare("bind-live", u)                     # unknown never goes live
+        with Env("example") as e:                              # the example layer allows public only
+            self.assertEqual(PJ.real_data_classes(), ("public",))
             a = proj(e.root / "a", "internal")
             own_pbip(a)
             PJ.record_route(a, PJ.detect_route(a))
             for action in ("dax", "screenshot"):
                 self.assertIn("privacy mode", DC.guard(a, action))
             with self.assertRaises(GT.GateError):
-                GT.prepare("bind-live", a)                     # no windows on route A
+                GT.prepare("bind-live", a)                     # no windows on route A in privacy mode
             c = proj(e.root / "c", "public")
-            self.assertIsNone(DC.guard(c, "screenshot"), "made-up data: yes")
-            (c / ".pbik" / "bind").mkdir(parents=True)
-            (c / ".pbik" / "bind" / "state.json").write_text(json.dumps({"mode": "live", "model": "M"}), encoding="utf-8")
-            self.assertIn("real data", DC.guard(c, "screenshot"), "core: no real-data screenshots")
-        with Env("example") as e:
-            c = proj(e.root / "c", "public")
-            (c / ".pbik" / "bind").mkdir(parents=True)
-            (c / ".pbik" / "bind" / "state.json").write_text(json.dumps({"mode": "live", "model": "M"}), encoding="utf-8")
+            live(c)
             self.assertIsNone(DC.guard(c, "screenshot"), "the layer allows public real data")
-            u = proj(e.root / "u", "restricted", unknown=True)
-            with self.assertRaises(GT.GateError):
-                GT.prepare("bind-live", u)                     # unknown never goes live
 
 
 from pbikit import asks as AS, plan as PL  # noqa: E402
