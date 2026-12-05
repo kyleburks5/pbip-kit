@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.9
+# Merge notes: v1.5 to v1.13.10
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,39 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.10 (pbik 0.40.0): the radial clock, light glass, custom cards and card text sizes
+
+From a public-data demo build (a one-day-in-the-sky report). Every fix is general; nothing is specific to that build.
+
+**Added**
+- tools/appvisuals/starters/radial-clock (`pbik visual new <name> --from radial-clock`): a 24-hour dial, slice
+  length a count and colour a rate in six fixed steps; sweep and two-dial split openings, a busiest-hour pulse, click
+  to filter with a Clear chip, keyboard, report-page tooltips, reduce motion. Harness scenarios on made-up rows with
+  golden screenshots. docs/patterns/radial-clock.md, in the pattern indexes, app-visuals.md and /plan.
+- design/themes/presets/light-glass.json (pale sky-to-white gradient canvas, frosted white panels, navy text, one
+  amber accent; every pair AA) and design/scripts/gen_wallpaper.py (the gradient wallpaper from tokens
+  `canvasGradient`); gen_tokens copies a preset's glass and gradient.
+- Card style `custom`: a project's own SVG card measure (`cardStyle.expression`) through the card path, checked for
+  an SVG data URI and `%23` colours.
+- SVG card text sizes (`cardstyles.TEXT_PX`, KF-11): title 16 px, subtitle 13, main value 34, A-vs-B values 28,
+  comparison and change lines 13, axis and peak labels 12, nothing under 12. Every style redrawn to fit (ranked bars
+  limit their rows to the chart's height, labelled charts get a label row). `pbik validate` warns on any card image
+  measure, a custom style's too, with text under 12 px.
+
+**Changed**
+- Data classification: public and internal data (route A or live) allow screenshots and number checks; restricted
+  and unknown don't. A layer can narrow the list (`dataClassification.realDataScreenshots`).
+- Harness: the run.mjs error split's line break (a v1.13.9 regression); a test that every harness script parses.
+- Roadmap: kit fixes KF-1 to KF-12 from the build, KF-4 (model check passed two TMDL layouts Desktop refused) first.
+
+**Copilot**: .claude/commands/start.md and plan.md changed; synced.
+
+**At work after the import**: SVG cards built before this release draw their small text larger on the next build;
+check that long titles still fit. Run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: all suites (new tests in v113: card text sizes, radial clock starter, harness scripts parse) and the
+regression suite.
 
 ## v1.13.9 (pbik 0.39.0): made-up models that load, open fast and click
 
