@@ -354,14 +354,15 @@ def build_tokens(base, colors, mode, source, preset=None, ref=None, changes=(), 
                    "neutral": {"text": "textMuted", "fill": "neutralTint"},
                    "brand": {"text": "brandText", "fill": "brandTint"}}
     for src in (preset or {}, ref or {}):
-        for key in ("font", "container", "control", "fontPt", "card", "emphasis"):
+        for key in ("font", "container", "control", "fontPt", "card", "emphasis", "glass", "canvasGradient"):
             if isinstance(src.get(key), dict):
                 t.setdefault(key, {}).update(src[key])
     if preset is not None:                      # a preset's own font families and emphasis replace any earlier ones
         if "families" not in (preset.get("font") or {}):
             t.get("font", {}).pop("families", None)
-        if "emphasis" not in preset:
-            t.pop("emphasis", None)
+        for key in ("emphasis", "canvasGradient"):   # light glass (v1.13.10): a preset's own wallpaper, or none
+            if key not in preset:
+                t.pop(key, None)
     if mode == "dark":                          # a dark shadow on a dark canvas: deeper and darker
         sh = t.setdefault("container", {})
         sh.setdefault("shadow", "0 1px 2px rgba(0,0,0,0.30), 0 6px 16px rgba(0,0,0,0.35)")

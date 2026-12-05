@@ -202,8 +202,8 @@ class ProjectsAndRoutes(unittest.TestCase):
             a = proj(e.root / "a", "internal")
             own_pbip(a)
             r = PJ.detect_route(a)
-            self.assertEqual((r["route"], r["privacy"]), ("A", True))
-            self.assertIn("Privacy mode is on", r["line"])
+            self.assertEqual((r["route"], r["privacy"]), ("A", False), "v1.13.10: internal is on the policy's list")
+            self.assertIn("screenshots and checks on it are allowed", r["line"])
             for cls, unknown, why in (("restricted", False, "restricted data"), ("restricted", True, "isn't known")):
                 x = proj(e.root / f"x{unknown}", cls, unknown)
                 own_pbip(x)
@@ -221,27 +221,46 @@ class ProjectsAndRoutes(unittest.TestCase):
             self.assertEqual(PJ.detect_route(d)["route"], "D")
 
     def test_privacy_mode_and_screenshot_policy_in_code(self):
+        """v1.13.10 screenshot policy (core): public and internal real data may be screenshotted and checked;
+        restricted and a class that isn't known may not. A layer's list replaces the core's."""
+        live = lambda p: ((p / ".pbik" / "bind").mkdir(parents=True),  # noqa: E731
+                          (p / ".pbik" / "bind" / "state.json").write_text(
+                              json.dumps({"mode": "live", "model": "M"}), encoding="utf-8"))
         with Env() as e:
+            self.assertEqual(PJ.real_data_classes(), ("public", "internal"))
+            for cls in ("public", "internal"):
+                a = proj(e.root / f"a-{cls}", cls)
+                own_pbip(a)
+                PJ.record_route(a, PJ.detect_route(a))
+                self.assertFalse(PJ.privacy_mode(a))
+                self.assertTrue(PJ.real_data(a), "route A is real data")
+                for action in ("dax", "screenshot"):
+                    self.assertIsNone(DC.guard(a, action), f"{cls} own data: {action} allowed")
+                c = proj(e.root / f"c-{cls}", cls)
+                self.assertIsNone(DC.guard(c, "screenshot"), "made-up data: yes")
+                live(c)
+                self.assertIsNone(DC.guard(c, "screenshot"), f"{cls} live data: screenshots allowed")
+            r = proj(e.root / "r", "restricted")
+            live(r)
+            self.assertIsNotNone(DC.guard(r, "screenshot"), "restricted live data: never")
+            self.assertIsNotNone(DC.guard(r, "dax"), "restricted live data: no queries either")
+            u = proj(e.root / "u", "restricted", unknown=True)
+            live(u)
+            self.assertIsNotNone(DC.guard(u, "screenshot"), "a class that isn't known: never")
+            with self.assertRaises(GT.GateError):
+                GT.prepare("bind-live", u)                     # unknown never goes live
+        with Env("example") as e:                              # the example layer allows public only
+            self.assertEqual(PJ.real_data_classes(), ("public",))
             a = proj(e.root / "a", "internal")
             own_pbip(a)
             PJ.record_route(a, PJ.detect_route(a))
             for action in ("dax", "screenshot"):
                 self.assertIn("privacy mode", DC.guard(a, action))
             with self.assertRaises(GT.GateError):
-                GT.prepare("bind-live", a)                     # no windows on route A
+                GT.prepare("bind-live", a)                     # no windows on route A in privacy mode
             c = proj(e.root / "c", "public")
-            self.assertIsNone(DC.guard(c, "screenshot"), "made-up data: yes")
-            (c / ".pbik" / "bind").mkdir(parents=True)
-            (c / ".pbik" / "bind" / "state.json").write_text(json.dumps({"mode": "live", "model": "M"}), encoding="utf-8")
-            self.assertIn("real data", DC.guard(c, "screenshot"), "core: no real-data screenshots")
-        with Env("example") as e:
-            c = proj(e.root / "c", "public")
-            (c / ".pbik" / "bind").mkdir(parents=True)
-            (c / ".pbik" / "bind" / "state.json").write_text(json.dumps({"mode": "live", "model": "M"}), encoding="utf-8")
+            live(c)
             self.assertIsNone(DC.guard(c, "screenshot"), "the layer allows public real data")
-            u = proj(e.root / "u", "restricted", unknown=True)
-            with self.assertRaises(GT.GateError):
-                GT.prepare("bind-live", u)                     # unknown never goes live
 
 
 from pbikit import asks as AS, plan as PL  # noqa: E402
@@ -500,6 +519,72 @@ class Guides(unittest.TestCase):
                        "go back to", "one number you already know"):
             self.assertIn(phrase, (KIT / "docs" / "guides" / "build-guide.md").read_text(encoding="utf-8") +
                           (KIT / "docs" / "guides" / "setup-guide.md").read_text(encoding="utf-8"))
+
+
+from pbikit import cardstyles as CS  # noqa: E402
+
+
+class CustomCardStyle(unittest.TestCase):
+    """v1.13.10: cardStyle "custom" writes the project's own SVG measure through the card path."""
+    SVG = '"data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\'><rect fill=\'%23FFFFFF\'/></svg>"'
+
+    def test_custom_expression_becomes_the_card_measure(self):
+        v = {"id": "P1-V07", "type": "cardVisual", "x": 0, "y": 0, "w": 444, "h": 200,
+             "container": {"altText": "Flights, July 2025, up 2% on July 2024"},
+             "cardStyle": {"style": "custom", "expression": self.SVG}}
+        out, measures, errors = CS.expand_layout({"visuals": [v]}, {"colors": {}}, {})
+        self.assertEqual(errors, [])
+        self.assertEqual(measures["img P1-V07"], self.SVG)
+        self.assertEqual(out[0]["template"], "cardVisual.svg-kpi-card")
+        self.assertEqual(out[0]["build"]["step"], 2)
+
+    def test_custom_refuses_a_raw_hex_colour_or_no_svg(self):
+        for expr in ('"data:image/svg+xml;utf8,<svg><rect fill=\'#FFFFFF\'/></svg>"', '"hello"', None):
+            with self.assertRaises(CS.CardStyleError):
+                CS.measure("custom", {"expression": expr}, {"colors": {}}, 100, 100)
+
+
+class RadialClockStarter(unittest.TestCase):
+    """v1.13.10: the radial-clock visual starter (`pbik visual new <name> --from radial-clock`)."""
+    START = KIT / "tools" / "appvisuals" / "starters" / "radial-clock"
+
+    def test_new_from_radial_clock(self):
+        from pbikit import appvisual as AV
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="pbik_clock_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertIn("radial-clock", AV.starters())
+        d = AV.new("hour-clock", project=tmp, start="radial-clock")
+        for f in ("src/settings.ts", "src/visual.ts", "style/visual.less", "test/scenario.json", "test/faceoff.json",
+                  "test/reducedmotion.json", "test/nodata.json", "test/data/day.json"):
+            self.assertTrue((d / f).exists(), f)
+        self.assertFalse((d / "test" / "fetchmore.json").exists(), "the template's unit-chart scenarios are dropped")
+        self.assertFalse((d / "test" / "golden").exists(), "the starter's goldens stay in the kit")
+        caps = json.loads((d / "capabilities.json").read_text(encoding="utf-8"))
+        roles = {r["name"] for r in caps["dataRoles"]}
+        self.assertLessEqual({"Hour", "HourLabel", "Departures", "Delay", "Departures2", "Delay2", "Tooltips"}, roles)
+        self.assertIn("motion", caps["objects"])
+
+    def test_starter_rows_are_made_up_and_goldens_neutral(self):
+        rows = json.loads((self.START / "test" / "data" / "faceoff.json").read_text(encoding="utf-8"))
+        self.assertEqual({r["Label"] for r in rows} | {r["Label2"] for r in rows}, {"AAA · Site A", "BBB · Site B"})
+        for f in ("scenario", "faceoff", "reducedmotion", "nodata"):
+            sc = json.loads((self.START / "test" / f"{f}.json").read_text(encoding="utf-8"))
+            self.assertNotIn("theme", sc, f"{f}: goldens run on the harness's neutral theme")
+            for s in sc["steps"]:
+                if isinstance(s, dict) and s.get("golden"):
+                    self.assertTrue((self.START / "test" / "golden" / f / f"{s['shot']}.png").exists(), s["shot"])
+
+
+class HarnessScriptsParse(unittest.TestCase):
+    """v1.13.10: a literal line break inside a string in run.mjs (v1.13.9) stopped every harness run; every harness
+    script must at least parse."""
+    def test_node_check(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("needs Node on PATH")
+        for f in sorted((KIT / "tools" / "appvisuals" / "harness").glob("*.*js")):
+            r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, f"{f.name}: {r.stderr.strip()[:300]}")
 
 
 if __name__ == "__main__":

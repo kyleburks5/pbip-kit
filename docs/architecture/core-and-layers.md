@@ -70,7 +70,7 @@ Each one is off unless the active layer provides it: with no layer the kit behav
 | Org-chart layout | `policy.orgChartLayout`: `flextree` (core) or `d3tree` | written into org-chart kit visuals that declare it, unless layout.json sets it |
 | Wireframe extras | `wireframe/extra.css`, `wireframe/extra.html` | drawn into every high-fidelity wireframe |
 | Guide slots (v1.13) | `docs/slots/<slot>.md`: setup-intro, it-ticket, setup-screenshots, setup-after, build-intro, model-notes, build-screenshots, screenshot-policy | `pbik guide setup` / `build` and setup fill them into the guides; `it-ticket` (with `{items}`) is the IT request text setup writes |
-| Real-data screenshots (v1.13) | `policy.dataClassification.realDataScreenshots`: classes | screenshots of real data only for these classes (core: none; made-up data always; not known: never) |
+| Real-data screenshots (v1.13) | `policy.dataClassification.realDataScreenshots`: classes | screenshots and checks of real data only for these classes (core, v1.13.10: public and internal; the layer's list replaces it; made-up data always; restricted and not known: never) |
 | Update source (v1.13) | `policy.updateSource`: a git URL | where `update check` and "update framework" find new core releases (kit.local.json `coreSource` wins) |
 | Layer tests | `tests/test_*.py` | run by `tools/run_tests.py` while the layer is active (the core suites run on the core alone) |
 | Bring-home list | `bring-home.md` | `pbik layer show` and doctor count the open items |

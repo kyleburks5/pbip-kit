@@ -358,3 +358,15 @@ Orders model (public), 15 cards on one page, saved once in Desktop and compared 
 Also seen in Desktop on 2026-11-16: an inlined card returns the same image as the function call (Card2: 840, then
 764 characters after K-11, exact); `hidden: true` projections for calc mode are kept on save. Not yet seen: the button
 form with a real category. The wireframe draws a `udfCard` as a plain card (U-7).
+
+## Kit fixes found in builds (open)
+
+| ID | Found | Fix |
+| --- | --- | --- |
+| KF-1 | 2026-12-04, a public-data demo build | `test_v112.BaseThemeTests.test_no_recorded_release_for_an_older_target_stops` fails only in the full run (781 tests) and passes on its own: an earlier test leaves a Desktop release recorded that the base-theme lookup then reads (test order dependence). Isolate the observed-releases state per test (load it from a temp copy, or reset any cache in setUp) and add a test that runs the two in the failing order. |
+| KF-2 | 2026-12-04, the same build | `pbik layout polish` adds a full-width white header band behind the title on every run, even when the page already has a glass filter bar shape at the top; on the light glass preset it hides the gradient and the bar. Skip the band when a decorative shape already sits in the top row (or the preset has `canvasGradient`), and say so in the polish facts. |
+| KF-3 | 2026-12-04, the same build | The plan picture draws placeholder category names ("Airport 6", "Weekday 1") and no kit visuals or card styles, so a plan was drawn by hand from real values. Belongs with v1.15 (wireframe overhaul): draw categories from the shaped data when the data class allows it. |
+| KF-4 | 2026-12-04, the same build | `pbik model check` passed a model Desktop 2.160 refused to open, twice: an M `source` whose `let` was indented deeper than its `in` ("'in' is neither a property nor an object"), and a `formatStringDefinition` followed by `displayFolder` ("Invalid indentation"; an expression property must come last). Check both in `model check`, and in `model table add` output. |
+| KF-5 | 2026-12-04, the same build | A layout `cf` entry with `"selector": "data"` was written as `{id: "data"}` and Desktop ignored the fx colour, with no warning. `pbik validate` should flag a selector id that isn't `default`, `hover`, `selected` or a field's, and point to `perPoint: true` for per-data-point fx colours. Same build: a `cf` on `valueAxis.end` without `kind: "value"` was written as a colour; infer `kind` from the property (axis start / end are values). |
+| KF-6 | 2026-12-04, the same build | The `actionButton.pill-button` template has `text.show: false` and no font colour, so a page-navigation pill with `text` drew blank, then near-white on glass. When a layout gives `text`, turn the text on and default its colour, size and font to the clear button's (tokens `text`, 11pt semibold, centred). |
+| KF-7 | 2026-12-04, the same build | The harness `noOverlap` check passed the radial clock's two-dial view while each dial's subtitle overlapped its 12a / 11p hour labels (seen in the golden screenshot). Include SVG `<text>` across groups in the overlap check, not only within one group. |

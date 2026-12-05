@@ -53,6 +53,7 @@ markers), save, and run `pbik templates harvest` and `pbik catalog refresh` on i
 | `line-high-low` | SVG | a line with the highest and lowest points marked and labelled |
 | `line-axes-markers` | SVG | a line with markers, value gridlines and month labels |
 | `chart-beside-value` | SVG | the value, change and % change stacked on the left, the line on the right |
+| `custom` | SVG | the project's own card: `expression` is its DAX returning a `data:image/svg+xml;utf8,` URI with `%23` colours from tokens; pbik writes it as the card's report measure through the same image-card path (v1.13.10) |
 
 ## Layout
 

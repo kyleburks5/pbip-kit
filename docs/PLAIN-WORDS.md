@@ -108,7 +108,7 @@ the approved picture: ...". The picture's numbers are examples; never compare th
 | --- | --- |
 | setup checklist | "green: ready; yellow: works, with one next step; red: needs you or IT (the request text is ready)" |
 | reports folder | "where your reports are saved" (never a path unless they ask) |
-| route A | "your own Power BI project with its data: privacy mode, so no screenshots, no data values and no queries" |
+| route A | "your own Power BI project with its data" (public or internal data: "screenshots and checks on it are allowed"; any class the policy doesn't allow: "privacy mode, so no screenshots, no data values and no queries") |
 | route B | "a made-up copy of your published model; the real data comes at the end" |
 | route C | "a made-up model from your requirements; real data later" |
 | route D | "improving your existing report: I score it first, then you choose polish or redesign" |

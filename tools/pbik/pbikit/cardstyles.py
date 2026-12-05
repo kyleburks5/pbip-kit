@@ -43,6 +43,9 @@ STYLES = {
     "line-axes-markers": ("Line with axes and markers", "svg", None, "people need to read values off the chart"),
     "chart-beside-value": ("Chart beside the value", "svg", None,
                            "a short, wide card: the number and its change stacked beside the chart"),
+    "custom": ("A project's own SVG card (its DAX in `expression`)", "svg", None,
+               "no style above fits and the plan drew the card: the project writes the SVG measure itself (svg.md rules "
+               "still apply: %23 colours, %25 for a %, FORMAT()ed numbers)"),
 }
 HEADER = ("py-header", "PY comparison header: title, subtitle (unit and period), big value, then the previous year's "
           "value, an up / down arrow, the change and the % change in the good or bad colour (lower is better swaps "
@@ -92,6 +95,13 @@ def measure(style, spec, tokens, w, h):
     """The DAX of an SVG card: header (title, subtitle, value, PY line) and the style's chart, in a w x h box."""
     if style not in STYLES:
         raise CardStyleError(f"card style {style!r}: use one of {', '.join(STYLES)}")
+    if style == "custom":                     # v1.13.10: the project's own SVG measure, written as is
+        expr = spec.get("expression")
+        if not expr or "data:image/svg+xml" not in expr:
+            raise CardStyleError("custom: cardStyle needs expression, DAX returning a data:image/svg+xml;utf8, URI")
+        if re.search(r"#[0-9A-Fa-f]{6}", expr.replace("%23", "")):
+            raise CardStyleError("custom: write colours as %23RRGGBB inside the SVG (svg.md), not #RRGGBB")
+        return expr
     m, py = spec.get("measure"), spec.get("compare")
     if not m:
         raise CardStyleError(f"{style}: cardStyle needs a measure")

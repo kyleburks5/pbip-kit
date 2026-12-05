@@ -1,0 +1,34 @@
+{
+ "viewport": {
+  "width": 1073,
+  "height": 620
+ },
+ "data": {
+  "rows": [],
+  "roles": {
+   "Hour": "Hour",
+   "HourLabel": "HourLabel",
+   "Departures": "Departures",
+   "Delay": "Delay"
+  },
+  "measures": [
+   "Departures",
+   "Delay"
+  ]
+ },
+ "steps": [
+  {
+   "wait": 200
+  },
+  {
+   "expect": {
+    "noRenderFailures": true,
+    "text": "No flights for this selection"
+   }
+  },
+  {
+   "shot": "01-empty",
+   "golden": 0.02
+  }
+ ]
+}

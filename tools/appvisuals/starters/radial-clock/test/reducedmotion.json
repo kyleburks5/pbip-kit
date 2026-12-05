@@ -1,0 +1,40 @@
+{
+ "viewport": {
+  "width": 1073,
+  "height": 620
+ },
+ "data": {
+  "rowsFile": "data/day.json",
+  "roles": {
+   "Hour": "Hour",
+   "HourLabel": "HourLabel",
+   "Departures": "Departures",
+   "Delay": "Delay"
+  },
+  "measures": [
+   "Departures",
+   "Delay"
+  ],
+  "formats": {
+   "Departures": "#,0",
+   "Delay": "0.0"
+  }
+ },
+ "reducedMotion": true,
+ "steps": [
+  {
+   "wait": 50
+  },
+  {
+   "expect": {
+    "state": {
+     "phase": "done"
+    }
+   }
+  },
+  {
+   "shot": "01-reduced",
+   "golden": 0.02
+  }
+ ]
+}

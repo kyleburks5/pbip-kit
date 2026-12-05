@@ -458,8 +458,10 @@ class CardStyleTests(unittest.TestCase):
                      "subtitle": "USD | Jan-Dec"}
 
     def test_every_style_draws_well_formed_dax(self):
-        for st in self.CS.STYLES:
-            d = self.CS.measure(st, self.spec, self.tokens, 446, 224)
+        own = "\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'><rect fill='%23FFFFFF'/></svg>\""
+        for st in self.CS.STYLES:              # custom: the project's own DAX (v1.13.10)
+            spec = dict(self.spec, expression=own) if st == "custom" else self.spec
+            d = self.CS.measure(st, spec, self.tokens, 446, 224)
             self.assertEqual(d.count("(") - d.count(")"), 0, st)
             self.assertEqual(d.count('"') % 2, 0, st)
             rest = re.sub(r"%2[35]", "", d)

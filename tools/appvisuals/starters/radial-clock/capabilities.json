@@ -1,0 +1,381 @@
+{
+  "dataRoles": [
+    {
+      "name": "Hour",
+      "kind": "Grouping",
+      "displayName": "Hour (0-23)"
+    },
+    {
+      "name": "HourLabel",
+      "kind": "Grouping",
+      "displayName": "Hour label"
+    },
+    {
+      "name": "Departures",
+      "kind": "Measure",
+      "displayName": "Slice length (departures)"
+    },
+    {
+      "name": "Delay",
+      "kind": "Measure",
+      "displayName": "Slice colour (average delay)"
+    },
+    {
+      "name": "Departures2",
+      "kind": "Measure",
+      "displayName": "Second dial: length"
+    },
+    {
+      "name": "Delay2",
+      "kind": "Measure",
+      "displayName": "Second dial: colour"
+    },
+    {
+      "name": "Label",
+      "kind": "Measure",
+      "displayName": "Dial name"
+    },
+    {
+      "name": "Label2",
+      "kind": "Measure",
+      "displayName": "Second dial name"
+    },
+    {
+      "name": "Tooltips",
+      "kind": "Measure",
+      "displayName": "Tooltips"
+    }
+  ],
+  "dataViewMappings": [
+    {
+      "conditions": [
+        {
+          "Hour": {
+            "max": 1
+          },
+          "HourLabel": {
+            "max": 1
+          },
+          "Departures": {
+            "max": 1
+          },
+          "Delay": {
+            "max": 1
+          },
+          "Departures2": {
+            "max": 1
+          },
+          "Delay2": {
+            "max": 1
+          },
+          "Label": {
+            "max": 1
+          },
+          "Label2": {
+            "max": 1
+          }
+        }
+      ],
+      "categorical": {
+        "categories": {
+          "select": [
+            {
+              "for": {
+                "in": "Hour"
+              }
+            },
+            {
+              "for": {
+                "in": "HourLabel"
+              }
+            }
+          ],
+          "dataReductionAlgorithm": {
+            "top": {
+              "count": 48
+            }
+          }
+        },
+        "values": {
+          "select": [
+            {
+              "bind": {
+                "to": "Departures"
+              }
+            },
+            {
+              "bind": {
+                "to": "Delay"
+              }
+            },
+            {
+              "bind": {
+                "to": "Departures2"
+              }
+            },
+            {
+              "bind": {
+                "to": "Delay2"
+              }
+            },
+            {
+              "bind": {
+                "to": "Label"
+              }
+            },
+            {
+              "bind": {
+                "to": "Label2"
+              }
+            },
+            {
+              "bind": {
+                "to": "Tooltips"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "objects": {
+    "scale": {
+      "displayName": "Delay colours",
+      "properties": {
+        "step1": {
+          "displayName": "Delay step 1",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "step2": {
+          "displayName": "Delay step 2",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "step3": {
+          "displayName": "Delay step 3",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "step4": {
+          "displayName": "Delay step 4",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "step5": {
+          "displayName": "Delay step 5",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "step6": {
+          "displayName": "Delay step 6",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "bins": {
+          "type": {
+            "text": true
+          }
+        }
+      }
+    },
+    "colors": {
+      "displayName": "Colours",
+      "properties": {
+        "text": {
+          "displayName": "text",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "muted": {
+          "displayName": "muted",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "accent": {
+          "displayName": "accent",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "grid": {
+          "displayName": "grid",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "hub": {
+          "displayName": "hub",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "fonts": {
+      "displayName": "Text",
+      "properties": {
+        "family": {
+          "type": {
+            "formatting": {
+              "fontFamily": true
+            }
+          }
+        },
+        "size": {
+          "type": {
+            "formatting": {
+              "fontSize": true
+            }
+          }
+        }
+      }
+    },
+    "motion": {
+      "displayName": "Motion",
+      "properties": {
+        "animate": {
+          "type": {
+            "bool": true
+          }
+        },
+        "intro": {
+          "type": {
+            "enumeration": [
+              {
+                "value": "sweep",
+                "displayName": "Sweep"
+              },
+              {
+                "value": "split",
+                "displayName": "Split"
+              }
+            ]
+          }
+        },
+        "speed": {
+          "type": {
+            "numeric": true
+          }
+        },
+        "pulse": {
+          "type": {
+            "bool": true
+          }
+        },
+        "reduceMotion": {
+          "type": {
+            "bool": true
+          }
+        }
+      }
+    },
+    "interaction": {
+      "displayName": "Interaction",
+      "properties": {
+        "tooltips": {
+          "type": {
+            "bool": true
+          }
+        },
+        "clickMode": {
+          "type": {
+            "enumeration": [
+              {
+                "value": "filter",
+                "displayName": "Filter"
+              },
+              {
+                "value": "crossFilter",
+                "displayName": "Cross-highlight"
+              }
+            ]
+          }
+        },
+        "minShare": {
+          "type": {
+            "numeric": true
+          }
+        }
+      }
+    },
+    "general": {
+      "properties": {
+        "filter": {
+          "type": {
+            "filter": true
+          }
+        }
+      }
+    }
+  },
+  "tooltips": {
+    "supportedTypes": {
+      "default": true,
+      "canvas": true
+    },
+    "roles": [
+      "Tooltips"
+    ]
+  },
+  "supportsHighlight": true,
+  "supportsKeyboardFocus": true,
+  "supportsMultiVisualSelection": true,
+  "supportsLandingPage": true,
+  "supportsEmptyDataView": true,
+  "suppressDefaultTitle": false,
+  "privileges": [],
+  "supportsSynchronizingFilterState": true
+}

@@ -1,0 +1,86 @@
+{
+ "viewport": {
+  "width": 1073,
+  "height": 620
+ },
+ "data": {
+  "rowsFile": "data/day.json",
+  "roles": {
+   "Hour": "Hour",
+   "HourLabel": "HourLabel",
+   "Departures": "Departures",
+   "Delay": "Delay"
+  },
+  "measures": [
+   "Departures",
+   "Delay"
+  ],
+  "formats": {
+   "Departures": "#,0",
+   "Delay": "0.0"
+  }
+ },
+ "steps": [
+  {
+   "label": "start",
+   "expect": {
+    "renderEvents": true,
+    "noRenderFailures": true
+   }
+  },
+  {
+   "frames": {
+    "name": "sweep",
+    "every": 800,
+    "count": 6
+   }
+  },
+  {
+   "settle": true
+  },
+  {
+   "shot": "01-day",
+   "golden": 0.02
+  },
+  {
+   "clickSelector": ".rc-slice[data-hour='19']"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "expect": {
+    "minFilters": 1,
+    "filterValues": [
+     19
+    ],
+    "text": "7 PM selected"
+   }
+  },
+  {
+   "shot": "02-picked",
+   "golden": 0.02
+  },
+  {
+   "clickSelector": ".rc-chip-clear"
+  },
+  {
+   "wait": 300
+  },
+  {
+   "expect": {
+    "filterRemoved": true
+   }
+  },
+  {
+   "shot": "03-cleared",
+   "golden": 0.02
+  },
+  {
+   "expect": {
+    "noOverlap": true,
+    "minTextPx": 13
+   }
+  }
+ ]
+}

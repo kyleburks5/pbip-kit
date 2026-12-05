@@ -209,13 +209,16 @@ def detect_route(root="."):
     line = f"Route {route}: {label}." + (f" {why}." if why else "")
     if why and cls is None:                       # v1.13.1: say how to move on
         line += " Tell me what kind of data it is (for example \"it's made-up public data\") to change that."
-    if route == "A":
+    privacy = route == "A" and cls not in real_data_classes()
+    if privacy:
         line += " Privacy mode is on: no screenshots, no data values and no queries."
+    elif route == "A":                            # v1.13.10: the screenshot policy allows this class
+        line += f" Its data is {cls}, so screenshots and checks on it are allowed."
     if route == "D":
         line += " First I score it, then you choose 'polish' or 'redesign'."
     empty = route == "C" and not ins["inputs"] and not ins["requirements"] and not (root / "design" / "reference" /
                                                                                  "brd.md").exists()
-    return {"route": route, "line": line, "why": why, "privacy": route == "A", "empty": empty, "class": cls}
+    return {"route": route, "line": line, "why": why, "privacy": privacy, "empty": empty, "class": cls}
 
 
 def record_route(root, r):
@@ -239,19 +242,30 @@ def privacy_mode(root="."):
 def real_data(root="."):
     """True when the project is on real data: its own project (route A) or bound live."""
     st = DC.bind_state(root)
-    return privacy_mode(root) or bool(st and st.get("mode") == "live")
+    return (privacy_mode(root) or DC.read_project(root).get("route") == "A" or
+            bool(st and st.get("mode") == "live"))
+
+
+# v1.13.10: the screenshot policy. Real data may be screenshotted and checked (queries, audits) for these classes;
+# restricted and a class that isn't known never. A layer's `realDataScreenshots` list replaces it (a company may
+# allow fewer classes, or name its own such as confidential or PHI, which are then never on the list).
+REAL_DATA_CLASSES = ("public", "internal")
+
+
+def real_data_classes():
+    v = (LY.policy("dataClassification", {}) or {}).get("realDataScreenshots")
+    return tuple(c for c in v if c != "restricted") if isinstance(v, list) else REAL_DATA_CLASSES
 
 
 def screenshots_allowed(root="."):
-    """The screenshot policy: made-up data yes; real data only for the classes the layer allows (core: none);
-    not known: no."""
+    """The screenshot policy: made-up data yes; real data only for the policy's classes (core: public and internal;
+    a layer may change the list); restricted or not known: no."""
     if privacy_mode(root):
         return False, "privacy mode: this report uses your real data, so I don't take screenshots"
     if not real_data(root):
         return True, ""
     cls = declared_class(root)
-    allowed = (LY.policy("dataClassification", {}) or {}).get("realDataScreenshots") or []
-    if cls and cls in allowed:
+    if cls and cls in real_data_classes():
         return True, ""
     return False, ("this report shows real data" + ("" if cls else " of an unknown classification") +
                    ", so I don't take screenshots of it: you can look in Desktop yourself")
