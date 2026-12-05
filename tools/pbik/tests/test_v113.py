@@ -521,5 +521,28 @@ class Guides(unittest.TestCase):
                           (KIT / "docs" / "guides" / "setup-guide.md").read_text(encoding="utf-8"))
 
 
+from pbikit import cardstyles as CS  # noqa: E402
+
+
+class CustomCardStyle(unittest.TestCase):
+    """v1.13.10: cardStyle "custom" writes the project's own SVG measure through the card path."""
+    SVG = '"data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\'><rect fill=\'%23FFFFFF\'/></svg>"'
+
+    def test_custom_expression_becomes_the_card_measure(self):
+        v = {"id": "P1-V07", "type": "cardVisual", "x": 0, "y": 0, "w": 444, "h": 200,
+             "container": {"altText": "Flights, July 2025, up 2% on July 2024"},
+             "cardStyle": {"style": "custom", "expression": self.SVG}}
+        out, measures, errors = CS.expand_layout({"visuals": [v]}, {"colors": {}}, {})
+        self.assertEqual(errors, [])
+        self.assertEqual(measures["img P1-V07"], self.SVG)
+        self.assertEqual(out[0]["template"], "cardVisual.svg-kpi-card")
+        self.assertEqual(out[0]["build"]["step"], 2)
+
+    def test_custom_refuses_a_raw_hex_colour_or_no_svg(self):
+        for expr in ('"data:image/svg+xml;utf8,<svg><rect fill=\'#FFFFFF\'/></svg>"', '"hello"', None):
+            with self.assertRaises(CS.CardStyleError):
+                CS.measure("custom", {"expression": expr}, {"colors": {}}, 100, 100)
+
+
 if __name__ == "__main__":
     unittest.main()
