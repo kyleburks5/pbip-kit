@@ -29,8 +29,7 @@ async function launch(opts) {
     const policy = /polic|administrator|blocked|managed by your organization|DevToolsActivePort|remote-debugging/i.test(msg);
     console.log("  failed: " + (policy
       ? "the browser wouldn't start for the harness: this computer's browser policy (set by IT) blocks a browser run by a program. Ask IT to allow automated use of the browser, or set the harness browser to Playwright's own (pbik machine set harnessBrowser chromium)."
-      : "the browser wouldn't start for the harness: " + msg.split("
-")[0]));
+      : "the browser wouldn't start for the harness: " + msg.split("\n")[0]));
     process.exit(2);
   }
 }
