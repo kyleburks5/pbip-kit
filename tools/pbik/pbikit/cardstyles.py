@@ -50,6 +50,11 @@ STYLES = {
 HEADER = ("py-header", "PY comparison header: title, subtitle (unit and period), big value, then the previous year's "
           "value, an up / down arrow, the change and the % change in the good or bad colour (lower is better swaps "
           "them). Native cards: reference labels; SVG cards draw it.")
+# v1.13.11: minimum SVG text sizes for a card on a 1920 x 1080 page (px in the SVG, drawn 1:1 at the card's size).
+# Nothing under TEXT_MIN_PX; `pbik validate` warns on any card text smaller (svg_text_sizes below).
+TEXT_PX = {"title": 16, "subtitle": 13, "value": 34, "pairValue": 28, "compare": 13, "label": 12}
+TEXT_MIN_PX = 12
+LABELLED = ("highest-lowest-columns", "labelled-columns", "area-last-value", "line-high-low")
 NATIVE_TWIN = {"column-trend": "column-trend", "line-trend": "line-trend",
                "ranked-bars": "ranked-bars", "shape-map": "ranked-bars"}
 
@@ -123,6 +128,7 @@ def measure(style, spec, tokens, w, h):
     lower = bool(spec.get("lowerIsBetter"))
     title, sub = esc(spec.get("title", "")), esc(spec.get("subtitle", ""))
     beside = style == "chart-beside-value"
+    T = TEXT_PX
     V = [f"VAR _v = {m}"]
     if py:
         V += [f"VAR _p = {py}", "VAR _d = _v - _p", "VAR _pct = DIVIDE ( _d, _p )",
@@ -133,24 +139,28 @@ def measure(style, spec, tokens, w, h):
               'VAR _ptxt = IF ( ISBLANK ( _pct ), "", FORMAT ( _pct * 100, "+0.0;-0.0" ) & "%25" )']
     # header
     hdr = [f"<rect x='0.5' y='0.5' width='{w - 1}' height='{h - 1}' rx='8' fill='{C['card']}' stroke='{C['border']}'/>",
-           f"<text x='16' y='26' font-size='15' font-weight='600' fill='{C['text']}'>{title}</text>",
-           f"<text x='16' y='44' font-size='11' fill='{C['textMuted']}'>{sub}</text>",
-           f"<line x1='16' x2='{w - 16}' y1='54' y2='54' stroke='{C['border']}'/>"]
+           f"<text x='16' y='28' font-size='{T['title']}' font-weight='600' fill='{C['text']}'>{title}</text>",
+           f"<text x='16' y='48' font-size='{T['subtitle']}' fill='{C['textMuted']}'>{sub}</text>",
+           f"<line x1='16' x2='{w - 16}' y1='58' y2='58' stroke='{C['border']}'/>"]
     head = '"' + "".join(hdr) + '"'
-    val = f"\"<text x='16' y='{92 if not beside else 96}' font-size='28' font-weight='600' fill='{C['text']}'>\" & {fmtk('_v')} & \"</text>\""
+    val = f"\"<text x='16' y='{100 if not beside else 104}' font-size='{T['value']}' font-weight='600' fill='{C['text']}'>\" & {fmtk('_v')} & \"</text>\""
     if py and not beside:
-        cmp_ = (f"\"<text x='16' y='114' font-size='11' fill='{C['textMuted']}'>PY: \" & {fmtk('_p')} & "
+        cmp_ = (f"\"<text x='16' y='124' font-size='{T['compare']}' fill='{C['textMuted']}'>PY: \" & {fmtk('_p')} & "
                 f"\" <tspan fill='\" & _cc & \"' font-weight='600'>\" & _arrow & \" \" & _dtxt & \" | \" & "
                 f"_ptxt & \"</tspan></text>\"")
     elif py:
-        cmp_ = (f"\"<text x='16' y='120' font-size='13' font-weight='600' fill='\" & _cc & \"'>\" & _arrow & \" \" & "
-                f"_dtxt & \"</text><text x='16' y='138' font-size='12' fill='\" & _cc & \"'>\" & "
-                f"_ptxt & \"</text><text x='16' y='156' font-size='11' "
+        cmp_ = (f"\"<text x='16' y='128' font-size='{T['compare']}' font-weight='600' fill='\" & _cc & \"'>\" & _arrow & \" \" & "
+                f"_dtxt & \"</text><text x='16' y='146' font-size='{T['compare']}' fill='\" & _cc & \"'>\" & "
+                f"_ptxt & \"</text><text x='16' y='164' font-size='{T['compare']}' "
                 f"fill='{C['textMuted']}'>PY: \" & {fmtk('_p')} & \"</text>\"")
     else:
         cmp_ = '""'
-    x0, x1 = (w * 0.45, w - 16) if beside else (48 if style == "line-axes-markers" else 16, w - 16)
-    y0, y1 = (70, h - 20) if beside else (128, h - 22)
+    x0, x1 = (w * 0.45, w - 16) if beside else (58 if style == "line-axes-markers" else 16, w - 16)
+    y0, y1 = (74, h - 22) if beside else (140, h - 24)
+    if style in LABELLED and not beside:         # a row for the 12 px value labels above the tallest mark
+        y0 += TEXT_PX["label"] + 4
+    if style in ("ranked-bars", "shape-map"):    # one 12 px label per bar: as many bars as fit, never smaller text
+        spec = dict(spec, top=max(1, min(int(spec.get("top", 8)), int((y1 - y0) // (TEXT_PX["label"] + 4)))))
     V += [f"VAR _x0 = {x0:g}", f"VAR _cw = {x1 - x0:g}", f"VAR _y1 = {y1:g}", f"VAR _ch = {y1 - y0:g}"]
     body = chart(style, spec, C, V)
     V.append(f'VAR _svg = "<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'{w}\' height=\'{h}\' '
@@ -170,7 +180,7 @@ def chart(style, spec, C, V):
               "VAR _bh = _ch / MAX ( _n, 1 )"]
         lab = f"{cat}"
         return ("CONCATENATEX ( _k, \"<text x='\" & _x0 & \"' y='\" & ROUND ( _y1 - _ch + ([@i] + 0.7) * _bh, 1 ) & "
-                f"\"' font-size='10' fill='{C['textMuted']}'>\" & SUBSTITUTE ( {lab}, \"&\", \"&amp;\" ) & \"</text>"
+                f"\"' font-size='{TEXT_PX['label']}' fill='{C['textMuted']}'>\" & SUBSTITUTE ( {lab}, \"&\", \"&amp;\" ) & \"</text>"
                 f"<rect x='\" & ROUND ( _x0 + _cw * 0.38, 1 ) & \"' y='\" & ROUND ( _y1 - _ch + [@i] * _bh + _bh * 0.2, 1 ) & "
                 f"\"' width='\" & ROUND ( DIVIDE ( [@v], _hi ) * _cw * 0.62, 1 ) & \"' height='\" & ROUND ( _bh * 0.6, 1 ) & "
                 f"\"' rx='2' fill='{C['primary']}'/>\", \"\", [@i], ASC )")
@@ -195,7 +205,7 @@ def chart(style, spec, C, V):
     rect = lambda fill, x=bx, wd=bw, y=by, ht=bh: (  # noqa: E731
         f"\"<rect x='\" & {x} & \"' y='\" & {y} & \"' width='\" & {wd} & \"' height='\" & {ht} & \"' rx='2' fill='\" & {fill} & \"'/>\"")
     label = lambda txt, fill, y=f"ROUND ( _y1 - DIVIDE ( [@v], _hi ) * _ch - 4, 1 )": (  # noqa: E731
-        f"\"<text x='\" & {lx} & \"' y='\" & {y} & \"' font-size='9' text-anchor='middle' fill='\" & {fill} & \"'>\" & {txt} & \"</text>\"")
+        f"\"<text x='\" & {lx} & \"' y='\" & {y} & \"' font-size='{TEXT_PX['label']}' text-anchor='middle' fill='\" & {fill} & \"'>\" & {txt} & \"</text>\"")
     q = lambda c: f'"{C[c]}"'  # noqa: E731
     if style == "column-trend":
         return f"CONCATENATEX ( _k, {rect(q('primary'))}, \"\", [@i], ASC )"
@@ -217,10 +227,11 @@ def chart(style, spec, C, V):
         prev = rect(q("secondLight"), x=px, wd=half, y="ROUND ( _y1 - DIVIDE ( [@p], _hi ) * _ch, 1 )",
                     ht="ROUND ( DIVIDE ( [@p], _hi ) * _ch, 1 )")
         cur = rect(q("primary"), x=cx, wd=half)
-        legend = (f"\"<rect x='\" & ROUND ( _x0 + _cw - 120, 1 ) & \"' y='60' width='8' height='8' fill='{C['primary']}'/>"
-                  f"<text x='\" & ROUND ( _x0 + _cw - 108, 1 ) & \"' y='67' font-size='9' fill='{C['textMuted']}'>This year</text>"
-                  f"<rect x='\" & ROUND ( _x0 + _cw - 56, 1 ) & \"' y='60' width='8' height='8' fill='{C['secondLight']}'/>"
-                  f"<text x='\" & ROUND ( _x0 + _cw - 44, 1 ) & \"' y='67' font-size='9' fill='{C['textMuted']}'>Last year</text>\"")
+        L = TEXT_PX['label']
+        legend = (f"\"<rect x='\" & ROUND ( _x0 + _cw - 150, 1 ) & \"' y='64' width='9' height='9' fill='{C['primary']}'/>"
+                  f"<text x='\" & ROUND ( _x0 + _cw - 137, 1 ) & \"' y='73' font-size='{L}' fill='{C['textMuted']}'>This year</text>"
+                  f"<rect x='\" & ROUND ( _x0 + _cw - 72, 1 ) & \"' y='64' width='9' height='9' fill='{C['secondLight']}'/>"
+                  f"<text x='\" & ROUND ( _x0 + _cw - 59, 1 ) & \"' y='73' font-size='{L}' fill='{C['textMuted']}'>Last year</text>\"")
         return f"CONCATENATEX ( _k, {prev} & {cur}, \"\", [@i], ASC ) & {legend}"
     if style == "variance-columns":
         V += ["VAR _dm = MAXX ( _k, ABS ( [@v] - [@p] ) )", "VAR _mid = _y1 - _ch / 2"]
@@ -242,10 +253,11 @@ def chart(style, spec, C, V):
     if style == "line-py-markers":
         return f"{line('[@p]', 'secondLight')} & {dot('[@p]', 'secondLight')} & {line('[@v]', 'primary')} & {dot('[@v]', 'primary')}"
     if style == "line-average-legend":
-        legend = (f"\"<line x1='\" & ROUND ( _x0 + _cw - 150, 1 ) & \"' x2='\" & ROUND ( _x0 + _cw - 136, 1 ) & \"' y1='64' y2='64' stroke='{C['primary']}' stroke-width='2'/>"
-                  f"<text x='\" & ROUND ( _x0 + _cw - 132, 1 ) & \"' y='67' font-size='9' fill='{C['textMuted']}'>Monthly</text>"
-                  f"<line x1='\" & ROUND ( _x0 + _cw - 84, 1 ) & \"' x2='\" & ROUND ( _x0 + _cw - 70, 1 ) & \"' y1='64' y2='64' stroke='{C['secondLight']}' stroke-width='2' stroke-dasharray='3 2'/>"
-                  f"<text x='\" & ROUND ( _x0 + _cw - 66, 1 ) & \"' y='67' font-size='9' fill='{C['textMuted']}'>3-month avg</text>\"")
+        L = TEXT_PX['label']
+        legend = (f"\"<line x1='\" & ROUND ( _x0 + _cw - 196, 1 ) & \"' x2='\" & ROUND ( _x0 + _cw - 180, 1 ) & \"' y1='69' y2='69' stroke='{C['primary']}' stroke-width='2'/>"
+                  f"<text x='\" & ROUND ( _x0 + _cw - 176, 1 ) & \"' y='73' font-size='{L}' fill='{C['textMuted']}'>Monthly</text>"
+                  f"<line x1='\" & ROUND ( _x0 + _cw - 104, 1 ) & \"' x2='\" & ROUND ( _x0 + _cw - 88, 1 ) & \"' y1='69' y2='69' stroke='{C['secondLight']}' stroke-width='2' stroke-dasharray='3 2'/>"
+                  f"<text x='\" & ROUND ( _x0 + _cw - 84, 1 ) & \"' y='73' font-size='{L}' fill='{C['textMuted']}'>3-month avg</text>\"")
         dash = "stroke-dasharray='3 2' "
         return f"{line('[@v]', 'primary')} & {line('[@a]', 'secondLight', dash)} & {legend}"
     if style == "area-last-value":
@@ -255,27 +267,38 @@ def chart(style, spec, C, V):
         lx = "( _x0 + _cw )"
         ly = py_("_lv")
         mark = (f"\"<circle cx='\" & {lx} & \"' cy='\" & {ly} & \"' r='4' fill='{C['primary']}'/>"
-                f"<text x='\" & ( {lx} - 6 ) & \"' y='\" & ( {ly} - 8 ) & \"' font-size='10' font-weight='600' text-anchor='end' fill='{C['text']}'>\" & {fmtk('_lv')} & \"</text>\"")
+                f"<text x='\" & ( {lx} - 6 ) & \"' y='\" & ( {ly} - 9 ) & \"' font-size='{TEXT_PX['label']}' font-weight='600' text-anchor='end' fill='{C['text']}'>\" & {fmtk('_lv')} & \"</text>\"")
         return f"{area} & {line('[@v]', 'primary')} & {mark}"
     if style == "line-high-low":
         mark = lambda which, colour, dy: (  # noqa: E731
             f"CONCATENATEX ( FILTER ( _k, [@v] = {which} ), \"<circle cx='\" & {px} & \"' cy='\" & {py_('[@v]')} & \"' r='4' fill='{C[colour]}'/>"
-            f"<text x='\" & {px} & \"' y='\" & ( {py_('[@v]')} {dy} ) & \"' font-size='10' font-weight='600' text-anchor='middle' fill='{C[colour]}'>\" & {fmtk('[@v]')} & \"</text>\", \"\" )")
-        return f"{line('[@v]', 'primary')} & {mark('_hiV', 'brand', '- 8')} & {mark('_loV', 'bad', '+ 14')}"
+            f"<text x='\" & {px} & \"' y='\" & ( {py_('[@v]')} {dy} ) & \"' font-size='{TEXT_PX['label']}' font-weight='600' text-anchor='\" & IF ( [@i] = 0, \"start\", IF ( [@i] = _last, \"end\", \"middle\" ) ) & \"' fill='{C[colour]}'>\" & {fmtk('[@v]')} & \"</text>\", \"\" )")
+        return f"{line('[@v]', 'primary')} & {mark('_hiV', 'brand', '- 9')} & {mark('_loV', 'bad', '+ 17')}"
     if style == "line-axes-markers":
         V[-1] = "VAR _lo = _loV * 0.9"
         ticks = " & ".join(
             f"\"<line x1='\" & _x0 & \"' x2='\" & ( _x0 + _cw ) & \"' y1='\" & {py_(f'_lo + (_hi - _lo) * {k}')} & \"' y2='\" & {py_(f'_lo + (_hi - _lo) * {k}')} & \"' stroke='{C['border']}'/>"
-            f"<text x='\" & ( _x0 - 4 ) & \"' y='\" & ( {py_(f'_lo + (_hi - _lo) * {k}')} + 3 ) & \"' font-size='9' text-anchor='end' fill='{C['textMuted']}'>\" & {fmtk(f'_lo + (_hi - _lo) * {k}')} & \"</text>\""
+            f"<text x='\" & ( _x0 - 4 ) & \"' y='\" & ( {py_(f'_lo + (_hi - _lo) * {k}')} + 4 ) & \"' font-size='{TEXT_PX['label']}' text-anchor='end' fill='{C['textMuted']}'>\" & {fmtk(f'_lo + (_hi - _lo) * {k}')} & \"</text>\""
             for k in (0, 0.5, 1))
         xl = (f"CONCATENATEX ( FILTER ( _k, [@i] = 0 || [@i] = _last || [@i] = INT ( _last / 2 ) ), \"<text x='\" & {px} & "
-              f"\"' y='\" & ( _y1 + 14 ) & \"' font-size='9' text-anchor='middle' fill='{C['textMuted']}'>\" & FORMAT ( {spec['period']}, \"mmm\" ) & \"</text>\", \"\" )")
+              f"\"' y='\" & ( _y1 + 16 ) & \"' font-size='{TEXT_PX['label']}' text-anchor='middle' fill='{C['textMuted']}'>\" & FORMAT ( {spec['period']}, \"mmm\" ) & \"</text>\", \"\" )")
         return f"{ticks} & {line('[@v]', 'primary')} & {dot('[@v]', 'primary')} & {xl}"
     if style == "chart-beside-value":
         return f"{line('[@v]', 'primary')} & {dot('[@v]', 'primary', 2.5)}"
     if style == "line-trend":
         return line("[@v]", "primary")
     raise CardStyleError(f"{style}: no SVG drawing")
+
+
+def svg_text_sizes(expr):
+    """The font sizes (px) an SVG card measure writes: `font-size='13'` attributes and `font-size:13px` styles. Sizes
+    computed in DAX are not seen."""
+    return [float(x) for x in re.findall(r"font-size\s*[=:]\s*['\"]?(\d+(?:\.\d+)?)", expr or "")]
+
+
+def small_text(expr, floor=TEXT_MIN_PX):
+    """The sizes under the floor, smallest first (empty when the card's text is all readable)."""
+    return sorted({s for s in svg_text_sizes(expr) if s < floor})
 
 
 # ---------------------------------------------------------------- layout expansion

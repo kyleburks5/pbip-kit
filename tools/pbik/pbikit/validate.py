@@ -115,6 +115,21 @@ def walk_in_filters(node, aliases=None):
             yield from walk_in_filters(v, aliases)
 
 
+def card_image_measures(defn):
+    """Names of the measures new cards draw as their image (`image.imageUrl`): the SVG card measures."""
+    names = set()
+    for f in defn.glob("pages/*/visuals/*/visual.json"):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        vis = d.get("visual") or {}
+        if vis.get("visualType") != "cardVisual":
+            continue
+        names |= set(re.findall(r'"Property":\s*"([^"]+)"', json.dumps((vis.get("objects") or {}).get("image") or [])))
+    return names
+
+
 def raw_percent(text):
     """Positions of '%' not followed by two hex digits."""
     return [m.start() for m in re.finditer(r"%(?![0-9A-Fa-f]{2})", text)]
@@ -1083,6 +1098,16 @@ def validate(report_path, layout=None, strict_schema=False, port=None, catalog=N
         for mm in model.all_measures():
             for msg in svg_issues(f"model {mm.table}[{mm.name}]", mm.expression):
                 fd.err("svg", msg)
+    card_imgs = card_image_measures(rep.defn)          # v1.13.11: card text on a 1920 x 1080 page, nothing under 12 px
+    small = [(f"extension {t}[{n}]", e.get("expression", "")) for (t, n), e in ext.items() if n in card_imgs]
+    if model:
+        small += [(f"model {mm.table}[{mm.name}]", mm.expression) for mm in model.all_measures() if mm.name in card_imgs]
+    for where, expr in small:
+        from .cardstyles import small_text, TEXT_MIN_PX
+        if small_text(expr):
+            fd.warn("svg", f"{where}: card text at {', '.join(f'{x:g}' for x in small_text(expr))} px, under the "
+                           f"{TEXT_MIN_PX} px minimum (card styles TEXT_PX: title 16, subtitle 13, value 34, A-vs-B 28, "
+                           "comparison 13, labels 12): raise it, and shorten the words or the chart if it overflows")
     for (t, nme), mm in ext.items():
         for msg in svg_issues(f"extension {t}[{nme}]", mm.get("expression", "")):
             fd.err("svg", msg)

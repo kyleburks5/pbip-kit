@@ -19,6 +19,11 @@ A native card chart keeps the PY line only from two grid rows tall (464 px): at 
 chart's room; the build leaves it out below that and says so (use the SVG twin when the comparison must show).
 SVG cards draw the whole header.
 
+**SVG text sizes (1920 x 1080 page, v1.13.11):** title 16 px, subtitle 13, main value 34, A-vs-B values 28,
+comparison and change lines 13, axis and peak labels 12; nothing under 12 (`cardstyles.TEXT_PX`). When text won't
+fit, shorten the words or trim the chart, never the size. `pbik validate` warns on any card image measure (a custom
+style's too) with text under 12 px.
+
 ## Card method rule
 Native first stays the rule (CLAUDE.md "Native first"). For a chart inside a card:
 
