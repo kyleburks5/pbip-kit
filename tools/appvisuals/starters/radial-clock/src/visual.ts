@@ -32,6 +32,8 @@ interface Hour { hour: number; label: string; id: ISelectionId; dep: number[]; d
 interface Series { name: string; total: number; busiest: number; worst: number | null }
 
 const HOURS = 24;
+/** v1.13.11: each slice is centred on its hour, so 12a is straight up: hour h spans h - 0.5 to h + 0.5. */
+const ang = (h: number): number => h / HOURS * 2 * Math.PI;
 const short = (h: number): string => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
 const long = (h: number): string => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
 
@@ -285,7 +287,7 @@ export class Visual implements IVisual {
         const slices = g.append("g").classed("rc-slices", true);
         this.hours.forEach((x, i) => {
             const r = r0 + rl * x.dep[k] / fmax;
-            const d = { a0: x.hour / HOURS * 2 * Math.PI, a1: (x.hour + 1) / HOURS * 2 * Math.PI, r };
+            const d = { a0: ang(x.hour - 0.5), a1: ang(x.hour + 0.5), r };
             const on = this.picked.has(x.hour);
             const p = slices.append("path").datum(d).classed("rc-slice", true)
                 .attr("d", arc({ ...d, r: growing ? r0 + 0.01 : r }))
@@ -310,12 +312,12 @@ export class Visual implements IVisual {
         if (ser.busiest >= 0) {
             const rb = r0 + rl * this.hours.find(x => x.hour === ser.busiest).dep[k] / fmax + 5;
             const ring = d3arc<unknown>().innerRadius(rb).outerRadius(rb + 3)
-                .startAngle(ser.busiest / HOURS * 2 * Math.PI).endAngle((ser.busiest + 1) / HOURS * 2 * Math.PI).cornerRadius(1.5);
+                .startAngle(ang(ser.busiest - 0.5)).endAngle(ang(ser.busiest + 0.5)).cornerRadius(1.5);
             g.append("path").classed("rc-busiest", true).attr("d", ring(null)).attr("fill", c.text.value.value)
                 .attr("opacity", growing ? 0 : 1);
         }
         for (let h = 0; h < HOURS; h++) {
-            const a = (h + 0.5) / HOURS * 2 * Math.PI, rr = outer + px * 1.6, big = h % 6 === 0;
+            const a = ang(h), rr = outer + px * 1.6, big = h % 6 === 0;
             g.append("text").attr("x", Math.sin(a) * rr).attr("y", -Math.cos(a) * rr).attr("dy", "0.35em")
                 .attr("text-anchor", "middle").attr("font-weight", big ? 600 : 400)
                 .style("font-size", `${big ? px * 1.05 : px}px`).attr("fill", big ? c.text.value.value : c.muted.value.value)
@@ -368,7 +370,7 @@ export class Visual implements IVisual {
                 const grow = ease(Math.max(0, Math.min(1, (hourHand - h) * 1.2)));
                 return arc({ ...d, r: r0 + (d.r - r0) * grow + 0.01 });
             });
-            const a = t * 2 * Math.PI, rr = r0 + rl + 10;
+            const a = ang(hourHand - 0.5), rr = r0 + rl + 10;   // the hand starts at the edge of 12a's slice
             hand.attr("x2", Math.sin(a) * rr).attr("y2", -Math.cos(a) * rr);
             if (t < 1) {
                 this.raf = window.requestAnimationFrame(frame);

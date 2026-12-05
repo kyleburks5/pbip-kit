@@ -17,7 +17,7 @@
 - Clinics: visits by appointment hour, coloured by the share seen late.
 
 ## Design
-- **24 slices, one per hour, midnight at the top.** Slice length is the count; colour is the rate in fixed steps
+- **24 slices, one per hour, each centred on its hour label, 12a straight up.** Slice length is the count; colour is the rate in fixed steps
   (`scale.step1..6` with `scale.bins`, the lower edges), never a gradient: each step 3:1 on the background and the
   step names in the legend. A natural threshold (on time at 15 minutes) is a step edge.
 - The summary line names the busiest hour and the worst one; the centre names the busiest hour (one dial) or the
