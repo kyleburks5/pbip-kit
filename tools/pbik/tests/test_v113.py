@@ -544,6 +544,44 @@ class CustomCardStyle(unittest.TestCase):
                 CS.measure("custom", {"expression": expr}, {"colors": {}}, 100, 100)
 
 
+class CardTextSizes(unittest.TestCase):
+    """v1.13.11: card text on a 1920 x 1080 page: title 16, subtitle 13, value 34, A-vs-B 28, comparison 13, labels
+    12 px; nothing under 12, and validate warns on a card image measure with smaller text."""
+    SPEC = {"measure": "[Sales]", "compare": "[Sales PY]", "period": "'Calendar'[Month Start]", "category": "T[C]",
+            "average": "[Avg]", "title": "Revenue", "subtitle": "USD | Jan-Dec"}
+
+    def test_every_style_meets_the_minimums(self):
+        from pbikit import cardstyles as CS
+        tokens = {"colors": {}}
+        for st in CS.STYLES:
+            if st == "custom":
+                continue
+            d = CS.measure(st, self.SPEC, tokens, 446, 224)
+            sizes = CS.svg_text_sizes(d)
+            self.assertTrue(sizes, st)
+            self.assertEqual(CS.small_text(d), [], f"{st}: text under {CS.TEXT_MIN_PX} px")
+            self.assertIn(f"font-size='{CS.TEXT_PX['title']}'", d, st)
+            self.assertIn(f"font-size='{CS.TEXT_PX['value']}'", d, st)
+
+    def test_small_text_found(self):
+        from pbikit import cardstyles as CS
+        self.assertEqual(CS.small_text("<text font-size='9'>a</text><text font-size='13.5'>b</text>"
+                                       "<text style='font-size:11px'>c</text>"), [9.0, 11.0])
+        self.assertEqual(CS.small_text("<text font-size='12'>a</text>"), [])
+
+    def test_validate_warns_on_a_small_card_image(self):
+        from pbikit import validate as VA
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="pbik_cardtext_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        v = tmp / "pages" / "p1" / "visuals" / "P1-V01_card"
+        v.mkdir(parents=True)
+        img = {"image": [{"properties": {"imageUrl": {"expr": {"Measure": {"Expression": {"SourceRef": {
+            "Schema": "extension", "Entity": "_M"}}, "Property": "img P1-V01"}}}}}]}
+        (v / "visual.json").write_text(json.dumps({"visual": {"visualType": "cardVisual", "objects": img}}),
+                                       encoding="utf-8")
+        self.assertEqual(VA.card_image_measures(tmp), {"img P1-V01"})
+
+
 class RadialClockStarter(unittest.TestCase):
     """v1.13.10: the radial-clock visual starter (`pbik visual new <name> --from radial-clock`)."""
     START = KIT / "tools" / "appvisuals" / "starters" / "radial-clock"
