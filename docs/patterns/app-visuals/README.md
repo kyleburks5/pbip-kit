@@ -23,6 +23,7 @@ visual made with `pbik visual new` has them; `pbik visual refresh` brings an old
 | [Network and org chart](network-org.md) (`network-org`) | Who belongs where, and how do they group another way? | kit custom visual (native: decomposition tree) | the `org-chart` visual: d3-flextree + d3-force |
 | [3D scene](3d-scene.md) (`3d-blocks`) | How big is each place, how is it doing, what is inside? | kit custom visual (Three.js) | the `site-blocks` visual |
 | [Spatial canvas](../spatial-canvas.md) (`spatial-canvas`) | Where in a space do things happen, which areas run hot or cold, and which ranks first? | kit custom visual (native: scatter over a picture) | `spatial.ts` + `honest.ts`; the `spatial-canvas` starter |
+| [Radial clock](../radial-clock.md) (`radial-clock`) | When in the day does the volume come, and when does it go wrong? | kit custom visual (native: columns by hour) | the `radial-clock` starter (sweep, split, click filter with Clear chip) |
 
 ## Page polish (no custom visual needed)
 

@@ -544,5 +544,48 @@ class CustomCardStyle(unittest.TestCase):
                 CS.measure("custom", {"expression": expr}, {"colors": {}}, 100, 100)
 
 
+class RadialClockStarter(unittest.TestCase):
+    """v1.13.10: the radial-clock visual starter (`pbik visual new <name> --from radial-clock`)."""
+    START = KIT / "tools" / "appvisuals" / "starters" / "radial-clock"
+
+    def test_new_from_radial_clock(self):
+        from pbikit import appvisual as AV
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="pbik_clock_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertIn("radial-clock", AV.starters())
+        d = AV.new("hour-clock", project=tmp, start="radial-clock")
+        for f in ("src/settings.ts", "src/visual.ts", "style/visual.less", "test/scenario.json", "test/faceoff.json",
+                  "test/reducedmotion.json", "test/nodata.json", "test/data/day.json"):
+            self.assertTrue((d / f).exists(), f)
+        self.assertFalse((d / "test" / "fetchmore.json").exists(), "the template's unit-chart scenarios are dropped")
+        self.assertFalse((d / "test" / "golden").exists(), "the starter's goldens stay in the kit")
+        caps = json.loads((d / "capabilities.json").read_text(encoding="utf-8"))
+        roles = {r["name"] for r in caps["dataRoles"]}
+        self.assertLessEqual({"Hour", "HourLabel", "Departures", "Delay", "Departures2", "Delay2", "Tooltips"}, roles)
+        self.assertIn("motion", caps["objects"])
+
+    def test_starter_rows_are_made_up_and_goldens_neutral(self):
+        rows = json.loads((self.START / "test" / "data" / "faceoff.json").read_text(encoding="utf-8"))
+        self.assertEqual({r["Label"] for r in rows} | {r["Label2"] for r in rows}, {"AAA · Site A", "BBB · Site B"})
+        for f in ("scenario", "faceoff", "reducedmotion", "nodata"):
+            sc = json.loads((self.START / "test" / f"{f}.json").read_text(encoding="utf-8"))
+            self.assertNotIn("theme", sc, f"{f}: goldens run on the harness's neutral theme")
+            for s in sc["steps"]:
+                if isinstance(s, dict) and s.get("golden"):
+                    self.assertTrue((self.START / "test" / "golden" / f / f"{s['shot']}.png").exists(), s["shot"])
+
+
+class HarnessScriptsParse(unittest.TestCase):
+    """v1.13.10: a literal line break inside a string in run.mjs (v1.13.9) stopped every harness run; every harness
+    script must at least parse."""
+    def test_node_check(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("needs Node on PATH")
+        for f in sorted((KIT / "tools" / "appvisuals" / "harness").glob("*.*js")):
+            r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, f"{f.name}: {r.stderr.strip()[:300]}")
+
+
 if __name__ == "__main__":
     unittest.main()

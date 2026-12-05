@@ -1,0 +1,60 @@
+{
+ "viewport": {
+  "width": 1073,
+  "height": 620
+ },
+ "data": {
+  "rowsFile": "data/faceoff.json",
+  "roles": {
+   "Hour": "Hour",
+   "HourLabel": "HourLabel",
+   "Departures": "Departures",
+   "Delay": "Delay",
+   "Departures2": "Departures2",
+   "Delay2": "Delay2",
+   "Label": "Label",
+   "Label2": "Label2"
+  },
+  "measures": [
+   "Departures",
+   "Delay",
+   "Departures2",
+   "Delay2",
+   "Label",
+   "Label2"
+  ],
+  "formats": {
+   "Departures": "#,0",
+   "Delay": "0.0"
+  }
+ },
+ "objects": {
+  "motion": {
+   "intro": "split"
+  }
+ },
+ "steps": [
+  {
+   "frames": {
+    "name": "split",
+    "every": 300,
+    "count": 6
+   }
+  },
+  {
+   "settle": true
+  },
+  {
+   "shot": "01-faceoff",
+   "golden": 0.02
+  },
+  {
+   "expect": {
+    "noRenderFailures": true,
+    "state": {
+     "dials": 2
+    }
+   }
+  }
+ ]
+}

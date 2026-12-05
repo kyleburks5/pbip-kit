@@ -1,0 +1,242 @@
+[
+ {
+  "Hour": 0,
+  "HourLabel": "12 AM",
+  "Departures": 200,
+  "Delay": 4.0,
+  "Departures2": 201,
+  "Delay2": 4.0,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 1,
+  "HourLabel": "1 AM",
+  "Departures": 0,
+  "Delay": 0,
+  "Departures2": 0,
+  "Delay2": 0,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 2,
+  "HourLabel": "2 AM",
+  "Departures": 0,
+  "Delay": 0,
+  "Departures2": 0,
+  "Delay2": 0,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 3,
+  "HourLabel": "3 AM",
+  "Departures": 0,
+  "Delay": 0,
+  "Departures2": 0,
+  "Delay2": 0,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 4,
+  "HourLabel": "4 AM",
+  "Departures": 0,
+  "Delay": 0,
+  "Departures2": 0,
+  "Delay2": 0,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 5,
+  "HourLabel": "5 AM",
+  "Departures": 524,
+  "Delay": 4.0,
+  "Departures2": 1773,
+  "Delay2": 4.0,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 6,
+  "HourLabel": "6 AM",
+  "Departures": 1095,
+  "Delay": 5.6,
+  "Departures2": 2163,
+  "Delay2": 5.6,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 7,
+  "HourLabel": "7 AM",
+  "Departures": 1871,
+  "Delay": 7.2,
+  "Departures2": 1871,
+  "Delay2": 7.2,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 8,
+  "HourLabel": "8 AM",
+  "Departures": 2321,
+  "Delay": 8.8,
+  "Departures2": 1252,
+  "Delay2": 8.8,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 9,
+  "HourLabel": "9 AM",
+  "Departures": 2087,
+  "Delay": 10.4,
+  "Departures2": 839,
+  "Delay2": 10.4,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 10,
+  "HourLabel": "10 AM",
+  "Departures": 1500,
+  "Delay": 12.0,
+  "Departures2": 743,
+  "Delay2": 12.0,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 11,
+  "HourLabel": "11 AM",
+  "Departures": 1065,
+  "Delay": 13.6,
+  "Departures2": 798,
+  "Delay2": 13.6,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 12,
+  "HourLabel": "12 PM",
+  "Departures": 893,
+  "Delay": 15.2,
+  "Departures2": 882,
+  "Delay2": 15.2,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 13,
+  "HourLabel": "1 PM",
+  "Departures": 855,
+  "Delay": 16.8,
+  "Departures2": 983,
+  "Delay2": 16.9,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 14,
+  "HourLabel": "2 PM",
+  "Departures": 888,
+  "Delay": 18.4,
+  "Departures2": 1146,
+  "Delay2": 18.9,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 15,
+  "HourLabel": "3 PM",
+  "Departures": 1020,
+  "Delay": 20.4,
+  "Departures2": 1375,
+  "Delay2": 22.8,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 16,
+  "HourLabel": "4 PM",
+  "Departures": 1254,
+  "Delay": 24.1,
+  "Departures2": 1584,
+  "Delay2": 31.5,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 17,
+  "HourLabel": "5 PM",
+  "Departures": 1489,
+  "Delay": 31.8,
+  "Departures2": 1626,
+  "Delay2": 44.2,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 18,
+  "HourLabel": "6 PM",
+  "Departures": 1563,
+  "Delay": 43.0,
+  "Departures2": 1427,
+  "Delay2": 51.8,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 19,
+  "HourLabel": "7 PM",
+  "Departures": 1391,
+  "Delay": 49.8,
+  "Departures2": 1062,
+  "Delay2": 47.4,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 20,
+  "HourLabel": "8 PM",
+  "Departures": 1045,
+  "Delay": 46.2,
+  "Departures2": 689,
+  "Delay2": 37.9,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 21,
+  "HourLabel": "9 PM",
+  "Departures": 682,
+  "Delay": 38.2,
+  "Departures2": 424,
+  "Delay2": 32.4,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 22,
+  "HourLabel": "10 PM",
+  "Departures": 421,
+  "Delay": 33.7,
+  "Departures2": 282,
+  "Delay2": 31.7,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ },
+ {
+  "Hour": 23,
+  "HourLabel": "11 PM",
+  "Departures": 281,
+  "Delay": 33.2,
+  "Departures2": 224,
+  "Delay2": 32.9,
+  "Label": "AAA \u00b7 Site A",
+  "Label2": "BBB \u00b7 Site B"
+ }
+]

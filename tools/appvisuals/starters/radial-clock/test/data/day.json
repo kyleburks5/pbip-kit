@@ -1,0 +1,146 @@
+[
+ {
+  "Hour": 0,
+  "HourLabel": "12 AM",
+  "Departures": 200,
+  "Delay": 4.0
+ },
+ {
+  "Hour": 1,
+  "HourLabel": "1 AM",
+  "Departures": 0,
+  "Delay": 0
+ },
+ {
+  "Hour": 2,
+  "HourLabel": "2 AM",
+  "Departures": 0,
+  "Delay": 0
+ },
+ {
+  "Hour": 3,
+  "HourLabel": "3 AM",
+  "Departures": 0,
+  "Delay": 0
+ },
+ {
+  "Hour": 4,
+  "HourLabel": "4 AM",
+  "Departures": 0,
+  "Delay": 0
+ },
+ {
+  "Hour": 5,
+  "HourLabel": "5 AM",
+  "Departures": 1060,
+  "Delay": 4.0
+ },
+ {
+  "Hour": 6,
+  "HourLabel": "6 AM",
+  "Departures": 1809,
+  "Delay": 5.6
+ },
+ {
+  "Hour": 7,
+  "HourLabel": "7 AM",
+  "Departures": 2226,
+  "Delay": 7.2
+ },
+ {
+  "Hour": 8,
+  "HourLabel": "8 AM",
+  "Departures": 1966,
+  "Delay": 8.8
+ },
+ {
+  "Hour": 9,
+  "HourLabel": "9 AM",
+  "Departures": 1374,
+  "Delay": 10.4
+ },
+ {
+  "Hour": 10,
+  "HourLabel": "10 AM",
+  "Departures": 969,
+  "Delay": 12.0
+ },
+ {
+  "Hour": 11,
+  "HourLabel": "11 AM",
+  "Departures": 857,
+  "Delay": 13.6
+ },
+ {
+  "Hour": 12,
+  "HourLabel": "12 PM",
+  "Departures": 892,
+  "Delay": 15.2
+ },
+ {
+  "Hour": 13,
+  "HourLabel": "1 PM",
+  "Departures": 984,
+  "Delay": 16.8
+ },
+ {
+  "Hour": 14,
+  "HourLabel": "2 PM",
+  "Departures": 1146,
+  "Delay": 18.4
+ },
+ {
+  "Hour": 15,
+  "HourLabel": "3 PM",
+  "Departures": 1375,
+  "Delay": 20.3
+ },
+ {
+  "Hour": 16,
+  "HourLabel": "4 PM",
+  "Departures": 1584,
+  "Delay": 23.6
+ },
+ {
+  "Hour": 17,
+  "HourLabel": "5 PM",
+  "Departures": 1626,
+  "Delay": 30.2
+ },
+ {
+  "Hour": 18,
+  "HourLabel": "6 PM",
+  "Departures": 1427,
+  "Delay": 39.5
+ },
+ {
+  "Hour": 19,
+  "HourLabel": "7 PM",
+  "Departures": 1062,
+  "Delay": 42
+ },
+ {
+  "Hour": 20,
+  "HourLabel": "8 PM",
+  "Departures": 689,
+  "Delay": 42
+ },
+ {
+  "Hour": 21,
+  "HourLabel": "9 PM",
+  "Departures": 424,
+  "Delay": 36.6
+ },
+ {
+  "Hour": 22,
+  "HourLabel": "10 PM",
+  "Departures": 282,
+  "Delay": 33.2
+ },
+ {
+  "Hour": 23,
+  "HourLabel": "11 PM",
+  "Departures": 224,
+  "Delay": 33.1
+ }
+]
