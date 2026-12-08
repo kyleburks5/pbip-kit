@@ -854,11 +854,18 @@ def numeric_partner(c, keys_from, t, x):
 def own_types(c, keys_from, out):
     """v1.13.11: a key drawn from the other side of its relationship, written in its own column's type (the script's):
     text "2" for a whole number 2 and the other way round. A key that can't be both (a word on a whole-number side) is
-    refused by name, never written."""
+    refused by name, never written. v1.13.13: across a whole number and a decimal number both sides are written in
+    their own type with equal values (whole numbers, 3 and 3.0); a key with a fraction on a whole-number side is
+    refused by name. (A fixed decimal joined to another number type is refused before this: synthload.cross_type.)"""
     for (ft, fc), (tt, tc) in keys_from.items():
         typ = (c["tables"].get(ft, {}).get("columns", {}).get(fc) or {}).get("type")
         other = (c["tables"].get(tt, {}).get("columns", {}).get(tc) or {}).get("type")
         if typ == other or ft not in out or fc not in out[ft]:
+            continue
+        if {typ, other} <= SL.NUMBER_TYPES:
+            for t_, c_, ty_, o_ in ((ft, fc, typ, f"{tt}[{tc}]"), (tt, tc, other, f"{ft}[{fc}]")):
+                if t_ in out and c_ in out[t_]:
+                    out[t_][c_] = _as_number(out[t_][c_], ty_, f"{t_}[{c_}]", o_)
             continue
         if typ == "string":
             out[ft][fc] = [None if v is None else str(int(v)) if isinstance(v, (int, float)) and
@@ -869,6 +876,23 @@ def own_types(c, keys_from, out):
                 raise ContractError(f"{ft}[{fc}] is a whole number and joins {tt}[{tc}] (text), whose made-up keys "
                                     f"are words such as {bad!r}: they'd never match, so I stopped")
             out[ft][fc] = [int(v) if isinstance(v, str) else v for v in out[ft][fc]]
+
+
+def _as_number(vs, typ, name, other):
+    """v1.13.13: a join key's values in its own number type: int for a whole number, float for a decimal or fixed
+    decimal, the value unchanged. A value with a fraction can't sit in a whole-number column: refused by name."""
+    out = []
+    for v in vs:
+        if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
+            out.append(v)
+        elif typ == "int64":
+            if not float(v).is_integer():
+                raise ContractError(f"{name} is a whole number and joins {other}, whose made-up key {v!r} has a "
+                                    f"fraction: they'd never match, so I stopped")
+            out.append(int(v))
+        else:
+            out.append(float(v))
+    return out
 
 
 def derived_from_made(c, g, t):

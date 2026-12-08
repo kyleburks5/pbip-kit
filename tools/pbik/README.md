@@ -1,4 +1,4 @@
-# pbik 0.42.0
+# pbik 0.43.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -850,6 +850,14 @@ an older kit is refused: make it again and approve it. DAX functions the made-up
 functions.tmdl; the others are listed as left out. `pbik synth props` prints the inventory: every property per object
 kind, whether it is read, copied and compared, and why not. The mirror check compares every property of every object
 against the script, read again on its own, and names the table, column and property of each difference.
+
+v1.13.13, join keys across types (pbikit/synthload.py `cross_type`): each key keeps the type the script gives it. A
+whole-number key joins a decimal-number key (made-up keys are equal whole numbers, `3` and `3.0`) or its own text
+(`2` and `"2"`), as Desktop matches them; a fixed-decimal key joins only a fixed-decimal key (in Desktop 2.160 a fixed
+decimal joined to a whole or a decimal number matched no key); any other mixed pair (a date and a text, a number and
+a date) is refused before anything is written, with both columns named. A calculated table's key with no type in the
+script takes the type of the column it comes from; when that can't be told (`BLANK ()`, an unknown measure, an IF
+whose branches are a number and a text) the slice stops and names the column, never text by default.
 
 v1.13.5: the made-up model copies the real structure exactly and only invents values. Every table the report uses plus
 what it depends on (bridge tables on relationship paths, tables measures and calculated columns read), every

@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.12
+# Merge notes: v1.5 to v1.13.13
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,33 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.13 (pbik 0.43.0): join keys across number types
+
+A general core fix, proven on made-up fixtures (generic names, no real data), each shown failing on v1.13.12 first
+and then opened in Desktop 2.160.1151.0.
+
+**Changed**
+- A whole-number key and a decimal-number key now join (synthload.cross_type): before, the load check accepted only a
+  whole number with its text, so a model whose fact table has a decimal key on a whole-number dimension key was
+  refused and never written, though the real model loads. Each side keeps its type as written; the made-up keys are
+  equal whole numbers (`3` on one side, `3.0` on the other). A key with a fraction on a whole-number side stops by name.
+- A fixed-decimal key joins only a fixed-decimal key: in Desktop a fixed decimal joined to a whole or a decimal number
+  matched no key at all, so those pairs stay refused, now with that reason. A date with a text, or a number with a
+  date, stays refused; both columns are named.
+- A calculated table's key with no type in the script takes its source column's type (as before). An IF, SWITCH or
+  COALESCE whose branches are a number and a text no longer takes the type of a same-named column: the slice stops and
+  names the column.
+- Tests: the layers suite's no-layer test accepts the automatic Edge fallback on a laptop without the downloaded
+  browser, and compares only the browser choice, so a failure never prints the machine's settings.
+
+**Copilot**: no CLAUDE.md, rules or command changes.
+
+**At work after the import**: nothing to redo; a made-up model refused before for a decimal-on-whole join can now be
+made (`pbik synth make`). Run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: all suites (new suite v11313: number-key joins, the refused pairs, an untyped calculated key) and the
+regression suite. Lesson D-13 updated (join keys keep their types). Roadmap KF-16 left open (not reproduced).
 
 ## v1.13.12 (pbik 0.42.0): the made-up model copies every property
 

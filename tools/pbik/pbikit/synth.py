@@ -333,6 +333,22 @@ def branch_type(model, expr, fn, home=None):
     return types.pop() if len(types) == 1 else None
 
 
+def branches_disagree(model, expr, home=None):
+    """v1.13.13: True when an IF / SWITCH / COALESCE's result branches have types that don't make one type (a whole
+    number and a text): the column's type can't be told, and must not be taken from a same-named column."""
+    code = tmdl.strip_dax(expr or "")[0].strip()
+    fn = re.match(r"(IF|IF\.EAGER|SWITCH|COALESCE)\s*\(", code, re.I)
+    if not fn:
+        return False
+    args = _call_args(expr, fn.group(1)) or []
+    name = fn.group(1).upper()
+    res = args[1:3] if name in ("IF", "IF.EAGER") else \
+        [args[k] for k in range(2, len(args), 2)] + ([args[-1]] if len(args) > 3 and len(args) % 2 == 0 else []) \
+        if name == "SWITCH" else args
+    types = {expr_type(model, a, home) for a in res} - {None}
+    return len(types) > 1 and not types <= {"int64", "double", "decimal"}
+
+
 def _named_all(code_with_strings, name):
     """v1.13.11: every expression a DAX table gives the output column `name` (UNION branches name it more than once)."""
     out = []
@@ -402,6 +418,8 @@ def table_column_type(model, t, col):
         typ = expr_type(model, hit)
         if typ:
             return typ
+    if any(branches_disagree(model, hit) for hit in hits):
+        return None                                  # v1.13.13: IF ( .., a number, a text ): never a guess by name
     for hit in hits:                                 # a bare [Column]: the column of a table the expression reads
         m = re.fullmatch(r"\s*\[([^\]]+)\]\s*", tmdl.strip_dax(hit)[0])
         if m:

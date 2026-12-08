@@ -60,7 +60,13 @@ class NoLayerIsTheCore(unittest.TestCase):
             self.assertEqual(LY.wireframe_extras(), {})
             self.assertIsNone(LY.pack_folder())
             self.assertEqual(LY.lesson_files(), [])
-            self.assertNotIn("PBIK_HARNESS_CHANNEL", apptools.env())
+            # v1.13.13: no layer sets a browser; the automatic pick may still fall back to an installed Edge or Chrome
+            # (a managed laptop without the kit's Chromium). Only the browser choice is compared, never the whole
+            # environment, so a failure can't print the machine's settings (its name, the user's name).
+            pick = apptools.harness_channel()[0]
+            self.assertIn(pick, (None, "msedge", "chrome"), "automatic browser pick")
+            got = apptools.env().get("PBIK_HARNESS_CHANNEL")
+            self.assertTrue(got == pick, f"harness browser {got!r}, expected the automatic pick {pick!r}")
             with mock.patch.object(gates, "screen_control_active", return_value=False):
                 self.assertFalse(gates.needs_code())
             tmp = tempfile.mkdtemp()
@@ -71,6 +77,37 @@ class NoLayerIsTheCore(unittest.TestCase):
                 self.assertEqual(HD.settings(root)["mode"], "fade")
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
+
+
+FAKE_MACHINE = {"COMPUTERNAME": "MADEUP-SERIAL-0000", "USERNAME": "made.up.person", "USERDOMAIN": "MADEUPDOMAIN"}
+
+
+def _run_hooks_off(**env):
+    """test_every_hook_off run on its own under `env`; returns the failure and error texts."""
+    with mock.patch.dict(os.environ, env):
+        res = unittest.TestResult()
+        NoLayerIsTheCore("test_every_hook_off").run(res)
+    return [t for _, t in res.failures + res.errors]
+
+
+class ManagedLaptopBrowser(unittest.TestCase):
+    """v1.13.13: a managed laptop has no downloaded Chromium; the automatic pick falls back to the company Edge."""
+
+    def test_hooks_off_accepts_the_managed_edge_fallback(self):
+        bad = _run_hooks_off(PBIK_FAKE_BROWSERS="msedge", **FAKE_MACHINE)
+        self.assertEqual(len(bad), 0, "test_every_hook_off failed with only Edge installed")
+
+    def test_hooks_off_still_passes_with_the_kits_own_chromium(self):
+        self.assertEqual(len(_run_hooks_off(PBIK_FAKE_BROWSERS="chromium,msedge")), 0)
+
+    def test_a_failure_never_prints_the_machines_settings(self):
+        odd = dict(os.environ, PBIK_HARNESS_CHANNEL="made-up-browser", **FAKE_MACHINE)
+        with mock.patch.object(apptools, "env", return_value=odd):
+            bad = _run_hooks_off(**FAKE_MACHINE)
+        self.assertEqual(len(bad), 1, "a wrong browser choice must still fail")
+        self.assertIn("made-up-browser", bad[0])                  # says what was wrong
+        for k, v in FAKE_MACHINE.items():                         # never echo the text: it may hold them
+            self.assertFalse(v in bad[0], f"the failure printed the machine's {k}")
 
 
 class ExampleLayerHooks(unittest.TestCase):

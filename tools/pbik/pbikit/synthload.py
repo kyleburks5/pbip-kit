@@ -22,6 +22,9 @@ MAX_TABLE_ROWS = 500_000          # a made-up table (or a DAX table built from t
 SLOW_TOTAL_ROWS = 1_000_000       # the whole model above this: "may open slowly"
 SLOW_DAX_ROWS = 200_000           # a DAX table Desktop computes at open above this: "may open slowly"
 KEYS_ACROSS = {"int64", "string"}  # v1.13.11: Desktop joins a whole number and its text (test, 2026-12-07)
+# v1.13.13: a whole number and a decimal number join by value (Desktop 2.160 test, 2026-12-08: 3 matches 3.0). A fixed
+# decimal matches only a fixed decimal: joined to a whole or a decimal number, no key was found (same test).
+NUMBER_TYPES = {"int64", "double"}
 TYPE_WORDS = {"int64": "whole-number", "double": "decimal-number", "decimal": "fixed-decimal", "string": "text",
               "dateTime": "date", "boolean": "true/false"}
 
@@ -29,13 +32,16 @@ TYPE_WORDS = {"int64": "whole-number", "double": "decimal-number", "decimal": "f
 
 def cross_type(c, r):
     """v1.13.11: the error line for a relationship whose two columns have types made-up keys can't match on (a text
-    date key under a date column), or None. A whole number and its text match by value, as in Desktop."""
+    date key under a date column), or None. A whole number and its text match by value, as in Desktop; so do a whole
+    number and a decimal number (v1.13.13, whole numbers in both). A fixed decimal matches only a fixed decimal."""
     (ft, fc), (tt, tc) = _side(c, r["from"]), _side(c, r["to"])
     ftyp = ((c["tables"].get(ft) or {}).get("columns", {}).get(fc) or {}).get("type")
     ttyp = ((c["tables"].get(tt) or {}).get("columns", {}).get(tc) or {}).get("type")
-    if ftyp and ttyp and ftyp != ttyp and not ({ftyp, ttyp} <= KEYS_ACROSS):
+    if ftyp and ttyp and ftyp != ttyp and not ({ftyp, ttyp} <= KEYS_ACROSS) and not ({ftyp, ttyp} <= NUMBER_TYPES):
+        why = (": Desktop finds no key across a fixed decimal and another number type (each row would match nothing)"
+               if "decimal" in (ftyp, ttyp) and {ftyp, ttyp} <= {"int64", "double", "decimal"} else "")
         return (f"{ft}[{fc}] ({TYPE_WORDS.get(ftyp, ftyp)}) and {tt}[{tc}] ({TYPE_WORDS.get(ttyp, ttyp)}) "
-                "are joined across types the kit can't match made-up keys for")
+                "are joined across types the kit can't match made-up keys for" + why)
     return None
 
 def cap(g):
