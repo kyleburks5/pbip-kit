@@ -111,27 +111,31 @@ class A2DailyKey(Tmp):
 
 
 class A3SharedKeyType(Tmp):
+    # v1.13.11: never unified. Desktop joins a whole number and its text (2 and "2", Desktop test 2026-12-07), so
+    # each side keeps the type the script gives it and the made-up keys match the way Desktop compares them.
     def test_every_relationship_key_is_found_on_both_sides(self):
         c, g, v = self.values(self.project())
-        self.assertEqual(c["tables"]["Claims"]["columns"]["PlanCode"]["type"], "int64")   # text side follows
+        self.assertEqual(c["tables"]["Claims"]["columns"]["PlanCode"]["type"], "string")   # as written
+        self.assertEqual(c["tables"]["Plans"]["columns"]["PlanCode"]["type"], "int64")
+        self.assertTrue(all(isinstance(x, str) for x in v["Claims"]["PlanCode"]))
         for r in c["relationships"]:
             (ft, fc), (tt, tc) = S.split_field(r["from"]), S.split_field(r["to"])
             if ft in v and tt in v:
-                self.assertTrue(set(v[ft][fc]) <= set(v[tt][tc]), r)
+                self.assertTrue({DE.jk(x) for x in v[ft][fc]} <= {DE.jk(x) for x in v[tt][tc]}, r)
         self.assertEqual(SL.check(c, g, v)["errors"], [])
 
-    def test_two_types_on_one_relationship_is_an_error_when_left(self):
+    def test_keys_that_cant_match_across_types_are_an_error(self):
         c, g, v = self.values(self.project())
-        c["tables"]["Claims"]["columns"]["PlanCode"]["type"] = "string"
+        v["Claims"]["PlanCode"] = ["Plan A"] * len(v["Claims"]["PlanCode"])
         res = SL.check(c, g, v)
-        self.assertTrue(any("are joined but typed differently" in e for e in res["errors"]), res["errors"])
+        self.assertTrue(any("aren't in Plans[PlanCode]" in e for e in res["errors"]), res["errors"])
 
-    def test_the_written_model_types_both_sides_alike(self):
+    def test_the_written_model_keeps_each_side_as_written(self):
         lay = self.project()
         res = SC.make(self.root, lay, "Plans")
         self.assertEqual(res["written"], "written", res["lines"])
         text = (self.root / "Plans.SemanticModel/definition/tables/Claims.tmdl").read_text(encoding="utf-8")
-        self.assertRegex(text, r"column PlanCode\n\t\tdataType: int64")
+        self.assertRegex(text, r"column PlanCode\n\t\tdataType: string")
 
 
 class A4YearFromDate(Tmp):

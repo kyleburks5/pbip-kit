@@ -224,7 +224,8 @@ def selections_of(keep, layout):
         return []
     from . import synthselect as SS
     try:
-        return SS.check(keep["c"], keep["g"], keep["values"], S.read_json(layout))
+        lay = S.read_json(layout)
+        return SS.check(keep["c"], keep["g"], keep["values"], lay) +             SS.extra_row_check(keep["c"], keep["g"], keep["values"], lay)     # v1.13.11
     except Exception as e:                           # noqa: BLE001  said, never a stop
         return [{"visual": None, "field": None, "listed": 0, "changes": None,
                  "why": f"the selections check didn't run ({e})"}]

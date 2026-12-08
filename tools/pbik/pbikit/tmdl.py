@@ -44,6 +44,11 @@ class Column:
         self.data_category = None
         self.parameter_metadata = None  # v1.13.7: a field parameter's marker (extendedProperty ParameterMetadata)
         self.group_by = None            # v1.13.7: relatedColumnDetails groupByColumn (a field parameter's label)
+        self.is_key = False             # v1.13.11: structure copied as written (isKey, formatString, summarizeBy,
+        self.format_string = None       # annotations, the automatic date/time variation)
+        self.summarize_by = None
+        self.annotations = {}
+        self.variation = None           # {"relationship", "defaultHierarchy", "isDefault"}
 
 
 class Table:
@@ -54,6 +59,10 @@ class Table:
         self.description = None
         self.data_category = None       # v1.13.5: Time marks a date table
         self.calc_group = None          # v1.13.7: {precedence, items: [{name, expression, ordinal, formatString}]}
+        self.hidden = False             # v1.13.11: isHidden, showAsVariationsOnly, annotations, hierarchies
+        self.variations_only = False
+        self.annotations = {}
+        self.hierarchies = CIDict()     # {name: [(level, column)]}
 
 
 class Relationship:
@@ -62,12 +71,14 @@ class Relationship:
         self.from_column = self.to_column = None    # (table, column)
         self.both_ways, self.active = False, True    # crossFilteringBehavior bothDirections, isActive
         self.from_card, self.to_card = "many", "one" # fromCardinality, toCardinality (v1.13.5)
+        self.join_on_date = None                     # v1.13.11: joinOnDateBehavior (datePartOnly)
 
 
 class Model:
     def __init__(self, folder):
         self.folder = pathlib.Path(folder)
         self.tables, self.relationships, self.functions = CIDict(), [], set()
+        self.annotations = {}           # v1.13.11: model annotations (__PBI_TimeIntelligenceEnabled)
 
     # lookups
     def measure_home(self, name):
@@ -214,6 +225,24 @@ def _parse(model, f):
                 obj = ("calculationItem", table.calc_group["items"][-1])
             elif lv == 2 and word == "extendedProperty" and isinstance(obj, Column) and name == "ParameterMetadata":
                 obj.parameter_metadata = expr
+            elif word == "annotation":                 # v1.13.11: annotations of the model, a table or a column
+                val = (expr or "").strip()
+                if isinstance(obj, Column) and lv == 2:
+                    obj.annotations[name] = val
+                elif table is not None and lv == 1:
+                    table.annotations[name] = val
+                    obj = None
+                elif table is None and lv == 0 and not isinstance(obj, Relationship):
+                    model.annotations[name] = val
+            elif table and lv == 1 and word == "hierarchy":
+                table.hierarchies[name] = []
+                obj = ("hierarchy", name)
+            elif table and lv == 2 and word == "level" and isinstance(obj, tuple) and obj[0] in ("hierarchy", "level"):
+                table.hierarchies[obj[1]].append([name, None])
+                obj = ("level", obj[1])
+            elif lv == 2 and word == "variation" and isinstance(obj, Column):
+                obj.variation = {"name": name}
+                obj = ("variation", obj)
             elif table and lv == 1:
                 obj = None
             elif lv == 2 and word == "formatStringDefinition" and isinstance(obj, Measure):
@@ -224,6 +253,14 @@ def _parse(model, f):
         if not m:
             if line == "isHidden" and isinstance(obj, (Measure, Column)):
                 obj.hidden = True
+            elif line == "isKey" and isinstance(obj, Column):
+                obj.is_key = True
+            elif line == "isDefault" and isinstance(obj, tuple) and obj[0] == "variation":
+                obj[1].variation["isDefault"] = True
+            elif obj is None and table is not None and lv == 1 and line == "isHidden":
+                table.hidden = True
+            elif obj is None and table is not None and lv == 1 and line == "showAsVariationsOnly":
+                table.variations_only = True
             continue
         key, sep, val = m.group(1), m.group(2), m.group(3).strip()
         if sep == "=":           # expression property (partition source, formatStringDefinition, ...)
@@ -242,6 +279,13 @@ def _parse(model, f):
                 obj.format_string_definition = True
             elif key == "formatStringDefinition" and isinstance(obj, tuple) and obj[0] == "calculationItem":
                 obj[1]["formatString"] = text
+            continue
+        if isinstance(obj, tuple) and obj[0] == "level" and key == "column":
+            table.hierarchies[obj[1]][-1][1] = unquote(val)
+            continue
+        if isinstance(obj, tuple) and obj[0] == "variation":
+            if key in ("relationship", "defaultHierarchy"):
+                obj[1].variation[key] = val
             continue
         if isinstance(obj, tuple) and obj[0] == "calculationGroup" and key == "precedence":
             table.calc_group["precedence"] = int(val) if val.lstrip("-").isdigit() else 0
@@ -269,8 +313,18 @@ def _parse(model, f):
                 obj.data_category = val
             elif key == "groupByColumn":
                 obj.group_by = unquote(val)
+            elif key == "isKey":
+                obj.is_key = val.strip().lower() != "false"
+            elif key == "formatString":
+                obj.format_string = unquote_value(val)
+            elif key == "summarizeBy":
+                obj.summarize_by = val.strip()
+            elif key == "isHidden":
+                obj.hidden = val.strip().lower() != "false"
         elif obj is None and table is not None and lv == 1 and key == "dataCategory":
             table.data_category = val
+        elif obj is None and table is not None and lv == 1 and key == "isHidden":
+            table.hidden = val.strip().lower() != "false"
         elif isinstance(obj, Relationship):
             if key == "fromColumn":
                 obj.from_column = split_ref(val)
@@ -284,6 +338,8 @@ def _parse(model, f):
                 obj.from_card = val.strip()
             elif key == "toCardinality":
                 obj.to_card = val.strip()
+            elif key == "joinOnDateBehavior":
+                obj.join_on_date = val.strip()
 
 
 def filter_reach(model, table):

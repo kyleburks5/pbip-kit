@@ -419,6 +419,42 @@ def hierarchy_level(ctx, spec):
     return {"field": fld, "queryRef": f"{table}.{hname}.{spec['level']}", "nativeQueryRef": spec["level"]}
 
 
+def level_active(v, p, projs):
+    """A drillable visual (matrix, chart) shows one level: the first is active, as Desktop saves it. A table has no
+    drill, so it shows only the active level: none is marked (v1.13.11 Desktop round, a table showed only Year)."""
+    if v["type"] != "tableEx":
+        p["active"] = not any("HierarchyLevel" in x["field"] for x in projs)
+    return p
+
+
+def date_level(ctx, spec):
+    """v1.13.11: a binding {dateLevel: "Table[Date column]", level: "Year"}: a level of the automatic date/time
+    hierarchy Power BI gives a date column. On pbik's made-up model, the hidden date table that stands in for it
+    (annotation PBIK_AutoDateFor, synthgen.auto_date_tmdl): its Date Hierarchy. Elsewhere (the live model, automatic
+    date/time on), the column's own variation, as Desktop writes it."""
+    _, table, col = ctx.res.parse(spec["dateLevel"])
+    if not table:
+        raise BuildError(f"dateLevel {spec['dateLevel']!r}: write Table[Column]")
+    lvl = spec["level"]
+    if lvl not in ("Year", "Quarter", "Month", "Day"):
+        raise BuildError(f"dateLevel {spec['dateLevel']!r}: level {lvl!r} isn't Year, Quarter, Month or Day")
+    want = f"{table}[{col}]".casefold()
+    stand_in = next((t.name for t in (ctx.res.model.tables.values() if ctx.res.model else [])
+                     if str(t.annotations.get("PBIK_AutoDateFor", "")).strip().strip("'").casefold().replace(
+                         "'", "") == want.replace("'", "")), None)
+    if stand_in:
+        src = {"SourceRef": {"Entity": stand_in}}
+        ref = f"{stand_in}.Date Hierarchy.{lvl}"
+    else:
+        src = {"PropertyVariationSource": {"Expression": {"SourceRef": {"Entity": table}}, "Name": "Variation",
+                                           "Property": col}}
+        ref = f"{table}.{col}.Variation.Date Hierarchy.{lvl}"
+        ctx.unverified.add("date-variations")
+    fld = {"HierarchyLevel": {"Expression": {"Hierarchy": {"Expression": src, "Hierarchy": "Date Hierarchy"}},
+                              "Level": lvl}}
+    return {"field": fld, "queryRef": ref, "nativeQueryRef": f"{col} {lvl}"}
+
+
 VC_TYPES = {"Binary", "Boolean", "Date", "DateTime", "DateTimeZone", "Decimal", "Double", "Duration", "Integer", "Json",
             "None", "Null", "Text", "Time", "Variant"}
 
@@ -540,10 +576,11 @@ def apply_query(ctx, v, d):
                         raise BuildError(f"{v['id']}: sparklines are for tables and matrices")
                     projs.append(sparkline(ctx, spec))
                     continue
+                if "dateLevel" in spec:                     # v1.13.11: an automatic date/time level
+                    projs.append(level_active(v, date_level(ctx, spec), projs))
+                    continue
                 if "hierarchy" in spec:                     # roadmap gap 8
-                    p = hierarchy_level(ctx, spec)
-                    p["active"] = not any("HierarchyLevel" in x["field"] for x in projs)
-                    projs.append(p)
+                    projs.append(level_active(v, hierarchy_level(ctx, spec), projs))
                     continue
                 if "fieldParameter" in spec:
                     fp_projs, fp = field_parameter(ctx, spec)

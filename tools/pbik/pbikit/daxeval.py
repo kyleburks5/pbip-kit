@@ -292,8 +292,20 @@ class Model:
         if rel["id"] not in self.index:
             tt, tc = rel["to"]
             vals = self.col(tt, tc)
-            self.index[rel["id"]] = {v: i for i, v in enumerate(vals)}
+            self.index[rel["id"]] = {jk(v): i for i, v in enumerate(vals)}
         return self.index[rel["id"]]
+
+
+def jk(v):
+    """v1.13.11: a relationship key as Desktop matches it: a whole number and its text join (2 and "2", Desktop test
+    2026-12-07, a text column related to a whole-number column), so both sides are compared in one form."""
+    if isinstance(v, bool) or v is None:
+        return v
+    if isinstance(v, (int, float)):
+        return str(int(v)) if float(v).is_integer() else repr(float(v))
+    if isinstance(v, str) and re.fullmatch(r"\s*-?\d+(\.0+)?\s*", v):
+        return str(int(float(v)))
+    return v
 
 
 def _field(text):
@@ -434,15 +446,15 @@ class Engine:
                 continue
             if r["from"][0] == tk and self.filtered(r["to"][0], ctx, skip | {r["id"]}):
                 keys = self.m.col(r["to"][0], r["to"][1])
-                allowed = {keys[i] for i in self.visible(r["to"][0], ctx, skip | {r["id"]})}
+                allowed = {jk(keys[i]) for i in self.visible(r["to"][0], ctx, skip | {r["id"]})}
                 fk = self.m.col(t.name, r["from"][1])
-                hit = {i for i, v in enumerate(fk) if v in allowed}
+                hit = {i for i, v in enumerate(fk) if jk(v) in allowed}
                 idx = hit if idx is None else idx & hit
             elif r["to"][0] == tk and both == "both" and self.filtered(r["from"][0], ctx, skip | {r["id"]}):
                 fk = self.m.col(r["from"][0], r["from"][1])
-                allowed = {fk[i] for i in self.visible(r["from"][0], ctx, skip | {r["id"]})}
+                allowed = {jk(fk[i]) for i in self.visible(r["from"][0], ctx, skip | {r["id"]})}
                 keys = self.m.col(t.name, r["to"][1])
-                hit = {i for i, v in enumerate(keys) if v in allowed}
+                hit = {i for i, v in enumerate(keys) if jk(v) in allowed}
                 idx = hit if idx is None else idx & hit
         out = sorted(idx) if idx is not None else list(range(t.n))
         ctx.memo[memo] = out
@@ -816,6 +828,19 @@ class Engine:
             else:
                 order = list(range(min(n, len(tv.rows))))
             return TV(tv.cols, [tv.rows[i] for i in order], tv.base, [tv.idx[i] for i in order] if tv.base else None)
+        if fn in ("GENERATE", "GENERATEALL"):           # v1.13.11: the second table for each row of the first
+            tv = self.table(args[0], ctx)
+            rows, cols2 = [], None
+            for k, c2 in enumerate(self.iterate(tv, ctx)):
+                t2 = self.table(args[1], c2)
+                cols2 = cols2 or t2.cols
+                if t2.rows:
+                    rows += [tv.rows[k] + r for r in t2.rows]
+                elif fn == "GENERATEALL":
+                    rows.append(tv.rows[k] + (None,) * len(t2.cols))
+            if cols2 is None:
+                cols2 = self.table(args[1], ctx).cols if not tv.rows else []
+            return TV(tv.cols + cols2, rows)
         if fn == "CROSSJOIN":
             tvs = [self.table(a, ctx) for a in args]
             rows = [()]
@@ -1278,7 +1303,7 @@ class Engine:
                 continue
             for r in path:
                 fk = self.m.col(r["from"][0], r["from"][1])[i]
-                j = self.m.lookup(r).get(fk)
+                j = self.m.lookup(r).get(jk(fk))
                 if j is None:
                     return None
                 i = j
@@ -1302,7 +1327,7 @@ class Engine:
 TABLE_FNS = {"FILTER", "ALL", "ALLNOBLANKROW", "REMOVEFILTERS", "ALLSELECTED", "ALLCROSSFILTERED", "VALUES",
              "DISTINCT", "CALCULATETABLE", "RELATEDTABLE", "KEEPFILTERS", "GENERATESERIES", "CALENDAR",
              "CALENDARAUTO", "DATATABLE", "ROW", "SELECTCOLUMNS", "ADDCOLUMNS", "SUMMARIZE", "TOPN", "CROSSJOIN",
-             "UNION", "INTERSECT", "EXCEPT", "TREATAS", "SUMMARIZECOLUMNS"}
+             "UNION", "INTERSECT", "EXCEPT", "TREATAS", "SUMMARIZECOLUMNS", "GENERATE", "GENERATEALL"}
 
 
 def aggregate(fn, xs):
@@ -1513,6 +1538,14 @@ def why_blank(c, g, values, expr):
     missing from its column, or a table it reads with no rows. Otherwise (v1.13.7) UNKNOWN_CAUSE, never a guess."""
     from . import synthvalues as SV
     lits, _ = SV.filter_literals(c, [("m", expr)], list(g.get("slice") or c["tables"]))
+    from . import synthgen as G
+    for (t, col), e in lits.items():                 # v1.13.11: the row a lookup adds itself ("Others") on purpose
+        tb = c["tables"].get(t) or {}
+        extra = {str(x).casefold(): x for x in (G.extra_rows(c, t) if tb.get("source") == "calculated" else [])}
+        hit = next((extra[str(v).casefold()] for v in e["values"] if str(v).casefold() in extra), None)
+        if hit is not None:
+            return (f"it picks {hit!r}, the row {t} adds itself, which no row of the table it is built from has: "
+                    "blank in the real model too")
     for (t, col), e in lits.items():
         have = set((values.get(t) or {}).get(col) or [])
         miss = [v for v in e["values"] if v not in have]

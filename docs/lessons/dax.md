@@ -19,6 +19,11 @@ docs/lessons/README.md.
 | D-10 | Pass a measure to a UDF as an expression when it is worked out per month | – |
 | D-11 | Test a function with a metric and a period that have data | – |
 | D-12 | Headline measures work in the current filters and are never blank | the live-headline pattern's checks (a DAX query per audit state, including a slicer on another column and the empty case); kit visuals use `count()` (kit/words.ts) |
+| D-13 | The made-up model keeps every type the model script states | the mirror check after `pbik synth generate` (types and joins against the script); the slice stops on an unknown type |
+| D-14 | Automatic date tables become one hidden date table per date column a visual uses | the mirror check (the join must be datePartOnly); tests/test_v11311.py |
+| D-15 | A measures-only table gets one hidden placeholder column and no rows | the mirror check (the placeholder is the only extra column allowed); tests/test_v11311.py |
+| D-16 | A calculated lookup with an extra row holds each member once | `pbik synth make` (the rename is said; the selections check picks both); tests/test_v11311.py |
+| D-17 | A calculated table's column source is copied exactly as Desktop wrote it | the mirror check (a kept DAX table's column sources against the script) |
 <!-- /lessons:index -->
 
 ## D-01 Test new DAX query-scoped first
@@ -101,3 +106,33 @@ docs/lessons/README.md.
 - **Enforced by:** the live-headline pattern's checks (a DAX query per audit state, including a slicer on another
   column and the empty case); kit visuals use `count()` (kit/words.ts)
 - **Source:** v1.11 Desktop review, 2026-11-17
+
+## D-13 The made-up model keeps every type the model script states
+- **Rule:** Copy each column's type as written; work out a missing one from where the column comes from, else stop and name it.
+- **Why:** a bridge table's date key made text broke its join to the dates, and a copied date table's untyped dates became text.
+- **Enforced by:** the mirror check after `pbik synth generate` (types and joins against the script); the slice stops on an unknown type
+- **Source:** v1.13.11 fixtures A and B (a bridge table, a hidden template date table and its copy), Desktop 2026-12-08
+
+## D-14 Automatic date tables become one hidden date table per date column a visual uses
+- **Rule:** Never copy the automatic date/time tables; add one hidden date table per date a visual's levels use, joined on the date part.
+- **Why:** turning the setting on in a made-up model doesn't make Desktop build the tables; without a date-part join time-of-day rows find no date.
+- **Enforced by:** the mirror check (the join must be datePartOnly); tests/test_v11311.py
+- **Source:** v1.13.11 fixture C, Desktop 2026-12-08 (an experiment report with the setting on showed no levels)
+
+## D-15 A measures-only table gets one hidden placeholder column and no rows
+- **Rule:** A table with measures and no columns is written with one hidden column and no rows; its query is never copied.
+- **Why:** its "Enter data" query was read as typed-in data and its removed column came back as a visible table.
+- **Enforced by:** the mirror check (the placeholder is the only extra column allowed); tests/test_v11311.py
+- **Source:** v1.13.11 fixture D, Desktop 2026-12-08
+
+## D-16 A calculated lookup with an extra row holds each member once
+- **Rule:** A lookup built from the fact plus an extra row ("Others") keeps its DAX; a fact member with the same name is renamed, and the measure check runs with a member picked and with the extra row picked.
+- **Why:** a member named like the extra row would be written twice, and the extra row's measure is checked only when it's picked.
+- **Enforced by:** `pbik synth make` (the rename is said; the selections check picks both); tests/test_v11311.py
+- **Source:** v1.13.11 fixture E, Desktop 2026-12-08
+
+## D-17 A calculated table's column source is copied exactly as Desktop wrote it
+- **Rule:** Keep a calculated table column's `sourceColumn` as the script writes it (`Fact Table[Member]` for a column taken as is).
+- **Why:** written `[Member]` or `'Fact Table'[Member]`, Desktop refused the model: "relationship uses an invalid column".
+- **Enforced by:** the mirror check (a kept DAX table's column sources against the script)
+- **Source:** v1.13.11 fixture E, Desktop 2026-12-08

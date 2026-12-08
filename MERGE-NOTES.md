@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.10
+# Merge notes: v1.5 to v1.13.11
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,41 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.11 (pbik 0.41.0): the made-up model mirrors the real model script
+
+A general core fix, proven on five made-up fixture models (generic names, no real data), each shown failing on
+v1.13.10 first and then opened in Desktop 2.160.1151.0.
+
+**Changed**
+- Types: every column keeps the type the script writes; nothing is unified across a relationship or guessed. A
+  missing type is worked out from where the column comes from (a DAX table's source column, a constructor's
+  literals, a VAR's RETURN); otherwise the slice stops and names the column. Keys of different types (a whole number
+  and text) are matched by value, as Desktop does; other pairs are an error.
+- Structure copied from the script: hidden tables and columns, keys, data categories, format strings, summarize-by,
+  annotations (never ones holding query or connection text), hierarchies, sort-by only where the script has one,
+  date-part joins. A calculated table that reads other tables keeps them and its own DAX and column sources.
+- The mirror check (pbikit/synthmirror.py) runs after `synth generate`, `synth make` and `synth verify`: the written
+  model against the script, types, structure and every relationship; any difference fails the step.
+- Automatic date/time: its tables are never copied (Desktop doesn't rebuild them in a made-up model). Each date
+  column whose levels a visual uses gets one hidden date table joined on the date part; time-of-day rows find their
+  date. Layout binding `{dateLevel: "Table[Date]", level: "Year"}` binds it (on a live model the automatic
+  hierarchy form, unverified: roadmap gap 39, known-gaps Q-6).
+- Measures-only tables: one hidden placeholder column, no rows, no query copied.
+- A calculated lookup with an extra row ("Others"): every member once plus the extra row once; a clashing member is
+  renamed and said; the selections check picks a member and the extra row.
+- Date/time columns whose format shows a time get times of day.
+- A table visual bound to hierarchy levels marks no level active (Desktop showed only the active one).
+- KF-13: the radial clock's slices are centred on their hour labels (committed after v1.13.10, released here).
+
+**Copilot**: no CLAUDE.md, rules or command changes.
+
+**At work after the import**: made-up rows version 18: each project's made-up model is made again on its next use,
+and an approved contract shows changes since approval (it now carries the structure): approve it again. Run /smoke
+(one card, one button slicer, one table) before building anything large.
+
+**Tests**: all suites (new suite v11311: five fixture shapes, the no-unify and no-guess rules, the mirror check) and
+the regression suite. Lessons D-13 to D-17.
 
 ## v1.13.10 (pbik 0.40.0): the radial clock, light glass, custom cards and card text sizes
 

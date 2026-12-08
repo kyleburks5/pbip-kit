@@ -10,7 +10,7 @@ Runs locally on the made-up rows (daxeval), never against Desktop. Plain lines f
 """
 import re
 
-from . import daxeval as DE, names as N
+from . import daxeval as DE, names as N, synth as S
 
 SLICERS = ("slicer", "advancedSlicerVisual", "listSlicer")
 OPS = {"=": lambda a, b: a == b, "==": lambda a, b: a == b, ">": lambda a, b: a > b, ">=": lambda a, b: a >= b,
@@ -155,6 +155,57 @@ def check(c, g, values, layout):
     return out
 
 
+def extra_row_check(c, g, values, layout):
+    """v1.13.11: a lookup built from a fact column plus rows it adds itself ("Others"), related both ways: the measures
+    a visual shows beside the lookup's column are worked out twice, once with the fact's top member picked and once
+    with the added row picked, as a person clicks. At least one pick must give each measure a value; the lines say
+    what both gave. [{visual, field, picks, why, note}]."""
+    from . import synthgen as G
+    if not layout:
+        return []
+    m = DE.Model(c, g, values)
+    eng = DE.Engine(m)
+    out = []
+    for r in c["relationships"]:
+        (ft, fc), (tt, tc) = S.split_field(r["from"]), S.split_field(r["to"])
+        tb = c["tables"].get(tt) or {}
+        if tb.get("source") != "calculated" or ft not in G.dax_tables(c, tb.get("expression")):
+            continue
+        extras = G.extra_rows(c, tt)
+        made = (values.get(ft) or {}).get(fc) or []
+        if not extras or not made:
+            continue
+        top = max(sorted(set(made), key=str), key=made.count)
+        tk = DE.key(N.find(m.tables, tt) or tt)
+        for v in layout.get("visuals") or []:
+            refs = _bound(v)
+            if not any(_field(x) == (tt, tc) or (_field(x)[0] and N.same(_field(x)[0], tt)) for x in refs):
+                continue
+            names = _measures(m, refs)
+            if not names:
+                continue
+            picks = {}
+            for p_ in (top, extras[0]):
+                c2 = DE.Ctx()
+                c2.filters[(tk, DE.key(tc))] = {p_}
+                picks[p_] = {n: _value(eng, m, n, c2) for n in names}
+            dead = [n for n in names if all(picks[p_][n] in (None, "__error__") for p_ in picks)]
+            res = {"visual": v.get("id"), "field": f"{tt}[{tc}]", "picks": picks, "why": None}
+            if dead:
+                res["why"] = (f"{', '.join(dead)} gives no value with {_show(top)} or {_show(extras[0])} picked")
+            else:
+                res["note"] = "; ".join(f"{_show(p_)} picked: " + ", ".join(
+                    f"{n} {_num(x)}" for n, x in vals.items()) for p_, vals in picks.items())
+            out.append(res)
+    return out
+
+
+def _num(x):
+    if x in (None, "__error__"):
+        return "blank" if x is None else "fails"
+    return f"{x:,.2f}" if isinstance(x, float) else str(x)
+
+
 def _show(v):
     return str(v)
 
@@ -163,6 +214,11 @@ def lines(res):
     """Plain lines: one summary, then each slicer that doesn't work."""
     if not res:
         return []
+    picks = [r for r in res if "picks" in r]          # v1.13.11: the added-row check, said apart
+    res = [r for r in res if "picks" not in r]
+    extra = [f"picked twice, {r['field']} ({r['visual']}): " + (r.get("note") or r["why"]) for r in picks]
+    if not res:
+        return extra
     bad = [r for r in res if r.get("why")]
     n = len(res)
     head = (f"Selections: {n} slicer{'s' if n != 1 else ''} checked" +
@@ -171,4 +227,4 @@ def lines(res):
     out = [head]
     for r in bad:
         out.append(f"slicer {r['visual']} ({r['field']}): {r['why']}")
-    return out
+    return out + extra

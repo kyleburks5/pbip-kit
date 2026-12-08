@@ -21,9 +21,22 @@ from . import names as N
 MAX_TABLE_ROWS = 500_000          # a made-up table (or a DAX table built from them) above this is refused, by name
 SLOW_TOTAL_ROWS = 1_000_000       # the whole model above this: "may open slowly"
 SLOW_DAX_ROWS = 200_000           # a DAX table Desktop computes at open above this: "may open slowly"
+KEYS_ACROSS = {"int64", "string"}  # v1.13.11: Desktop joins a whole number and its text (test, 2026-12-07)
 TYPE_WORDS = {"int64": "whole-number", "double": "decimal-number", "decimal": "fixed-decimal", "string": "text",
               "dateTime": "date", "boolean": "true/false"}
 
+
+
+def cross_type(c, r):
+    """v1.13.11: the error line for a relationship whose two columns have types made-up keys can't match on (a text
+    date key under a date column), or None. A whole number and its text match by value, as in Desktop."""
+    (ft, fc), (tt, tc) = _side(c, r["from"]), _side(c, r["to"])
+    ftyp = ((c["tables"].get(ft) or {}).get("columns", {}).get(fc) or {}).get("type")
+    ttyp = ((c["tables"].get(tt) or {}).get("columns", {}).get(tc) or {}).get("type")
+    if ftyp and ttyp and ftyp != ttyp and not ({ftyp, ttyp} <= KEYS_ACROSS):
+        return (f"{ft}[{fc}] ({TYPE_WORDS.get(ftyp, ftyp)}) and {tt}[{tc}] ({TYPE_WORDS.get(ttyp, ttyp)}) "
+                "are joined across types the kit can't match made-up keys for")
+    return None
 
 def cap(g):
     try:
@@ -241,11 +254,9 @@ def check(c, g, vals, oversize=None):
         (ft, fc), (tt, tc) = split_field(r["from"]), split_field(r["to"])
         if ft not in sl or tt not in sl:
             continue
-        ftyp = ((c["tables"].get(ft) or {}).get("columns", {}).get(fc) or {}).get("type")
-        ttyp = ((c["tables"].get(tt) or {}).get("columns", {}).get(tc) or {}).get("type")
-        if ftyp and ttyp and ftyp != ttyp:
-            errors.append(f"{ft}[{fc}] ({TYPE_WORDS.get(ftyp, ftyp)}) and {tt}[{tc}] ({TYPE_WORDS.get(ttyp, ttyp)}) "
-                          "are joined but typed differently: their keys would never match")
+        across = cross_type(c, r)
+        if across:
+            errors.append(across)
             continue
         many_many = r.get("toCardinality") == "many"
         a, b = _col_values(vals, ft, fc), _col_values(vals, tt, tc)
@@ -253,6 +264,9 @@ def check(c, g, vals, oversize=None):
             if (c["tables"].get(tt) or {}).get("keepDax"):
                 notes.append(f"{tt}[{tc}]: built from its DAX when the model opens; its keys couldn't be checked here")
             continue
+        from .daxeval import jk                  # v1.13.11: keys compared as Desktop joins them (2 and "2")
+        a = [jk(x) for x in a] if a is not None else None
+        b = [jk(x) for x in b]
         if not many_many:
             dup = _first_dup(b)
             if dup is not None:

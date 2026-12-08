@@ -405,12 +405,12 @@ class PolishFixTests(Tmp):
                                                  "Month No": {"type": "int64"}}}}}
         g = {"slice": {"Calendar": {"columns": ["Date", "Month"], "measures": []}}}
         said = G.month_sorts(c, g)
-        self.assertEqual(c["tables"]["Calendar"]["columns"]["Month"]["sortBy"], "Month No")
-        self.assertIn("Month No", g["slice"]["Calendar"]["columns"])
-        self.assertIn("month order", said[0])
-        c2 = {"tables": {"Calendar": {"columns": {"Month": {"type": "string"}}}}}
-        said = G.month_sorts(c2, {"slice": {"Calendar": {"columns": ["Month"], "measures": []}}})
-        self.assertIn("no month-number column", said[0])
+        # v1.13.11: the made-up model copies the real one: no sort-by column is added, the A to Z order is said
+        self.assertNotIn("sortBy", c["tables"]["Calendar"]["columns"]["Month"])
+        self.assertNotIn("Month No", g["slice"]["Calendar"]["columns"])
+        self.assertIn("as in the real model", said[0])
+        c["tables"]["Calendar"]["columns"]["Month"]["sortBy"] = "Month No"     # the real model sorts it: nothing said
+        self.assertEqual(G.month_sorts(c, g), [])
 
     def test_number_headers_right_aligned(self):
         p = project(self.tmp)

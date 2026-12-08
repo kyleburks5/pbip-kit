@@ -142,6 +142,13 @@ feature("hierarchies", 8, "hierarchy-level fields (binding `hierarchy`, `level`)
                                                  or bool((doc.get("visual") or {}).get("expansionStates"))))
 
 
+feature("date-variations", 39, "automatic date/time levels on a live model (binding `dateLevel`, `level`: a "
+        "HierarchyLevel over a PropertyVariationSource); on the made-up model the same binding reads the hidden date "
+        "table pbik writes, which is confirmed (v1.13.11)",
+        lambda kind, doc: kind == "visual" and '"PropertyVariationSource"' in json.dumps((doc.get("visual") or {})
+                                                                                        .get("query")))
+
+
 feature("group-objects", 27, "visual group formatting (group `background`, `altText`, `lockAspect`): Desktop kept "
         "all three on save (2026-11-11) but drew no group background in edit view",
         lambda kind, doc: kind == "visual" and bool((doc.get("visualGroup") or {}).get("objects")))

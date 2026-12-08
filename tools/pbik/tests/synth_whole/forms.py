@@ -65,6 +65,12 @@ def bim_form(out):
                     e["type"] = "calculatedTableColumn"
             if c.sort_by:
                 e["sortByColumn"] = c.sort_by
+            for k, v in (("isHidden", c.hidden), ("isKey", c.is_key), ("dataCategory", c.data_category),  # v1.13.11
+                         ("formatString", c.format_string), ("summarizeBy", c.summarize_by)):
+                if v:
+                    e[k] = v
+            if c.annotations:
+                e["annotations"] = [{"name": k, "value": v} for k, v in c.annotations.items()]
             cols.append(e)
         ms = []
         for m in t.measures.values():
@@ -78,6 +84,13 @@ def bim_form(out):
         e = {"name": t.name, "columns": cols, "measures": ms, "partitions": parts}
         if t.data_category:
             e["dataCategory"] = t.data_category
+        if t.hidden:                                    # v1.13.11: structure, as a model.bim holds it
+            e["isHidden"] = True
+        if t.annotations:
+            e["annotations"] = [{"name": k, "value": v} for k, v in t.annotations.items()]
+        if t.hierarchies:
+            e["hierarchies"] = [{"name": h, "levels": [{"name": a, "column": b} for a, b in lv]}
+                                for h, lv in t.hierarchies.items()]
         tables.append(e)
     rels = []
     for r in model.relationships:
@@ -91,6 +104,8 @@ def bim_form(out):
             e["fromCardinality"] = r.from_card
         if (r.to_card or "one").lower() != "one":
             e["toCardinality"] = r.to_card
+        if r.join_on_date:
+            e["joinOnDateBehavior"] = r.join_on_date
         rels.append(e)
     by_role = {}
     for role, table in roles:

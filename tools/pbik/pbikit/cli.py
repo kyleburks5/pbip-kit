@@ -1874,10 +1874,14 @@ def synth_cmd(args):
             return 1 if missing else 0
         if args.sub == "generate":
             said = []
-            print(f"wrote {G.generate(args.root, args.name, notes=said)}")
+            folder_ = G.generate(args.root, args.name, notes=said)
+            print(f"wrote {folder_}")
             for x in said:
                 print(x)
-            return 0
+            errs_, _ = G.verify(args.root, folder_)    # v1.13.11: the mirror check after every write, loudly
+            for x in errs_:
+                print(f"error {x}")
+            return 1 if errs_ else 0
         if args.sub == "check":
             from . import synthcheck as SC
             res = SC.run(args.root, args.layout, force=args.force)

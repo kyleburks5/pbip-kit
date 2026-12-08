@@ -287,12 +287,26 @@ class DocsTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- v1.12: the plan picture follows the model
+def _desk_script(path, c):
+    """The model script the desk contract came from (the made-up fixture builder of tests/synth_11311)."""
+    sys.path.insert(0, str(HERE / "synth_11311"))
+    import fixtures as FX
+    s = FX.Script("Desk")
+    for t, tb in c["tables"].items():
+        cols = [(n, col["type"], []) for n, col in tb["columns"].items()]
+        s.table(t, cols, calc=tb.get("expression") if tb["source"] == "calculated" else None)
+    for r in c["relationships"]:
+        (ft, fc), (tt, tc) = (x.rstrip("]").split("[") for x in (r["from"], r["to"]))
+        s.rel(ft, fc, tt, tc)
+    path.write_text(s.text(), encoding="utf-8")
+
+
 def _desk_project(root):
     """A small made-up service-desk project: contract (tickets, an option table of channels written in DAX, a date
     template), planned measures and a planned top-4 column, as test 2 of the batch studies had."""
     spec = root / "design" / "specs"
     spec.mkdir(parents=True, exist_ok=True)
-    c = {"version": 1, "model": "Desk", "source": "x", "flags": [], "rules": [], "approval": None,
+    c = {"version": 1, "model": "Desk", "source": "desk.tmsl", "flags": [], "rules": [], "approval": None,
          "relationships": [{"from": "T[Received]", "to": "Date[Date]"}, {"from": "T[Channel]", "to": "Channel[Channel]"}],
          "tables": {
              "T": {"source": "m", "columns": {"Ticket ID": {"type": "int64"}, "Channel": {"type": "string"},
@@ -311,10 +325,11 @@ def _desk_project(root):
              "Channel": {"source": "calculated", "columns": {"Channel": {"type": "string"}, "SLA Days": {"type": "string"}},
                          "measures": {}, "expression": 'DATATABLE ( "Channel", STRING, "SLA Days", INTEGER, '
                                                        '{ { "Calls", 5 }, { "Chats", 3 }, { "Emails", 5 } } )'},
-             "Date": {"source": "calculated", "columns": {"Date": {"type": "string"}, "Year": {"type": "string"},
-                                                          "Month": {"type": "string"}, "Month Number": {"type": "string"}},
+             "Date": {"source": "calculated", "columns": {"Date": {"type": "dateTime"}, "Year": {"type": "int64"},   # v1.13.11:
+                                                          "Month": {"type": "string"}, "Month Number": {"type": "int64"}},  # as a real date table
                       "measures": {}, "expression": "DateAutoTemplate"}}}
     (spec / "contract.json").write_text(json.dumps(c), encoding="utf-8")
+    _desk_script(root / "desk.tmsl", c)          # v1.13.11: the mirror check reads the real script after writing
     g = {"seed": 1, "dateRange": ["2023-01-01", "2025-12-31"], "hints": {}, "deviations": [],
          "plannedMeasures": {
              "Breach rate": {"table": "T", "formatString": "0.0%",

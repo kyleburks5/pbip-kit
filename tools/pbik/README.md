@@ -1,4 +1,4 @@
-# pbik 0.40.0
+# pbik 0.41.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -136,7 +136,8 @@ saves them) = Microsoft's #ExplorationSettings (`exportDataMode`, `hideVisualCon
 | visual | `tabOrder: <whole number>` | `position.tabOrder` when reading order can't follow the IDs (Rep 9: a header slicer before an earlier-numbered subtitle); keep the × 100 scale, e.g. 350 between V03 and V04 |
 | visual | `template` | start from `design/templates/<template>.json` (default: `<type>.json` if it exists) |
 | visual | `bindings: {Role: [field or {field, displayName, active} or {fieldParameter, project, selected, displayName}]}` | `query.queryState`; `nativeQueryRef` stays the field's own name, as Desktop saves it. Shapes, text boxes, buttons and navigators without bindings get Desktop's empty `query: {queryState: {}}` (a template without a query, or `emptyQuery: false`, writes none). A `fieldParameter` item projects the parameter's fields from its calculated table in the TMDL, in parameter order, plus `fieldParameters`: `project: "all"` (default, every field, the Rep 3 form) or `"selected"` (one field, `selected` = its label, as Desktop saved it in Rep 5) |
-| visual | binding item `{hierarchy: "Table[Hierarchy]", level: "Year"}` | a hierarchy level as the field (`HierarchyLevel` of `Hierarchy` of the table), queryRef `Table.Hierarchy.Level`, nativeQueryRef the level; the hierarchy and level are checked against the table's TMDL; the first level `active: true`, the others `active: false`, as Desktop saves them. Model hierarchies only: Desktop's automatic date hierarchy (PropertyVariationSource) isn't written. Confirmed in Desktop 2026-11-11 (roadmap gap 8) |
+| visual | binding item `{hierarchy: "Table[Hierarchy]", level: "Year"}` | a hierarchy level as the field (`HierarchyLevel` of `Hierarchy` of the table), queryRef `Table.Hierarchy.Level`, nativeQueryRef the level; the hierarchy and level are checked against the table's TMDL; the first level `active: true`, the others `active: false`, as Desktop saves them. In a table (`tableEx`) no level is marked active: Desktop shows only the active one there (v1.13.11). Confirmed in Desktop 2026-11-11 (roadmap gap 8) |
+| visual | binding item `{dateLevel: "Table[Date column]", level: "Year"}` (v1.13.11) | a level (Year, Quarter, Month, Day) of the automatic date/time of a column that has one in the real model. On a made-up model it binds the hidden stand-in date table `pbik synth generate` writes for that column (`PBIK_AutoDateFor`, a `Date Hierarchy`); on any other model the automatic date hierarchy (`PropertyVariationSource`), UNVERIFIED in Desktop (roadmap gap 39) |
 | visual | `expand` | a build error for now: Desktop kept the `expansionStates` pbik wrote but drew the matrix collapsed (2026-11-11). Expand the matrix in Desktop and save; `pbik roundtrip` shows the form (roadmap gap 8) |
 | visual | binding item `{calc: "<name>", expression: "<DAX>", dataType}` | a visual calculation: `NativeVisualCalculation {Language: dax, Expression, Name}`, queryRef the name; the DAX isn't checked. Confirmed in Desktop 2026-11-11 (roadmap gap 10) |
 | visual | binding item `{sparkline: "[Measure]", by: "T[C]"}` (tables, matrices) | a sparkline column: `SparklineData {Measure, Groupings: [by], PointsPerSparkline: 52}`. Confirmed in Desktop 2026-11-11 (roadmap gap 10) |
@@ -816,9 +817,17 @@ month ends), e.g. `"hints": {"Orders": {"rows": 3000, "trend": 0.1, "seasonality
 DAX, relationships); a type change listed in generate.json `deviations` is a note. UNVERIFIED in Desktop until the
 smoke report opens on one.
 
-`synth generate` sorts month names by the month number (walkthrough fix 8): a text Month column without a sort-by
-column gets the table's Month No / MonthNumber column (added to the slice if needed), and says so; with no such column
-it says exactly why months will sort A to Z. Number measures without a format get one with thousands separators
+v1.13.11, the mirror check (pbikit/synthmirror.py): `generate` and `verify` end by reading the real model script
+again and comparing the written model with it: every table and column exists, types (never unified, never guessed:
+an approved deviation is a note), hidden, key, data category, sort-by, format, annotations, hierarchies, a kept DAX
+table's column sources, and every relationship (direction, active, cardinality, date-part join). Any difference
+fails the step (`mirror: ...`), exit 1. Automatic date/time tables are never copied: each date column whose levels
+a visual uses (`dateLevel`) gets one hidden date table joined on the date part. A measures-only table gets one
+hidden placeholder column and no rows. A calculated lookup's extra row ("Others") is kept once (a clashing member
+is renamed, said), and the measure check picks a member and the extra row.
+
+`synth generate` keeps a month name's sort-by column only where the real model has one (v1.13.11; before, it added
+one): a text Month column without one is said to sort A to Z, as in the real model. Number measures without a format get one with thousands separators
 (`#,0`, averages `#,0.00`), and a whole-number or decimal format without separators gets them (`0` -> `#,0`).
 
 v1.13.5: the made-up model copies the real structure exactly and only invents values. Every table the report uses plus

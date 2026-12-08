@@ -46,6 +46,8 @@ def table(name, columns=(), measures=None, calc=None, dax=None, calc_group=None,
         L.append(f"{TAB * 5}sourceColumn: {src}")
         if opts.get("sortBy"):
             L.append(f"{TAB * 5}sortByColumn: {q(opts['sortBy'])}")
+        if opts.get("key"):                         # v1.13.11: a marked date table's date column, as Desktop writes it
+            L.append(f"{TAB * 5}isKey")
         if opts.get("hidden"):
             L.append(f"{TAB * 5}isHidden")
         if opts.get("groupBy"):
@@ -88,7 +90,7 @@ def model(name, tables, rels=()):
     return "\n".join(head + list(tables) + list(rels)) + "\n"
 
 
-DATE = table("Date", [("DateKey", "int64"), ("Date", "dateTime"), ("Year", "int64"), ("Month Number", "int64"),
+DATE = table("Date", [("DateKey", "int64"), ("Date", "dateTime", {"key": True}), ("Year", "int64"), ("Month Number", "int64"),
                       ("Month", "string", {"sortBy": "Month Number"})], data_category="Time")
 SALES_COLS = [("OrderID", "int64"), ("OrderDateKey", "int64"), ("ProductKey", "int64"), ("Amount", "decimal"),
               ("Quantity", "int64")]

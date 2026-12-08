@@ -87,12 +87,24 @@ def _from_tmsl(d):
     for t in mod.get("tables", []):
         tb = model.tables.setdefault(t["name"], tmdl.Table(t["name"], "tmsl"))
         tb.data_category = t.get("dataCategory")
+        tb.hidden, tb.variations_only = bool(t.get("isHidden")), bool(t.get("showAsVariationsOnly"))   # v1.13.11
+        tb.annotations = {a["name"]: expr(a.get("value")) for a in t.get("annotations", [])}
+        for h in t.get("hierarchies", []):
+            tb.hierarchies[h["name"]] = [[lv["name"], lv.get("column")] for lv in h.get("levels", [])]
         for c in t.get("columns", []):
             col = tmdl.Column(t["name"], c["name"], expr(c.get("expression")) or None, "tmsl", 0)
             col.data_type, col.sort_by = c.get("dataType"), c.get("sortByColumn")
             col.source_column = c.get("sourceColumn")
             col.data_category = c.get("dataCategory")
             col.hidden = bool(c.get("isHidden"))
+            col.is_key, col.format_string = bool(c.get("isKey")), c.get("formatString")      # v1.13.11
+            col.summarize_by = c.get("summarizeBy")
+            col.annotations = {a["name"]: expr(a.get("value")) for a in c.get("annotations", [])}
+            var = next(iter(c.get("variations") or []), None)
+            if var:
+                col.variation = {"name": var.get("name"), "relationship": var.get("relationship"),
+                                 "defaultHierarchy": "{}.{}".format(*(lambda h: (h.get("table"), h.get("hierarchy")))(
+                                     var.get("defaultHierarchy") or {})), "isDefault": bool(var.get("isDefault"))}
             pm = (c.get("extendedProperties") or [])
             pm = next((x.get("value") for x in pm if x.get("name") == "ParameterMetadata"), None)
             col.parameter_metadata = json.dumps(pm) if isinstance(pm, (dict, list)) else pm
@@ -121,7 +133,9 @@ def _from_tmsl(d):
         rel.both_ways = str(r.get("crossFilteringBehavior", "")).lower() == "bothdirections"
         rel.active = r.get("isActive", True) is not False
         rel.from_card, rel.to_card = r.get("fromCardinality", "many"), r.get("toCardinality", "one")
+        rel.join_on_date = r.get("joinOnDateBehavior")
         model.relationships.append(rel)
+    model.annotations = {a["name"]: expr(a.get("value")) for a in mod.get("annotations", [])}
     roles = [(ro["name"], tp["name"]) for ro in mod.get("roles", []) for tp in ro.get("tablePermissions", [])]
     params = [e["name"] for e in mod.get("expressions", []) if CONN_TEXT.search(expr(e.get("expression")))
               or '"' in expr(e.get("expression"))]
@@ -231,6 +245,12 @@ def expr_type(model, expr, home=None):
     e = code.strip()
     while e.startswith("(") and e.endswith(")"):
         e = e[1:-1].strip()
+    if re.match(r"VAR\b", e, re.I):                  # v1.13.11: VAR ... RETURN x: the type of x
+        ret = list(re.finditer(r"\bRETURN\b", expr or "", re.I))
+        if ret:
+            return expr_type(model, (expr or "")[ret[-1].end():], home)
+    if re.fullmatch(r"BLANK\s*\(\s*\)", e, re.I):
+        return None
     m = re.fullmatch(r"(?:RELATED\s*\(\s*)?('(?:[^']|'')+'|[\w.]+)?\s*\[([^\]]+)\]\s*\)?", e, re.I)
     if m:
         return _col_type(model, tmdl.unquote(m.group(1)) if m.group(1) else home, m.group(2))
@@ -249,7 +269,7 @@ def expr_type(model, expr, home=None):
             if re.fullmatch(pat, name):
                 return typ
         if name in ("IF", "SWITCH", "COALESCE", "IF.EAGER"):
-            return "string" if strings else None
+            return branch_type(model, expr, name, home)
     if "&" in e and strings:
         return "string"
     if re.search(r"(?<![<>=!])=(?!=)|<>|>=|<=|[<>]", e) and not re.search(r"[A-Z]\s*\(", e, re.I):
@@ -257,6 +277,84 @@ def expr_type(model, expr, home=None):
     if "/" in e:
         return "double"
     return None
+
+
+def _call_args(expr, name):
+    """The top-level arguments of the first call of `name` in a DAX text (strings kept), or None."""
+    m = re.search(r"\b" + re.escape(name) + r"\s*\(", expr or "", re.I)
+    if not m:
+        return None
+    out, depth, cur, j, text = [], 0, "", m.end(), expr
+    while j < len(text):
+        ch = text[j]
+        if ch == '"':
+            k = j + 1
+            while k < len(text):
+                if text[k] == '"' and text[k + 1:k + 2] == '"':
+                    k += 2
+                    continue
+                if text[k] == '"':
+                    break
+                k += 1
+            cur += text[j:k + 1]
+            j = k + 1
+            continue
+        if ch in "({[":
+            depth += 1
+        elif ch in ")}]":
+            if depth == 0:
+                out.append(cur.strip())
+                return out
+            depth -= 1
+        elif ch == "," and depth == 0:
+            out.append(cur.strip())
+            cur = ""
+            j += 1
+            continue
+        cur += ch
+        j += 1
+    return None
+
+
+def branch_type(model, expr, fn, home=None):
+    """v1.13.11: the type an IF / SWITCH / COALESCE returns: its result branches' type when they agree (whole and
+    decimal numbers make a decimal number; a BLANK () branch says nothing), else None."""
+    args = _call_args(expr, fn) or []
+    fn = fn.upper()
+    if fn in ("IF", "IF.EAGER"):
+        res = args[1:3]
+    elif fn == "SWITCH":
+        res = [args[k] for k in range(2, len(args), 2)] + ([args[-1]] if len(args) > 3 and len(args) % 2 == 0 else [])
+    else:
+        res = args
+    types = {expr_type(model, a, home) for a in res} - {None}
+    if types <= {"int64", "double"} and len(types) == 2:
+        return "double"
+    return types.pop() if len(types) == 1 else None
+
+
+def _named_all(code_with_strings, name):
+    """v1.13.11: every expression a DAX table gives the output column `name` (UNION branches name it more than once)."""
+    out = []
+    for m in re.finditer(r'"' + re.escape(name.replace('"', '""')) + r'"\s*,', code_with_strings, re.I):
+        k, depth, j, text = m.end(), 0, m.end(), code_with_strings
+        while j < len(text):
+            ch = text[j]
+            if ch == '"':
+                j = text.find('"', j + 1)
+                if j < 0:
+                    break
+            elif ch in "({[":
+                depth += 1
+            elif ch in ")}]":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif ch == "," and depth == 0:
+                break
+            j += 1
+        out.append(text[k:j].strip())
+    return out
 
 
 def _named_exprs(code_with_strings):
@@ -299,10 +397,21 @@ def table_column_type(model, t, col):
     if dt_ and re.match(r"\s*DATATABLE\b", nocomment, re.I):
         return {"INTEGER": "int64", "STRING": "string", "DOUBLE": "double", "CURRENCY": "decimal",
                 "DATETIME": "dateTime", "BOOLEAN": "boolean"}[dt_.group(1).upper()]
-    pairs = _named_exprs(nocomment)
-    hit = next((v for k, v in pairs.items() if k.casefold() == name.casefold()), None)
-    if hit:
-        return expr_type(model, hit)
+    hits = _named_all(nocomment, name)
+    for hit in hits:                                 # v1.13.11: every place the table names it, not just the first
+        typ = expr_type(model, hit)
+        if typ:
+            return typ
+    for hit in hits:                                 # a bare [Column]: the column of a table the expression reads
+        m = re.fullmatch(r"\s*\[([^\]]+)\]\s*", tmdl.strip_dax(hit)[0])
+        if m:
+            types = {model.tables[x].columns[m.group(1)].data_type for x in read_tables(model, nocomment, t.name)
+                     if m.group(1) in model.tables[x].columns} - {None}
+            if len(types) == 1:
+                return types.pop()
+    lit = constructor_type(nocomment, name, t)
+    if lit:
+        return lit
     if name.casefold() == "value" and re.search(r"\bGENERATESERIES\s*\(", nocomment, re.I):
         args = re.search(r"GENERATESERIES\s*\((.*)\)", nocomment, re.I | re.S).group(1)
         return "double" if re.search(r"\d\.\d", args) else "int64"
@@ -314,6 +423,42 @@ def table_column_type(model, t, col):
             if typ:
                 return typ
     return None
+
+
+def read_tables(model, expr, own=None):
+    """v1.13.11: the model's tables a DAX expression names ('A b', A[x], or A on its own), other than `own`."""
+    code = tmdl.strip_dax(expr or "")[0]
+    out = []
+    for x in model.tables:
+        if x == own:
+            continue
+        pat = (r"'" + re.escape(x.replace("'", "''")) + r"'") if not re.fullmatch(r"\w+", x) else             r"(?<![\w'\[])" + re.escape(x) + r"(?!\s*\()"
+        if re.search(pat, code, re.I):
+            out.append(x)
+    return out
+
+
+def constructor_type(expr, name, t):
+    """v1.13.11: a column a DAX table constructor ({ ( "a", 1 ), ... } or { "Others" }) makes, typed from its values,
+    when the table is only that constructor and the column is its n-th."""
+    e = expr.strip()
+    if not (e.startswith("{") and e.endswith("}")):
+        return None
+    rows = re.findall(r"\(([^()]*)\)", e[1:-1]) or [e[1:-1]]
+    names = list(t.columns)
+    k = next((i for i, x in enumerate(names) if x.casefold() == name.casefold()), None)
+    if k is None:
+        return None
+    types = set()
+    for r in rows:
+        vals = [v.strip() for v in re.findall(r'"(?:[^"]|"")*"|[^,]+', r)]
+        if len(vals) != len(names):
+            return None
+        v = vals[k]
+        types.add("string" if v.startswith('"') else "int64" if re.fullmatch(r"-?\d+", v) else
+                  "double" if re.fullmatch(r"-?\d*\.\d+", v) else "boolean" if re.fullmatch(r"TRUE|FALSE", v, re.I)
+                  else None)
+    return types.pop() if len(types) == 1 and None not in types else None
 
 
 def infer_types(model):
@@ -346,7 +491,29 @@ def rel_entry(r):
         e["fromCardinality"] = r.from_card.lower()
     if (r.to_card or "one").lower() != "one":
         e["toCardinality"] = r.to_card.lower()
+    if r.join_on_date:                                  # v1.13.11: a date-part-only join, as the model has it
+        e["joinOnDate"] = r.join_on_date
     return e
+
+
+AUTO_MARKS = ("__PBI_LocalDateTable", "__PBI_TemplateDateTable")
+
+
+def is_auto_date(t):
+    """v1.13.11: one of Power BI's own automatic date/time tables (a hidden table per date column, and the hidden
+    template they copy): by its annotation, else by its name and its 'shown as variations only' mark."""
+    if any(str(t.annotations.get(k, "")).lower() == "true" for k in AUTO_MARKS):
+        return True
+    return bool(t.variations_only and re.match(r"(LocalDateTable|DateTableTemplate)_", t.name))
+
+
+SOURCE_LIKE = re.compile(r"\blet\b[\s\S]*\bin\b|Binary\.FromText", re.I)
+
+
+def kept_annotations(ann):
+    """v1.13.11: annotations copied as written, except any that holds source text (M code, a connection)."""
+    return {k: v for k, v in (ann or {}).items()
+            if not (CONN_TEXT.search(v or "") or CONNECTORS.search(v or "") or SOURCE_LIKE.search(v or ""))}
 
 
 DATA_SUFFIX = {".abf", ".pbix", ".pbit", ".parquet", ".csv", ".xlsx", ".xls", ".cache", ".db", ".sqlite"}
@@ -397,6 +564,7 @@ def build_contract(source, root=None, notes=None):
         (notes or (lambda *a: None))(x)
     model, roles, params, name = read_model(source)
     infer_types(model)
+    auto = {t.name for t in model.tables.values() if is_auto_date(t)}   # v1.13.11: never copied as tables
     src = pathlib.Path(source)
     try:
         rel = str(src.resolve().relative_to(pathlib.Path(root or ".").resolve())).replace("\\", "/")
@@ -409,6 +577,8 @@ def build_contract(source, root=None, notes=None):
                       "resolution": None})
 
     for t in model.tables.values():
+        if t.name in auto:
+            continue
         part = t.partitions[0] if t.partitions else ["", "", 0]
         kind, srcx = (part[0] or "").lower(), part[1] or ""
         entry = {"columns": {}, "measures": {}}
@@ -417,8 +587,16 @@ def build_contract(source, root=None, notes=None):
             "m" if kind == "m" else kind or "none"
         if t.data_category:                            # v1.13.5: a date table stays marked as one
             entry["dataCategory"] = t.data_category
+        if t.hidden:                                   # v1.13.11: structure as written
+            entry["hidden"] = True
+        if kept_annotations(t.annotations):
+            entry["annotations"] = kept_annotations(t.annotations)
+        if t.hierarchies:
+            entry["hierarchies"] = {h: [list(x) for x in lv] for h, lv in t.hierarchies.items()}
+        if not t.columns and t.measures:               # v1.13.11: a measures-only table, whatever its source
+            entry["source"] = "measures"
         for c in t.columns.values():
-            col = {"type": c.data_type or "string"}
+            col = {"type": c.data_type}                # v1.13.11: never text by default (none: stop at the slice)
             if c.sort_by:
                 col["sortBy"] = c.sort_by
             if c.expression:
@@ -429,8 +607,14 @@ def build_contract(source, root=None, notes=None):
                 col["parameterMetadata"] = c.parameter_metadata
             if getattr(c, "group_by", None):
                 col["groupBy"] = c.group_by
-            if c.hidden and (kind in ("calculated", "calculationgroup") or getattr(c, "parameter_metadata", None)):
+            if c.hidden:
                 col["hidden"] = True
+            for k, v in (("isKey", c.is_key), ("dataCategory", c.data_category), ("formatString", c.format_string),
+                         ("summarizeBy", c.summarize_by), ("annotations", kept_annotations(c.annotations))):
+                if v:
+                    col[k] = v
+            if c.variation and N.find(auto, tmdl.split_ref(c.variation.get("defaultHierarchy", "") or "x.y")[0] or ""):
+                col["autoDate"] = True                 # v1.13.11: Power BI made a hidden date table for it
             entry["columns"][c.name] = col
         for m in t.measures.values():
             ms = {"expression": m.expression}
@@ -462,12 +646,19 @@ def build_contract(source, root=None, notes=None):
         flag("connection", None, f"model parameter {p_!r} holds a source value; not copied")
     for role, table in roles:
         flag("rls", table, f"row-level security role {role!r} (filter not copied)")
-    rels = []
+    rels, auto_cols = [], {}
     for r in model.relationships:
         if r.from_column and r.to_column:
+            if N.find(auto, r.to_column[0]) or N.find(auto, r.from_column[0]):
+                f_ = r.from_column if not N.find(auto, r.from_column[0]) else r.to_column
+                auto_cols[f"{f_[0]}[{f_[1]}]"] = {"joinOnDate": r.join_on_date} if r.join_on_date else {}
+                continue                               # v1.13.11: an automatic date table's join: said, not copied
             rels.append(rel_entry(r))
     out = {"version": 1, "model": name, "source": rel, "tables": tables, "relationships": rels, "flags": flags,
            "rules": [], "approval": None}
+    if auto or str(model.annotations.get("__PBI_TimeIntelligenceEnabled", "")).strip() == "1":
+        out["autoDateTime"] = {"enabled": str(model.annotations.get("__PBI_TimeIntelligenceEnabled", "")).strip()
+                               == "1", "tablesLeftOut": len(auto), "columns": auto_cols}
     if src.is_dir():                                   # DAX functions (UDF study G-04): names and the kit's mark
         from . import udf as U
         fns = U.model_functions(model.folder)
@@ -1162,6 +1353,61 @@ def with_report_measures(root, layout, c, planned):
     return dict(report_measures(root, layout, c), **(planned or {}))
 
 
+AUTO_LEVELS = ("Year", "Quarter", "Month", "Day")
+
+
+def date_level_refs(layout):
+    """v1.13.11: [(Table[Column], level)] for layout bindings {dateLevel: "Table[Column]", level: "Year"}: a level of
+    the automatic date/time hierarchy Power BI gives a date column."""
+    out = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            if x.get("dateLevel") and x.get("level"):
+                out.append((x["dateLevel"], x["level"]))
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(layout.get("visuals", []))
+    return out
+
+
+def auto_date_name(table, column):
+    return f"Date ({column})"
+
+
+def auto_date_levels(c, layout, sl):
+    """{"Table[Column]": {table, levels, joinOnDate}} for the date levels the layout uses. Refuses a level of a column
+    that has no automatic date levels in the model, or a level Power BI doesn't make."""
+    out = {}
+    for ref, level in date_level_refs(layout):
+        m = REF_RE.fullmatch(ref.strip())
+        t, col = (tmdl.unquote(m.group(1).strip()), m.group(2)) if m else (None, None)
+        tt = N.find(c["tables"], t or "")
+        cn = N.find(c["tables"][tt]["columns"], col) if tt else None
+        if not cn:
+            raise ContractError(f"layout.json uses the {level} level of {ref}, which the model doesn't have")
+        info = c["tables"][tt]["columns"][cn]
+        if not info.get("autoDate") or info.get("type") != "dateTime":
+            raise ContractError(f"layout.json uses the {level} level of {ref}, but that column has no automatic "
+                                "date levels in the model (automatic date/time is off for it)")
+        lv = next((x for x in AUTO_LEVELS if x.casefold() == str(level).casefold()), None)
+        if not lv:
+            raise ContractError(f"{ref}: {level!r} isn't one of the automatic date levels ({', '.join(AUTO_LEVELS)})")
+        key = f"{tt}[{cn}]"
+        e = out.setdefault(key, {"table": auto_date_name(tt, cn), "levels": [], "joinOnDate": (
+            (c.get("autoDateTime") or {}).get("columns", {}).get(key, {}).get("joinOnDate") or "datePartOnly")})
+        if lv not in e["levels"]:
+            e["levels"].append(lv)
+        if tt in sl and cn not in sl[tt]["columns"]:
+            sl[tt]["columns"].append(cn)
+    for e in out.values():
+        e["levels"].sort(key=AUTO_LEVELS.index)
+    return out
+
+
 def slice_(root, layout_path):
     c = load_contract(root)
     gf = specs(root) / "generate.json"
@@ -1182,8 +1428,34 @@ def slice_(root, layout_path):
     for f in c["flags"]:
         if f.get("resolution") == "drop" and f.get("table") in sl:
             sl.pop(f["table"])
+    for t, e in sl.items():                          # v1.13.11: a table's hierarchies come whole, as written
+        tcols = c["tables"].get(t, {}).get("columns", {})
+        for levels in (c["tables"].get(t, {}).get("hierarchies") or {}).values():
+            for _, cn in levels:
+                hit = N.find(tcols, cn or "")
+                if hit and hit not in e["columns"]:
+                    e["columns"].append(hit)
+        e["columns"].sort(key=lambda x: list(tcols).index(x) if x in tcols else len(tcols))
+    unknown = [f"{t}[{x}]" for t, e in sl.items() for x in e["columns"]
+               if not (c["tables"].get(t, {}).get("columns", {}).get(x) or {}).get("type")]
+    if unknown:                                      # v1.13.11: never a guessed type (rule: the script is the truth)
+        raise ContractError("I couldn't work out the data type of " + ", ".join(unknown) + " from the model script "
+                            "(it states none, and where the column comes from doesn't say), so I stopped rather than "
+                            "guess. Export the model again with its data types (as Desktop saves it) and drop it in "
+                            "the Model folder.")
     g["slice"], g["contractHash"] = sl, chash
     g["dependencies"] = dep["method"]
+    autos = auto_date_levels(c, lay, sl)             # v1.13.11: Power BI's own date levels, from one hidden date table
+    if autos:
+        g["autoDates"] = autos
+        g.setdefault("notes", [])
+        g["notes"] = [x for x in g["notes"] if not x.startswith("date levels:")] + [
+            "date levels: " + "; ".join(f"{k}'s {' and '.join(v['levels'])} come from one hidden date table "
+                                        f"'{v['table']}' in the made-up model" for k, v in autos.items())
+            + " (Power BI's own automatic date tables aren't copied: Desktop doesn't rebuild them from a script; "
+              "the real model keeps its own)"]
+    else:
+        g.pop("autoDates", None)
     fv = {k: v for k, v in layout_filter_values(c, lay).items() if split_field(k)[0] in sl}
     if fv:                                           # v1.13.9: the values the layout's filters keep are made
         g["filterValues"] = fv
