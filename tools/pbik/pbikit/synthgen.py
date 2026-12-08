@@ -10,7 +10,7 @@ values; every table stays under the row cap (synthload.py, which also checks the
 import datetime as dt, hashlib, json, pathlib, random, re, uuid
 
 from . import dataclass_ as DC, names as N, tmdl
-from . import synthvalues as SV, synthload as SL
+from . import synthvalues as SV, synthload as SL, synthprops as P
 from .synth import ContractError, content_hash, load_contract, read_json, specs, split_field
 
 DAX_TYPE = {"int64": "INTEGER", "double": "DOUBLE", "decimal": "CURRENCY", "string": "STRING", "boolean": "BOOLEAN",
@@ -989,93 +989,113 @@ def tmdl_value(v):
     return '"' + v.replace('"', '""') + '"' if '"' in v else v
 
 
+def doc_lines(doc, level):
+    """v1.13.12: an object's description (/// lines) as written."""
+    return ["\t" * level + ("/// " + d if d else "///") for d in doc or []]
+
+
 def measure_lines(m, src, planned):
     body = (src or {}).get("expression", "BLANK ()").strip().splitlines()
-    L = [f"\tmeasure {q(m)} = " + (body[0] if len(body) == 1 else "")]
+    L = doc_lines((src or {}).get("doc"), 1) if not planned else []
+    L += [f"\tmeasure {q(m)} = " + (body[0] if len(body) == 1 else "")]
     if len(body) > 1:
         L += ["\t\t\t" + ln.strip() for ln in body]
-    fmt = (src or {}).get("formatString")
+    if not planned:                                     # v1.13.12: the real model's measure, every property as written
+        return L + [f"\t\tlineageTag: {tag('measure', m)}"] + P.write("measure", (src or {}).get("props"), 2,
+                                                                       skip={"lineageTag"}) + [""]
+    fmt = (src or {}).get("formatString")              # the kit's own planned measure: readable by default
     if not fmt and not (src or {}).get("dataType") and not re.search(r"%|share|rate|ratio|vs\b|colou?r$", m, re.I):
         fmt = "#,0.00" if re.search(r"\bavg\b|average|mean", m, re.I) else "#,0"   # thousands separators (fix 8)
     if fmt:
         L.append(f"\t\tformatString: {tmdl_value(thousands(fmt))}")
     L.append(f"\t\tlineageTag: {tag('measure', m)}")
-    if planned:
-        L += ["", "\t\tannotation PBIK_Planned = 1"]
+    L += ["", "\t\tannotation PBIK_Planned = 1"]
     return L + [""]
+
+
+def column_lines(t, x, col, generated):
+    """v1.13.12: a column as the real model writes it: its description, its DAX, the type (the contract's), the kit's
+    own tag, then every property as written (synthprops.EXCEPTIONS aside). `generated`: its rows are made up here,
+    so it reads them from its own generated column ([x]); otherwise (a DAX table kept as written, a calculation group)
+    its sourceColumn is copied as written."""
+    typ = col["type"]
+    if typ not in DAX_TYPE:                              # v1.13.11: never a guessed type (the slice stops first)
+        raise ContractError(f"{t}[{x}]: no data type to write ({typ!r}); the model script must state it")
+    L = doc_lines(col.get("doc"), 1)
+    body = fmt_expr(col.get("expression"), 3) if col.get("expression") else []
+    if len(body) == 1:                                   # one line: on the column's line
+        L.append(f"\tcolumn {q(x)} = {body[0].strip()}")
+    elif body:                                           # v1.13.5: several lines: under it, never on its line
+        L += [f"\tcolumn {q(x)} ="] + body
+    else:
+        L.append(f"\tcolumn {q(x)}")
+    L += [f"\t\tdataType: {typ}", f"\t\tlineageTag: {tag(t, x)}"]
+    plist = col.get("props") or []
+    has_src = any(p["key"] == "sourceColumn" for p in plist)
+    keep = set()
+    if not col.get("expression"):
+        if generated:
+            L.append(f"\t\tsourceColumn: [{x}]")
+        elif has_src:
+            keep = {"sourceColumn"}
+        else:                                            # synthprops.KIT_ADDS: a DAX table's output column
+            L.append(f"\t\tsourceColumn: {col.get('sourceColumn') or '[' + x + ']'}")
+    return L + P.write("column", plist, 2, skip={"dataType", "lineageTag"}, keep=keep) + [""]
+
+
+def hierarchy_lines(t, tb, written_cols):
+    """v1.13.12: every hierarchy of the table, every property as written. A level whose column isn't written stops
+    (the slice keeps every level's column)."""
+    L = []
+    hp = tb.get("hierarchyProps") or {}
+    for h, levels in (tb.get("hierarchies") or {}).items():
+        missing = [cn for _, cn in levels if N.key(cn or "") not in written_cols]
+        if missing:
+            raise ContractError(f"{t}: hierarchy {h} needs column(s) {', '.join(missing)}, which the made-up model "
+                                "doesn't have")
+        own = hp.get(h) or {}
+        L += doc_lines(own.get("doc"), 1) + [f"\thierarchy {q(h)}", f"\t\tlineageTag: {tag(t, 'h', h)}"]
+        L += P.write("hierarchy", own.get("props"), 2, skip={"lineageTag"}) + [""]
+        for lv, cn in levels:
+            lp = (own.get("levels") or {}).get(lv)
+            L += doc_lines((lp or {}).get("doc"), 2) + [f"\t\tlevel {q(lv)}", f"\t\t\tlineageTag: {tag(t, 'h', h, lv)}"]
+            L += (P.write("level", lp["props"], 3, skip={"lineageTag"}) if lp else [f"\t\t\tcolumn: {q(cn)}"])
+            L.append("")
+    return L
 
 
 def table_tmdl(c, g, t, vals):
     tb, sl = c["tables"][t], g["slice"][t]
     planned = g.get("plannedMeasures", {})
-    keys = {split_field(r[k])[1] for r in c["relationships"] for k in ("from", "to") if split_field(r[k])[0] == t}
-    L = [f"table {q(t)}"] + (["\tisHidden"] if tb.get("hidden") else []) + [f"\tlineageTag: {tag(t)}"]
-    if tb.get("dataCategory"):
-        L.append(f"\tdataCategory: {tb['dataCategory']}")  # v1.13.5: still marked as a date table
-    L.append("")
-    if tb.get("calculationGroup"):
-        return calc_group_tmdl(t, tb, L)
+    L = doc_lines(tb.get("doc"), 0) + [f"table {q(t)}", f"\tlineageTag: {tag(t)}"]
+    L += P.write("table", tb.get("props"), 1, skip={"lineageTag"}) + [""]   # v1.13.12: every property as written
+    cg = tb.get("calculationGroup")
     dax = bool(tb.get("keepDax"))
+    own_rows = bool(cg) or dax                           # rows from the table's own DAX, not made up here
     data_cols = [x for x in sl["columns"] if not tb["columns"][x].get("expression")]
-    for x in (list(tb["columns"]) if dax else sl["columns"]):
-        col, typ = tb["columns"][x], tb["columns"][x]["type"]
-        body = fmt_expr(col.get("expression"), 3) if col.get("expression") else []
-        if len(body) == 1:                               # one line: on the column's line
-            L.append(f"\tcolumn {q(x)} = {body[0].strip()}")
-        elif body:                                       # v1.13.5: several lines: under it, never on its line
-            L += [f"\tcolumn {q(x)} ="] + body
-        else:
-            L.append(f"\tcolumn {q(x)}")
-        if typ not in DAX_TYPE:                          # v1.13.11: never a guessed type (the slice stops first)
-            raise ContractError(f"{t}[{x}]: no data type to write ({typ!r}); the model script must state it")
-        summ = col.get("summarizeBy") or ('sum' if typ in ('int64', 'double', 'decimal') and x not in keys else 'none')
-        L += [f"\t\tdataType: {typ}", f"\t\tlineageTag: {tag(t, x)}", f"\t\tsummarizeBy: {summ}"]
-        if col.get("dataCategory"):
-            L.append(f"\t\tdataCategory: {col['dataCategory']}")
-        if typ == "dateTime" and not col.get("formatString"):
-            L.append("\t\tformatString: m/d/yyyy")           # v1.12: dates as 4/21/2025, not with 12:00:00 AM
-        elif col.get("formatString"):
-            L.append(f"\t\tformatString: {tmdl_value(col['formatString'])}")
-        if dax and not col.get("expression"):
-            L.append(f"\t\tsourceColumn: {col.get('sourceColumn') or '[' + x + ']'}")
-        elif not col.get("expression"):
-            L.append(f"\t\tsourceColumn: [{x}]")
-        if col.get("sortBy"):
-            L.append(f"\t\tsortByColumn: {q(col['sortBy'])}")
-        if col.get("isKey"):                             # v1.13.11: marked only where the real model marks it
-            L.append("\t\tisKey")
-        if col.get("hidden"):
-            L.append("\t\tisHidden")
-        if col.get("groupBy"):                           # v1.13.7: a field parameter, copied as is
-            L += ["", "\t\trelatedColumnDetails", f"\t\t\tgroupByColumn: {q(col['groupBy'])}"]
-        if col.get("parameterMetadata"):
-            L += ["", f"\t\textendedProperty ParameterMetadata = {col['parameterMetadata'].strip()}"]
-        if col.get("annotations"):                       # v1.13.11: as written
-            L += [""] + [f"\t\tannotation {q(k)} = {v}" for k, v in col["annotations"].items()]
-        L.append("")
-    written_cols = {N.key(x) for x in (list(tb["columns"]) if dax else sl["columns"])}
-    for h, levels in (tb.get("hierarchies") or {}).items():   # v1.13.11: hierarchies as written
-        if all(N.key(cn or "") in written_cols for _, cn in levels):
-            L += [f"\thierarchy {q(h)}", f"\t\tlineageTag: {tag(t, 'h', h)}", ""]
-            for lv, cn in levels:
-                L += [f"\t\tlevel {q(lv)}", f"\t\t\tlineageTag: {tag(t, 'h', h, lv)}", f"\t\t\tcolumn: {q(cn)}", ""]
+    cols = list(tb["columns"]) if own_rows else sl["columns"]
+    for x in cols:
+        L += column_lines(t, x, tb["columns"][x], generated=not own_rows)
+    L += hierarchy_lines(t, tb, {N.key(x) for x in cols})
     prepared = {N.key(x) for x in list(g.get("prepared", [])) + list(g.get("reportMeasures") or {})}
     # planned measures bind prepare moved to the report, and v1.13.9 report-level measures: never in the model
     for m in sl["measures"]:
         if N.key(m) in prepared and m not in tb["measures"]:
             continue
         L += measure_lines(m, tb["measures"].get(m, planned.get(m)), m not in tb["measures"])
+    if cg:                                               # v1.13.7: a calculation group's own partition
+        return "\n".join(L + [f"\tpartition {q(t)} = calculationGroup", "\t\tmode: import", ""])
     if not data_cols:                                   # a measures-only table: one hidden column, no rows (v1.13.11)
         L += ["\tcolumn _", "\t\tdataType: string", "\t\tisHidden", f"\t\tlineageTag: {tag(t, '_')}",
               "\t\tsummarizeBy: none", "\t\tsourceColumn: [_]", "",
               f"\tpartition {q(t)} = calculated", "\t\tmode: import",
               f"\t\tsource = {MEASURES_ONLY_SOURCE}", ""]
-        return "\n".join(L + table_annotations(tb))
+        return "\n".join(L)
     if dax:                                             # v1.13.5: the table's own DAX, as the model has it
         body = fmt_expr(tb["expression"], 4)
         L += [f"\tpartition {q(t)} = calculated", "\t\tmode: import"]
         L += ([f"\t\tsource = {body[0].strip()}"] if len(body) == 1 else ["\t\tsource ="] + body)
-        return "\n".join(L + [""] + table_annotations(tb))
+        return "\n".join(L + [""])
     types = [tb["columns"][x]["type"] for x in data_cols]
     n = len(vals[data_cols[0]])
     L += [f"\tpartition {q(t)} = calculated", "\t\tmode: import", "\t\tsource =", "\t\t\t\tDATATABLE ("]
@@ -1084,16 +1104,10 @@ def table_tmdl(c, g, t, vals):
     for k in range(n):
         row = ", ".join(dax_value(vals[x][k], ty) for x, ty in zip(data_cols, types))
         L.append(f"\t\t\t\t\t\t{{ {row} }}" + ("," if k < n - 1 else ""))
-    return "\n".join(L + ["\t\t\t\t\t}", "\t\t\t\t)", ""] + table_annotations(tb))
+    return "\n".join(L + ["\t\t\t\t\t}", "\t\t\t\t)", ""])
 
 
 MEASURES_ONLY_SOURCE = 'FILTER ( ROW ( "_", "" ), FALSE () )'      # v1.13.11: a string column and no rows
-
-
-def table_annotations(tb):
-    """v1.13.11: a table's annotations as the real model writes them (source text never: synth.kept_annotations)."""
-    ann = tb.get("annotations") or {}
-    return [f"\tannotation {q(k)} = {v}" for k, v in ann.items()] + ([""] if ann else [])
 
 
 AUTO_COLS = [("Year", "int64", "YEAR ( [Date] )", None), ("MonthNo", "int64", "MONTH ( [Date] )", None),
@@ -1125,37 +1139,6 @@ def auto_date_tmdl(ref, spec):
     return "\n".join(L)
 
 
-def calc_group_tmdl(t, tb, L):
-    """v1.13.7: a calculation group as the model has it: precedence, items (DAX, ordinal, format string), its two
-    columns, the calculationGroup partition."""
-    cg = tb["calculationGroup"]
-    L += ["\tcalculationGroup", f"\t\tprecedence: {cg.get('precedence', 0)}", ""]
-    for i in cg.get("items", []):
-        body = fmt_expr(i["expression"], 4)
-        if len(body) == 1:
-            L.append(f"\t\tcalculationItem {q(i['name'])} = {body[0].strip()}")
-        else:
-            L += [f"\t\tcalculationItem {q(i['name'])} ="] + body
-        if "ordinal" in i:
-            L.append(f"\t\t\tordinal: {i['ordinal']}")
-        if i.get("formatString"):
-            fb = fmt_expr(i["formatString"], 5)
-            L += ([f"\t\t\tformatStringDefinition = {fb[0].strip()}"] if len(fb) == 1
-                  else ["\t\t\tformatStringDefinition ="] + fb)
-        L.append("")
-    for x, col in tb["columns"].items():
-        L += [f"\tcolumn {q(x)}", f"\t\tdataType: {col['type'] if col['type'] in DAX_TYPE else 'string'}",
-              f"\t\tlineageTag: {tag(t, x)}", "\t\tsummarizeBy: none",
-              f"\t\tsourceColumn: {(col.get('sourceColumn') or x).strip('[]')}"]
-        if col.get("sortBy"):
-            L.append(f"\t\tsortByColumn: {q(col['sortBy'])}")
-        if col.get("hidden"):
-            L.append("\t\tisHidden")
-        L.append("")
-    L += [f"\tpartition {q(t)} = calculationGroup", "\t\tmode: import", ""]
-    return "\n".join(L)
-
-
 def rel_props(r):
     """v1.13.5: a relationship's settings as the real model has them: both-way filtering, inactive, cardinality."""
     L = []
@@ -1170,6 +1153,86 @@ def rel_props(r):
     if r.get("joinOnDate"):                             # v1.13.11: a date-part-only join, as the model has it
         L.append(f"\tjoinOnDateBehavior: {r['joinOnDate']}")
     return L
+
+
+def database_tmdl(c):
+    """v1.13.12: the database's properties as the script writes them; the kit's tested level when it states none."""
+    L = ["database"] + P.write("database", c.get("databaseProps"), 1)
+    if not any(p["key"] == "compatibilityLevel" for p in c.get("databaseProps") or []):
+        L.append(f"\tcompatibilityLevel: {P.KIT_ADDS[('database', 'compatibilityLevel')][0]}")   # synthprops.KIT_ADDS
+    return "\n".join(L) + "\n"
+
+
+def model_tmdl(c, calc_groups=False):
+    """v1.13.12: the model's properties as the script writes them (annotations as model.tmdl writes them, after
+    it), plus synthprops.KIT_ADDS where the script states none."""
+    mp = c.get("modelProps") or []
+    have = {p["key"] for p in mp}
+    own = [p for p in mp if not p["key"].startswith("annotation ")]
+    ann = [p for p in mp if p["key"].startswith("annotation ")]
+    L = ["model Model"] + P.write("model", own, 1)
+    for k in ("culture", "defaultPowerBIDataSourceVersion"):
+        if k not in have:
+            L.append(f"\t{k}: {P.KIT_ADDS[('model', k)][0]}")
+    if calc_groups and "discourageImplicitMeasures" not in have:
+        L.append("\tdiscourageImplicitMeasures")
+    L.append("")
+    for p in P.write("model", ann, 0):
+        L += [p] + ([""] if p and not p.startswith(("\t", " ")) else [])
+    return "\n".join(L).rstrip("\n") + "\n"
+
+
+FN_CALL = r"(?<![\w.'\]])({})\s*\("
+
+
+def called_functions(c, g):
+    """v1.13.12: the names of the model's own DAX functions that the made-up model calls (from its measures,
+    calculated columns, DAX tables, calculation items and DAX properties), and the functions those call."""
+    defs = c.get("functionDefs") or {}
+    if not defs:
+        return []
+    texts = []
+    for t, e in (g.get("slice") or {}).items():
+        tb = c["tables"].get(t) or {}
+        texts.append(tb.get("expression") or "")
+        texts += [json.dumps(p["lines"]) for p in tb.get("props") or []]
+        for x in (list(tb.get("columns") or {}) if tb.get("keepDax") or tb.get("calculationGroup") else e["columns"]):
+            col = tb["columns"].get(x) or {}
+            texts += [col.get("expression") or ""] + [json.dumps(p["lines"]) for p in col.get("props") or []]
+        for m in e["measures"]:
+            ms = tb.get("measures", {}).get(m) or (g.get("plannedMeasures") or {}).get(m) or {}
+            texts += [ms.get("expression") or ""] + [json.dumps(p["lines"]) for p in ms.get("props") or []]
+    pat = re.compile(FN_CALL.format("|".join(re.escape(n) for n in sorted(defs, key=len, reverse=True))), re.I)
+    found, todo = [], list(texts)
+    while todo:
+        for m in pat.finditer(todo.pop()):
+            name = next(n for n in defs if n.casefold() == m.group(1).casefold())
+            if name not in found:
+                found.append(name)
+                todo.append("\n".join(defs[name]["lines"]))
+    return [n for n in defs if n in found]
+
+
+def U_has_kit(f):
+    """A functions.tmdl that holds the kit's own UDF blocks (pbik udf install), which udf.write_functions keeps."""
+    from . import udf as U
+    return any(v.get("kit") for v in U.model_functions(f.parent).values())
+
+
+def left_out_lines(c, fdefs):
+    """v1.13.12: what the made-up model leaves out on purpose (synthprops.EXCEPTIONS), said, never silent."""
+    out = []
+    words = {"role": "row-level security role", "perspective": "perspective", "cultureInfo": "culture (Q&A wording, "
+             "translations)", "expression": "Power Query query or parameter", "dataSource": "data source",
+             "queryGroup": "query folder"}
+    for k, names in (c.get("leftOut") or {}).items():
+        if names:
+            out.append(f"left out on purpose: {len(names)} {words.get(k, k)}(s): "
+                       f"{P.EXCEPTIONS.get(('model', k), '')}")
+    unused = [n for n in c.get("functionDefs") or {} if n not in fdefs]
+    if unused:
+        out.append(f"left out on purpose: {len(unused)} DAX function(s) nothing in the made-up model calls")
+    return out
 
 
 def write_text(f, text):
@@ -1227,6 +1290,10 @@ def generate(root, name, out_folder=None, notes=None):
     """Write <name>.SemanticModel from the approved contract and generate.json. Returns the folder. `notes` collects
     plain lines about what the kit set (month order)."""
     c = load_contract(root)
+    if int(c.get("version") or 1) < 2:                # v1.13.12: copy by default needs every property recorded
+        raise ContractError("the contract was made by an older kit, which didn't record every property of the model "
+                            "(number formats, descriptions, folders, ...): make the contract again (pbik synth "
+                            "contract) and approve it, so nothing is left out")
     g = read_json(specs(root) / "generate.json")
     if not g or "slice" not in g:
         raise ContractError("no slice: run `pbik synth slice <layout.json>` first")
@@ -1255,14 +1322,22 @@ def generate(root, name, out_folder=None, notes=None):
     d = folder / "definition"
     (d / "tables").mkdir(parents=True, exist_ok=True)
     write_text(folder / "definition.pbism", json.dumps({"version": "4.2", "settings": {}}, indent=2) + "\n")
-    write_text(d / "database.tmdl", "database\n\tcompatibilityLevel: 1606\n")
+    write_text(d / "database.tmdl", database_tmdl(c))
     autos = g.get("autoDates") or {}
     tables = sorted(set(g["slice"]) | {a["table"] for a in autos.values()})
     cgs = any((c["tables"].get(t) or {}).get("calculationGroup") for t in g["slice"])
-    write_text(d / "model.tmdl", "model Model\n\tculture: en-US\n\tdefaultPowerBIDataSourceVersion: powerBI_V3\n"
-               + ("\tdiscourageImplicitMeasures\n" if cgs else "") + "\n"
+    write_text(d / "model.tmdl", model_tmdl(c, cgs) + "\n"
                f"annotation {DC.SYNTH_MARK} = {chash}\n\nannotation {PLAN_MARK} = {plan_stamp(g)}\n\n"
                + "".join(f"ref table {q(t)}\n" for t in tables))
+    fdefs = called_functions(c, g)                    # v1.13.12: the model's own DAX functions the slice calls
+    ff = d / "functions.tmdl"
+    if fdefs:
+        write_text(ff, "\n\n".join("\n".join(P.retag(P.node_of(c["functionDefs"][n]), "function").lines(0))
+                                   for n in fdefs) + "\n")
+    elif ff.exists() and not U_has_kit(ff):
+        ff.unlink()
+    if notes is not None:
+        notes.extend(left_out_lines(c, fdefs))
     written = set()
     auto_by_table = {a["table"]: ref for ref, a in autos.items()}
     for t in tables:
@@ -1277,8 +1352,11 @@ def generate(root, name, out_folder=None, notes=None):
     for r in c["relationships"]:
         (ft, fc), (tt, tc) = split_field(r["from"]), split_field(r["to"])
         if ft in g["slice"] and tt in g["slice"]:
-            rels += [f"relationship {tag('rel', r['from'], r['to'])}"] + rel_props(r) + [
-                f"\tfromColumn: {q(ft)}.{q(fc)}", f"\ttoColumn: {q(tt)}.{q(tc)}", ""]
+            rels.append(f"relationship {tag('rel', r['from'], r['to'])}")
+            if "props" in r:                          # v1.13.12: every property as written
+                rels += P.write("relationship", r["props"], 1) + [""]
+            else:
+                rels += rel_props(r) + [f"\tfromColumn: {q(ft)}.{q(fc)}", f"\ttoColumn: {q(tt)}.{q(tc)}", ""]
     for ref, a in autos.items():                      # v1.13.11: each date column to its hidden date table
         ft, fc = split_field(ref)
         rels += [f"relationship {tag('rel', ref, a['table'])}", f"\tjoinOnDateBehavior: {a['joinOnDate']}",
@@ -1314,7 +1392,8 @@ def refusal(errors):
 
 
 PLAN_MARK = "PBIK_SynthPlan"
-GEN_VERSION = 18                                  # raise when the made-up rows change (17: v1.13.9, 18: v1.13.11)
+GEN_VERSION = 19                                  # raise when the made-up rows change (17: v1.13.9, 18: v1.13.11,
+                                                  # 19: v1.13.12, every property copied)
 
 
 PLAN_KEYS = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "contractHash", "prepared",

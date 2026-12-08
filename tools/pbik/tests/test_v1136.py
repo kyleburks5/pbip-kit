@@ -212,8 +212,20 @@ class InputRoutes(Tmp):
 
 
 def json_of(x):
+    """v1.13.12: properties recorded as written compare as what is copied: order-free, EXCEPTIONS aside (a form that
+    writes them in another order, or a lineageTag the bim form leaves out, says the same)."""
     import json
-    return json.dumps(x, sort_keys=True)
+    from pbikit import synthprops as P
+
+    def norm(v):
+        if isinstance(v, dict):
+            return {k: (sorted(" ".join(" ".join(p["lines"]).split()) for p in w
+                               if not P.excepted("*", P.node_of(p)) and P.node_of(p).kw != "lineageTag")
+                        if k == "props" else norm(w)) for k, w in v.items()}
+        if isinstance(v, list):
+            return [norm(w) for w in v]
+        return v
+    return json.dumps(norm(x), sort_keys=True)
 
 
 TOGGLE_SCRIPT = """createOrReplace

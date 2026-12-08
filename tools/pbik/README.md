@@ -1,4 +1,4 @@
-# pbik 0.41.0
+# pbik 0.42.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -801,6 +801,12 @@ entity data) keeps an option or toggle table's exact rows and order: approve pri
 for `KEEP <n>` (n = rows kept), then stores them in the contract (covered by the approval hash); `synth generate`
 writes them as they are.
 
+### `synth props` (v1.13.12)
+
+Prints the property inventory as a table: for each object kind (database, model, table, column, measure,
+hierarchy, level, relationship, ...) every property the kit knows, whether `synth contract` reads it, `synth generate`
+copies it and the mirror check compares it, and, where not, the reason from synthprops.EXCEPTIONS. Read-only.
+
 ### `synth slice <layout.json>`, `synth generate <Name>`, `synth verify <Name>.SemanticModel`
 
 `slice` (approved contract only) writes generate.json `slice`: every field layout.json names, the measures they need
@@ -827,8 +833,23 @@ hidden placeholder column and no rows. A calculated lookup's extra row ("Others"
 is renamed, said), and the measure check picks a member and the extra row.
 
 `synth generate` keeps a month name's sort-by column only where the real model has one (v1.13.11; before, it added
-one): a text Month column without one is said to sort A to Z, as in the real model. Number measures without a format get one with thousands separators
-(`#,0`, averages `#,0.00`), and a whole-number or decimal format without separators gets them (`0` -> `#,0`).
+one): a text Month column without one is said to sort A to Z, as in the real model. The kit's own planned measures
+without a format get one with thousands separators (`#,0`, averages `#,0.00`), and a whole-number or decimal format
+without separators gets them (`0` -> `#,0`). A real model measure keeps exactly the format it has, or none (v1.13.12).
+
+v1.13.12, copy by default (pbikit/synthprops.py): the contract (version 2) records every property of every table,
+column, measure, hierarchy, level, relationship, the model and the database as the script writes it (`///`
+descriptions too), and `synth generate` writes them back as written. Only the EXCEPTIONS list in synthprops.py is left
+out, each with its reason (lineage tags, which the kit writes itself; the query partition, replaced by the made-up
+rows; query and connection text; roles, perspectives, cultures, expressions and data sources at model level; what
+lies outside the slice; functions nothing calls), and the made-up model's own additions are KIT_ADDS (a calculated
+partition's column sources, the compatibility level when the script has none). A property the kit doesn't know is
+copied as written and said. A copied property that points at a column (sort-by, group-by, a hierarchy level, a
+variation) pulls that column into the slice, or stops and names it when the script doesn't have it. A contract made by
+an older kit is refused: make it again and approve it. DAX functions the made-up model calls are copied to
+functions.tmdl; the others are listed as left out. `pbik synth props` prints the inventory: every property per object
+kind, whether it is read, copied and compared, and why not. The mirror check compares every property of every object
+against the script, read again on its own, and names the table, column and property of each difference.
 
 v1.13.5: the made-up model copies the real structure exactly and only invents values. Every table the report uses plus
 what it depends on (bridge tables on relationship paths, tables measures and calculated columns read), every

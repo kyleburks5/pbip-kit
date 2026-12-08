@@ -19,11 +19,11 @@ docs/lessons/README.md.
 | D-10 | Pass a measure to a UDF as an expression when it is worked out per month | – |
 | D-11 | Test a function with a metric and a period that have data | – |
 | D-12 | Headline measures work in the current filters and are never blank | the live-headline pattern's checks (a DAX query per audit state, including a slicer on another column and the empty case); kit visuals use `count()` (kit/words.ts) |
-| D-13 | The made-up model keeps every type the model script states | the mirror check after `pbik synth generate` (types and joins against the script); the slice stops on an unknown type |
+| D-13 | The made-up model copies every property the model script writes | pbikit/synthprops.py (EXCEPTIONS; `pbik synth props` lists every property); tests/test_v11312.py |
 | D-14 | Automatic date tables become one hidden date table per date column a visual uses | the mirror check (the join must be datePartOnly); tests/test_v11311.py |
 | D-15 | A measures-only table gets one hidden placeholder column and no rows | the mirror check (the placeholder is the only extra column allowed); tests/test_v11311.py |
 | D-16 | A calculated lookup with an extra row holds each member once | `pbik synth make` (the rename is said; the selections check picks both); tests/test_v11311.py |
-| D-17 | A calculated table's column source is copied exactly as Desktop wrote it | the mirror check (a kept DAX table's column sources against the script) |
+| D-17 | The mirror check compares every property against the model script | pbikit/synthmirror.py after generate, make and verify; tests/test_v11312.py (any one property removed is named) |
 <!-- /lessons:index -->
 
 ## D-01 Test new DAX query-scoped first
@@ -107,11 +107,16 @@ docs/lessons/README.md.
   column and the empty case); kit visuals use `count()` (kit/words.ts)
 - **Source:** v1.11 Desktop review, 2026-11-17
 
-## D-13 The made-up model keeps every type the model script states
-- **Rule:** Copy each column's type as written; work out a missing one from where the column comes from, else stop and name it.
-- **Why:** a bridge table's date key made text broke its join to the dates, and a copied date table's untyped dates became text.
-- **Enforced by:** the mirror check after `pbik synth generate` (types and joins against the script); the slice stops on an unknown type
-- **Source:** v1.13.11 fixtures A and B (a bridge table, a hidden template date table and its copy), Desktop 2026-12-08
+## D-13 The made-up model copies every property the model script writes
+- **Rule:** Copy every property of every object as written (types, formats, descriptions, folders, column sources, ...);
+  leave out only what the one EXCEPTIONS list names, each with its reason; copy an unknown property and say so; pull
+  in what a copied property points at, or stop and name it; never invent one (a missing type is worked out from where
+  the column comes from, else the slice stops and names it).
+- **Why:** a fixed list of properties dropped the rest: three `#,0` columns lost their format, and calculation-group
+  formats, descriptions and folders went missing; a calculated table's column source rewritten as `[Member]` made
+  Desktop refuse the model, and a date key made text broke its join.
+- **Enforced by:** pbikit/synthprops.py (EXCEPTIONS; `pbik synth props` lists every property); tests/test_v11312.py
+- **Source:** v1.13.11 fixtures A, B and E; v1.13.12 kitchen sink and three-column fixtures, Desktop 2026-12-08
 
 ## D-14 Automatic date tables become one hidden date table per date column a visual uses
 - **Rule:** Never copy the automatic date/time tables; add one hidden date table per date a visual's levels use, joined on the date part.
@@ -131,8 +136,10 @@ docs/lessons/README.md.
 - **Enforced by:** `pbik synth make` (the rename is said; the selections check picks both); tests/test_v11311.py
 - **Source:** v1.13.11 fixture E, Desktop 2026-12-08
 
-## D-17 A calculated table's column source is copied exactly as Desktop wrote it
-- **Rule:** Keep a calculated table column's `sourceColumn` as the script writes it (`Fact Table[Member]` for a column taken as is).
-- **Why:** written `[Member]` or `'Fact Table'[Member]`, Desktop refused the model: "relationship uses an invalid column".
-- **Enforced by:** the mirror check (a kept DAX table's column sources against the script)
-- **Source:** v1.13.11 fixture E, Desktop 2026-12-08
+## D-17 The mirror check compares every property against the model script
+- **Rule:** After writing the made-up model, read the model script again on its own and compare every property of every
+  object (EXCEPTIONS and the kit's own marks aside); name the table, column and property of each difference.
+- **Why:** a check of a fixed list passes what it doesn't look at: on the kitchen-sink fixture the old output had 52
+  missing or changed properties and the old check found 1.
+- **Enforced by:** pbikit/synthmirror.py after generate, make and verify; tests/test_v11312.py (any one property removed is named)
+- **Source:** v1.13.12 kitchen-sink fixture, Desktop 2026-12-08

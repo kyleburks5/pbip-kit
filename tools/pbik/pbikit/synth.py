@@ -565,6 +565,9 @@ def build_contract(source, root=None, notes=None):
     model, roles, params, name = read_model(source)
     infer_types(model)
     auto = {t.name for t in model.tables.values() if is_auto_date(t)}   # v1.13.11: never copied as tables
+    from . import synthprops as P                     # v1.13.12: every property as written (copy by default)
+    pm = P.read(source)
+    unknown = list(pm.unknown)
     src = pathlib.Path(source)
     try:
         rel = str(src.resolve().relative_to(pathlib.Path(root or ".").resolve())).replace("\\", "/")
@@ -582,6 +585,22 @@ def build_contract(source, root=None, notes=None):
         part = t.partitions[0] if t.partitions else ["", "", 0]
         kind, srcx = (part[0] or "").lower(), part[1] or ""
         entry = {"columns": {}, "measures": {}}
+        tnode = pm.tables.get(t.name)
+        if tnode is not None:                          # v1.13.12: every property of the table as written
+            entry["props"] = P.props("table", tnode, unknown, t.name)
+            if tnode.doc:
+                entry["doc"] = list(tnode.doc)
+            hp = {}
+            for hn in tnode.children("hierarchy"):
+                hp[hn.name] = {"props": P.props("hierarchy", hn, unknown, f"{t.name} hierarchy {hn.name}"),
+                               "levels": {ln.name: dict({"props": P.props("level", ln, unknown, f"{t.name} level "
+                                                                                                f"{ln.name}")},
+                                                        **({"doc": list(ln.doc)} if ln.doc else {}))
+                                          for ln in hn.children("level")}}
+                if hn.doc:
+                    hp[hn.name]["doc"] = list(hn.doc)
+            if hp:
+                entry["hierarchyProps"] = hp
         rows = decode_enter_data(srcx) if kind == "m" else None
         entry["source"] = "enter-data" if rows is not None else "calculated" if kind == "calculated" else \
             "m" if kind == "m" else kind or "none"
@@ -615,6 +634,11 @@ def build_contract(source, root=None, notes=None):
                     col[k] = v
             if c.variation and N.find(auto, tmdl.split_ref(c.variation.get("defaultHierarchy", "") or "x.y")[0] or ""):
                 col["autoDate"] = True                 # v1.13.11: Power BI made a hidden date table for it
+            cnode = tnode.child("column", c.name) if tnode is not None else None
+            if cnode is not None:                      # v1.13.12: every property as written
+                col["props"] = P.props("column", cnode, unknown, f"{t.name}[{c.name}]")
+                if cnode.doc:
+                    col["doc"] = list(cnode.doc)
             entry["columns"][c.name] = col
         for m in t.measures.values():
             ms = {"expression": m.expression}
@@ -622,6 +646,11 @@ def build_contract(source, root=None, notes=None):
                          ("dataCategory", m.data_category)):
                 if v:
                     ms[k] = v
+            mnode = tnode.child("measure", m.name) if tnode is not None else None
+            if mnode is not None:                      # v1.13.12: every property as written
+                ms["props"] = P.props("measure", mnode, unknown, f"{t.name}[{m.name}]")
+                if mnode.doc:
+                    ms["doc"] = list(mnode.doc)
             entry["measures"][m.name] = ms
         if kind == "calculated":
             entry["expression"] = srcx
@@ -654,8 +683,21 @@ def build_contract(source, root=None, notes=None):
                 auto_cols[f"{f_[0]}[{f_[1]}]"] = {"joinOnDate": r.join_on_date} if r.join_on_date else {}
                 continue                               # v1.13.11: an automatic date table's join: said, not copied
             rels.append(rel_entry(r))
-    out = {"version": 1, "model": name, "source": rel, "tables": tables, "relationships": rels, "flags": flags,
+            rnode = P.find_relationship(pm, r)
+            if rnode is not None:                      # v1.13.12: every property as written
+                rels[-1]["props"] = P.props("relationship", rnode, unknown, "relationship "
+                                            f"{rels[-1]['from']} -> {rels[-1]['to']}")
+    out = {"version": 2, "model": name, "source": rel, "tables": tables, "relationships": rels, "flags": flags,
            "rules": [], "approval": None}
+    out["modelProps"] = [n.to_json() for n in pm.model if not (n.kw == "annotation" and P.source_text(n.value))]
+    out["databaseProps"] = [n.to_json() for n in pm.database]
+    left = {k: sorted(n.name or "" for n in v) for k, v in pm.objects.items() if k != "function"}
+    if left:                                           # v1.13.12: left out on purpose (synthprops.EXCEPTIONS), said
+        out["leftOut"] = left
+    if pm.objects.get("function"):                     # the model's own DAX functions, as written
+        out["functionDefs"] = {n.name: {"lines": n.lines(0)} for n in pm.objects["function"]}
+    for x in unknown:                                  # copied as written all the same
+        (notes or (lambda *a: None))(f"{x}: a property the kit doesn't know yet; copied as written")
     if auto or str(model.annotations.get("__PBI_TimeIntelligenceEnabled", "")).strip() == "1":
         out["autoDateTime"] = {"enabled": str(model.annotations.get("__PBI_TimeIntelligenceEnabled", "")).strip()
                                == "1", "tablesLeftOut": len(auto), "columns": auto_cols}
@@ -1245,6 +1287,28 @@ def slice_contract(c, layout, planned=None, deps=None, used=None):
                 sb = cols.get(cn, {}).get("sortBy")
                 if sb and N.find(cols, sb) and N.find(cols, sb) not in out[col_owner]["columns"]:
                     out[col_owner]["columns"].append(N.find(cols, sb))
+                todo += _prop_refs(ix, cols.get(cn, {}).get("props"), col_owner, out, f"{col_owner}[{cn}]")
+        for t in list(out):                         # v1.13.12: what the copied properties point at stays in the slice
+            tb = c["tables"].get(t) or {}
+            if (t, None) not in done_cols:
+                done_cols.add((t, None))
+                grew = True
+                todo += _prop_refs(ix, tb.get("props"), t, out, t)
+                for h, levels in (tb.get("hierarchies") or {}).items():
+                    for _, cn in levels:
+                        hit = ix.column(t, cn or "")
+                        if not hit[1]:
+                            raise ContractError(f"{t}: hierarchy {h} has a level on column {cn}, which the model "
+                                                "script doesn't have, so I stopped")
+                        if hit[1] not in out[t]["columns"]:
+                            out[t]["columns"].append(hit[1])
+                    hp = (tb.get("hierarchyProps") or {}).get(h) or {}
+                    todo += _prop_refs(ix, hp.get("props"), t, out, f"{t} hierarchy {h}")
+            for m in out[t]["measures"]:
+                if (t, "measure", m) not in done_cols and m in (tb.get("measures") or {}):
+                    done_cols.add((t, "measure", m))
+                    grew = True
+                    todo += _prop_refs(ix, tb["measures"][m].get("props"), t, out, f"[{m}]")
         for t in bridge_tables(c, out):              # tables on the relationship path between two used tables
             out.setdefault(t, {"columns": [], "measures": []})
             grew = True
@@ -1272,6 +1336,27 @@ def slice_contract(c, layout, planned=None, deps=None, used=None):
         for k in ("columns", "measures"):            # contract order, so files don't move between runs
             e[k].sort(key=lambda x: order.index(x) if x in order else len(order))
     return {t: out[t] for t in sorted(out)}, list(dict.fromkeys(missing))
+
+
+def _prop_refs(ix, plist, home, out, where):
+    """v1.13.12: the columns a copied property points at (sortByColumn, groupByColumn, a level's or a calendar's
+    column, ...), added to the slice `out`; the DAX it holds (a format string expression, detail rows) read for
+    references like any measure's. A column that isn't in the model stops, naming the property: a property is never
+    dropped because what it points at isn't there."""
+    from . import synthprops as P
+    cols, dax = P.references(plist, home)
+    todo = []
+    for t, cn in cols:
+        tt, hit = ix.column(t, cn)
+        if not hit:
+            raise ContractError(f"{where}: a property points at {t}[{cn}], which the model script doesn't have (or is "
+                                "one of Power BI's own date tables), so I stopped rather than drop it")
+        e = out.setdefault(tt, {"columns": [], "measures": []})
+        if hit not in e["columns"]:
+            e["columns"].append(hit)
+    for expr in dax:
+        todo += _expr_refs(ix, expr, out, home=home)
+    return todo
 
 
 def bridge_tables(c, used):

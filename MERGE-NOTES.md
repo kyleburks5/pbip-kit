@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.11
+# Merge notes: v1.5 to v1.13.12
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,38 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.12 (pbik 0.42.0): the made-up model copies every property
+
+A general core fix, proven on made-up fixtures (generic names, no real data), each shown failing on v1.13.11 first
+and then opened in Desktop 2.160.1151.0.
+
+**Changed**
+- Copy by default (pbikit/synthprops.py): `synth contract` records every property of every table, column, measure,
+  hierarchy, level, relationship, the model and the database as the script writes it, descriptions too (contract
+  version 2), and `synth generate` writes them back as written. Before, a fixed list was copied: formats were lost
+  when a contract came from an older kit (three `#,0` columns), calculation-group formats, descriptions, display
+  folders, KPIs, detail rows, dynamic formats, calendars and DAX functions were dropped, and some properties were
+  invented (a date format, summarize-by, measure formats).
+- One EXCEPTIONS list says what is left out and why (lineage tags, the query partition, query and connection text,
+  model-level roles, perspectives, cultures, expressions and data sources, what lies outside the slice, functions
+  nothing calls). A property the kit doesn't know is copied as written and said. A property that points at a column
+  pulls it into the slice, or stops and names it.
+- The mirror check compares every property against the script, read again on its own, and names table, column and
+  property. On the kitchen-sink fixture the old output had 52 findings under the new check and 1 under the old one.
+- `pbik synth props` prints the inventory: every property per object kind, read, copied, compared, or why not.
+- The kit's own planned measures still get thousands separators; a real measure keeps exactly its own format.
+
+**Copilot**: no CLAUDE.md, rules or command changes.
+
+**At work after the import**: an approved contract made by an older kit is refused with "make the contract again":
+run `pbik synth contract` and approve it again (it now carries every property). Made-up rows version 19: each
+project's made-up model is made again on its next use. Run /smoke (one card, one button slicer, one table) before
+building anything large.
+
+**Tests**: all suites (new suite v11312: every format kind, the three-column case, the kitchen sink, copy rules,
+any single property removed is named) and the regression suite. Lessons D-13 and D-17 rewritten (copy by default;
+the mirror check compares everything).
 
 ## v1.13.11 (pbik 0.41.0): the made-up model mirrors the real model script
 

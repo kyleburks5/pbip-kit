@@ -43,8 +43,9 @@ class Script:
                 L.append(T * 5 + f"sourceColumn: {src}")   # Desktop: Fact Table[Member] for a column taken as is
             L += [T * 5 + e for e in extra]
             L.append("")
-        for mname, expr in measures:
+        for mname, expr, *extra in measures:          # v1.13.12: optional extra lines (formatString, ...)
             L.append(T * 4 + f"measure {_q(mname)} = {expr}")
+            L += [T * 5 + e for e in (extra[0] if extra else [])]
             L.append("")
         for hname, levels in hierarchies:
             L.append(T * 4 + f"hierarchy {_q(hname)}")

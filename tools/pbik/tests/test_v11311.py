@@ -389,7 +389,8 @@ class MirrorCheck(Tmp):
         f = folder / "definition/relationships.tmdl"
         f.write_text(f.read_text(encoding="utf-8").replace("\tcrossFilteringBehavior: bothDirections\n", ""),
                      encoding="utf-8")
-        self.assertTrue(any("filter direction" in e for e in self.mirror(folder)))
+        errs = self.mirror(folder)                        # v1.13.12: every property, named
+        self.assertTrue(any("property crossFilteringBehavior missing" in e for e in errs), errs)
 
     def test_verify_fails_loudly_on_a_difference(self):
         _, folder = self.make("bridge")

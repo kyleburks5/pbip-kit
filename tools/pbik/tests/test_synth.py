@@ -104,7 +104,9 @@ class ContractTests(Tmp):
         c, out = S.contract(LIVE, self.root)
         self.assertEqual(sorted(c["tables"]), sorted(["Orders", "Calendar", "Area", "Member", "Plan Option",
                                                       "Unused Table", "_Measures"]))
-        self.assertEqual(c["tables"]["Orders"]["columns"]["Amount"], {"type": "decimal"})
+        amount = c["tables"]["Orders"]["columns"]["Amount"]          # v1.13.12: plus every property as written
+        self.assertEqual({k: v for k, v in amount.items() if k != "props"}, {"type": "decimal"})
+        self.assertIn("sourceColumn", [p["key"] for p in amount["props"]])
         self.assertEqual(c["tables"]["Calendar"]["columns"]["Month"]["sortBy"], "Month No")
         kinds = {(f["kind"], f["table"]) for f in c["flags"]}
         for k in (("enter-data", "Plan Option"), ("m-code", "Orders"), ("connection", "Orders"), ("rls", "Area"),

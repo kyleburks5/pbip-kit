@@ -475,6 +475,8 @@ def _main(argv=None):
     syr.add_argument("--why")
     syr.add_argument("--every", action="store_true")
     syr.add_argument("--root", default=".")
+    sys_.add_parser("props", help="v1.13.12: every property TMDL allows, and whether the made-up model copies and "
+                                  "the mirror check compares it (the exceptions, with their reasons)")
     sya = sys_.add_parser("approve", help="person-only: approve the contract and its resolutions")
     sya.add_argument("--by", required=True)
     sya.add_argument("--root", default=".")
@@ -1839,6 +1841,13 @@ def bind_cmd(args):
 def synth_cmd(args):
     from . import dataclass_ as DC, synth as S
     try:
+        if args.sub == "props":                                  # v1.13.12: the property inventory
+            from . import synthprops as P
+            print("| Object | Property | Read | Copied | Compared | Why not |")
+            print("| --- | --- | --- | --- | --- | --- |")
+            for row in P.inventory():
+                print("| " + " | ".join(row) + " |")
+            return 0
         if args.sub == "contract":
             c, out = S.contract(args.source, args.root, args.out, library=not args.no_library, notes=print)
             print(f"{out}: {len(c['tables'])} table(s), {len(c['relationships'])} relationship(s), "

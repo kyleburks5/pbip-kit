@@ -396,8 +396,10 @@ class PolishFixTests(Tmp):
         self.assertEqual(G.thousands("0.00"), "#,0.00")
         self.assertEqual(G.thousands("0.0%"), "0.0%")
         self.assertEqual(G.thousands("#,0"), "#,0")
-        self.assertIn("formatString: #,0", "\n".join(G.measure_lines("Orders Qty", {"expression": "1"}, False)))
-        self.assertNotIn("formatString", "\n".join(G.measure_lines("Returns Share %", {"expression": "1"}, False)))
+        # the kit's own planned measures get separators; v1.13.12: a real measure keeps exactly what the script has
+        self.assertIn("formatString: #,0", "\n".join(G.measure_lines("Orders Qty", {"expression": "1"}, True)))
+        self.assertNotIn("formatString", "\n".join(G.measure_lines("Returns Share %", {"expression": "1"}, True)))
+        self.assertNotIn("formatString", "\n".join(G.measure_lines("Orders Qty", {"expression": "1"}, False)))
 
     def test_month_sorts_by_month_number(self):
         from pbikit import synthgen as G

@@ -49,6 +49,18 @@ def _lines(text):
     return text.split("\n") if text and "\n" in text else text
 
 
+def _every_prop(e, table, column):
+    """v1.13.12: the column's other one-line properties (flags and `key: value`), as TMSL holds them, so the bim form
+    states what the script states (not a hand-picked list)."""
+    from pbikit import synthprops as P
+    tn = P.read(SCRIPT).tables.get(table)
+    cn = tn.child("column", column) if tn is not None else None
+    for k in (cn.kids if cn is not None else []):
+        if k.kw in e or k.kw in ("annotation", "lineageTag") or k.form not in ("flag", "value"):
+            continue
+        e[k.kw] = True if k.form == "flag" else tmdl.unquote_value(k.value)
+
+
 def bim_form(out):
     """<out>/model.bim: the same model as TMSL JSON, as a model.bim holds it."""
     model, roles, _, _ = S.read_model(SCRIPT)
@@ -71,10 +83,15 @@ def bim_form(out):
                     e[k] = v
             if c.annotations:
                 e["annotations"] = [{"name": k, "value": v} for k, v in c.annotations.items()]
+            if c.description:
+                e["description"] = c.description
+            _every_prop(e, t.name, c.name)                  # v1.13.12: every other property the script states
             cols.append(e)
         ms = []
         for m in t.measures.values():
             e = {"name": m.name, "expression": _lines(m.expression)}
+            if m.description:                               # v1.13.12: descriptions, as TMSL holds them
+                e["description"] = m.description
             for k, v in (("formatString", m.format_string), ("dataType", m.data_type),
                          ("dataCategory", m.data_category)):
                 if v:
@@ -82,6 +99,8 @@ def bim_form(out):
             ms.append(e)
         parts = [{"name": t.name, "source": {"type": p[0], "expression": _lines(p[1])}} for p in t.partitions]
         e = {"name": t.name, "columns": cols, "measures": ms, "partitions": parts}
+        if t.description:
+            e["description"] = t.description
         if t.data_category:
             e["dataCategory"] = t.data_category
         if t.hidden:                                    # v1.13.11: structure, as a model.bim holds it

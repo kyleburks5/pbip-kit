@@ -294,7 +294,9 @@ def _desk_script(path, c):
     s = FX.Script("Desk")
     for t, tb in c["tables"].items():
         cols = [(n, col["type"], []) for n, col in tb["columns"].items()]
-        s.table(t, cols, calc=tb.get("expression") if tb["source"] == "calculated" else None)
+        ms = [(n, m["expression"], [f"formatString: {m['formatString']}"] if m.get("formatString") else [])
+              for n, m in tb.get("measures", {}).items()]     # v1.13.12: the measures too, with their formats
+        s.table(t, cols, ms, calc=tb.get("expression") if tb["source"] == "calculated" else None)
     for r in c["relationships"]:
         (ft, fc), (tt, tc) = (x.rstrip("]").split("[") for x in (r["from"], r["to"]))
         s.rel(ft, fc, tt, tc)
@@ -563,6 +565,8 @@ class MadeUpModelV1112(unittest.TestCase):
         self.root = pathlib.Path(tempfile.mkdtemp(prefix="pbik_synth1112_"))
         c, g = _desk_project(self.root)
         from pbikit import synth as S
+        c = S.build_contract(str(self.root / "desk.tmsl"), self.root)   # v1.13.12: as a project makes it, from the
+        c["source"] = "desk.tmsl"                                      # script (a hand-written one records no props)
         c["approval"] = {"by": "test", "hash": S.content_hash(c)}
         (self.root / "design" / "specs" / "contract.json").write_text(json.dumps(c), encoding="utf-8")
         lay = {"pages": {"P1": {}}, "visuals": [
