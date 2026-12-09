@@ -489,8 +489,8 @@ YEAR_RE = re.compile(r"\b(year|yr)\b", re.I)
 
 def date_table_key(c, t, cols, types, keys_to, facts=()):
     """v1.13.5: the date column a date table is built on (one row per day of the date range), or None: a dateTime
-    key other tables point at, or the date column of a table marked as a date table or named like one (Date,
-    Calendar, Dim Date), whatever its key is called."""
+    key other tables point at, or the date column of a table marked as a date table, whatever its key is called.
+    v1.13.14: never by the table's name (a query table named like a calendar may hold one row per plan month)."""
     dts = [x for x in cols if types[x] == "dateTime"]
     keyed = [x for x in dts if x in keys_to.get(t, ())]
     if keyed:
@@ -501,8 +501,7 @@ def date_table_key(c, t, cols, types, keys_to, facts=()):
     if not dts:
         return None
     tb = c["tables"].get(t) or {}
-    if (tb.get("dataCategory") or "").lower() == "time" or re.fullmatch(
-            r"(dim[ _]?)?(date|dates|calendar|period|time)([ _]?(dim|table))?", t.strip(), re.I):
+    if (tb.get("dataCategory") or "").lower() == "time":   # v1.13.14: marked as a date table, never by its name
         return next((x for x in dts if N.key(x) == "date"), dts[0])
     return None
 END_RE = re.compile(r"resolv|clos|end|finish|complet|ship|deliver", re.I)
@@ -580,10 +579,8 @@ def generate_values(c, g):
         tt, cc = split_field(f)
         trend.setdefault(tt, set()).add(cc)
     keys_to, keys_from = relations(c, sl)
-    across = [x for r in c.get("relationships") or [] if all(split_field(r[e])[0] in sl for e in ("from", "to"))
-              for x in [SL.cross_type(c, r)] if x]
-    if across:                                    # v1.13.11: types kept as written, so stop before any key is drawn
-        raise ContractError(refusal(across))
+    # v1.13.11: types kept as written. v1.13.14: a join across types is a hard error the load check lists with every
+    # other one (one list, before anything is written); its keys are still drawn from the one side, never stopped here
     facts = {ft for (ft, _) in keys_from}
     auto_facts = {split_field(k)[0] for k in g.get("autoDates") or {}}   # v1.13.11: its date joins aren't in the contract
     lits, _ = SV.filter_literals(c, SV.model_exprs(c, g), list(sl))
@@ -595,6 +592,7 @@ def generate_values(c, g):
     out, date_cols, row_weights, label_orders = {}, {}, {}, {}
     g.pop("_oversize", None)
     g.pop("_capped", None)
+    g.pop("_said", None)
     for t in sl:                                       # v1.13.5: DAX tables keep their DAX; their rows key the facts
         if c["tables"][t].get("keepDax") and not derived_from_made(c, g, t):   # v1.13.11: else after what it reads
             if oversize(c, g, t, out):
@@ -628,6 +626,9 @@ def generate_values(c, g):
             continue
         date_key = date_table_key(c, t, cols, types, keys_to, facts)
         is_fact = bool(hint.get("fact") or t in facts or t in auto_facts) and not date_key
+        map_of = None if hint.get("fact") or hint.get("rows") else map_table(c, g, t, cols, types, keys_from, keys_to)
+        if map_of:                                         # v1.13.14: a map is never sized like a fact
+            is_fact = False
         if is_fact and "trend" not in hint:               # v1.13.9: a gentle trend, so each year's totals differ
             hint = dict(hint, trend=DEFAULT_TREND)
         typed_in = script_rows(c, t)                       # v1.13.9: a typed-in table keeps about its own row count
@@ -667,6 +668,11 @@ def generate_values(c, g):
                 n = int(hint["rows"])
             elif typed_in:                            # v1.13.9: a typed-in map or lookup: its own row count
                 n = typed_in
+            elif map_of and map_of[0] in out:         # v1.13.14: a map: MAP_ROWS_PER_KEY rows per key of its lookup
+                n = MAP_ROWS_PER_KEY * len(next(iter(out[map_of[0]].values()), []))
+                g.setdefault("_said", []).append(
+                    f"{t}: a map (no numbers or dates of its own, no measure counts it): {MAP_ROWS_PER_KEY} made-up "
+                    f"rows per {map_of[0]} key, not a fact's rows")
             elif year_only:                           # v1.13.9: a year list (a disconnected year slicer): each year once
                 n = len(year_list(g))
             elif is_fact:                             # a fact table: rows per year of the date range (v1.12)
@@ -707,15 +713,21 @@ def generate_values(c, g):
                     vals[x] = [ymd(id_day(x, d)) if typ == "int64" else float(ymd(id_day(x, d))) for d in days]
                 else:
                     vals[x] = [str(ymd(id_day(x, d))) for d in days]
-            elif days and typ == "dateTime":
-                vals[x] = [date_part(x, d, typ) or id_day(x, d) for d in days]   # Month Start, Month End Date
-            elif days and date_part(x, days[0], typ) is not None:
-                vals[x] = [date_part(x, d, typ) for d in days]   # v1.13.9: of the column's own type
             elif (t, x) in keys_from and keys_from[(t, x)][0] in out:
+                # v1.13.14: the many side of a join copies the one side's keys before any date-part rule runs
                 tt_, tc_ = keys_from[(t, x)]
                 pool = out[tt_].get(tc_) or [None]
                 dcol = date_cols.get(tt_)
-                if typ == "dateTime":
+                parts = [date_part(x, d, typ) for d in days] if days else None
+                from .daxeval import jk
+                have = {jk(k) for k in pool} if parts else set()
+                if crossed(c, t, x, tt_, tc_):
+                    vals[x] = [None] * n               # v1.13.14: a join across types: blank, the load check says so
+                elif parts and all(p_ is not None and jk(p_) in have for p_ in parts):
+                    vals[x] = parts                    # v1.13.14: the day's own part, when it is one of the keys
+                elif days and typ != "dateTime":       # v1.13.14: else the one side's keys, never a made-up part
+                    vals[x] = [pool[k % len(pool)] for k in range(n)]
+                elif typ == "dateTime":
                     vals[x] = fact_keys(r, g, hint, pool, n, x)
                 elif dcol and dcol != tc_ and len(out[tt_].get(dcol, [])) == len(pool):
                     by_day = dict(zip(out[tt_][dcol], pool))  # a date ID key: the row's date, as the date table keys it
@@ -736,6 +748,10 @@ def generate_values(c, g):
                     for rank, i in enumerate(order):
                         w[i] = 1 / (rank + 1) ** 0.8
                     vals[x] = r.choices(pool, weights=w, k=n)
+            elif days and typ == "dateTime":
+                vals[x] = [date_part(x, d, typ) or id_day(x, d) for d in days]   # Month Start, Month End Date
+            elif days and date_part(x, days[0], typ) is not None:
+                vals[x] = [date_part(x, d, typ) for d in days]   # v1.13.9: of the column's own type
             elif x in keys_to.get(t, ()):
                 vals[x] = list(range(1, n + 1)) if typ in ("int64", "double", "decimal") else \
                     [str(k) for k in range(1, n + 1)] if numeric_partner(c, keys_from, t, x) else \
@@ -842,6 +858,38 @@ def with_times(c, g, keys_from, keys_to, out):
             r = rng(g.get("seed", 1), t, x, "time")
             cols[x] = [d if d is None else dt.datetime(d.year, d.month, d.day, r.randint(0, 23), r.choice((0, 15, 30, 45)))
                        for d in v]
+
+
+MAP_ROWS_PER_KEY = 2
+
+
+def map_table(c, g, t, cols, types, keys_from, keys_to):
+    """v1.13.14, read from the script: a table on the many side of a join whose own columns (not join keys) are all
+    text or true/false, with no date column, that no measure counts or sums: a map (store to group). Returns the
+    lookup its first key joins, as (table,), or None. A fact has numbers or dates of its own, or a measure reads it."""
+    mine = [(tt, x) for (ft, x), (tt, _) in keys_from.items() if ft == t]
+    if not mine:
+        return None
+    joined = {x for _, x in mine}
+    own = [x for x in cols if x not in joined and x not in keys_to.get(t, ())]
+    if any(types[x] == "dateTime" for x in cols) or any(types[x] not in ("string", "boolean") for x in own):
+        return None
+    pat = re.compile(r"(COUNTROWS|SUMX|AVERAGEX|COUNTX|MINX|MAXX|SUM|AVERAGE|COUNT|COUNTA|DISTINCTCOUNT|MIN|MAX)\s*"
+                     r"\(\s*(?:'" + re.escape(t.replace("'", "''")) + r"'|" + re.escape(t) + r")", re.I)
+    for tb in c["tables"].values():
+        for m in (tb.get("measures") or {}).values():
+            if pat.search(tmdl.strip_dax(m.get("expression") or "")[0]):
+                return None
+    for m in (g.get("plannedMeasures") or {}).values():
+        if pat.search(tmdl.strip_dax((m or {}).get("expression") or "")[0]):
+            return None
+    return (sorted(mine)[0][0],)
+
+
+def crossed(c, ft, fc, tt, tc):
+    """v1.13.14: True when the join ft[fc] -> tt[tc] is across types made-up keys can't match (synthload.cross_type):
+    a hard error the load check lists; its keys are left blank, never drawn in the wrong type."""
+    return SL.cross_type(c, {"from": f"{ft}[{fc}]", "to": f"{tt}[{tc}]"}) is not None
 
 
 def numeric_partner(c, keys_from, t, x):
@@ -1342,7 +1390,7 @@ def generate(root, name, out_folder=None, notes=None):
     if notes is not None:
         notes.extend(load["said"])
     if load["errors"]:
-        raise ContractError(refusal(load["errors"]))
+        raise ContractError(refusal(load["errors"], load.get("kinds")))
     d = folder / "definition"
     (d / "tables").mkdir(parents=True, exist_ok=True)
     write_text(folder / "definition.pbism", json.dumps({"version": "4.2", "settings": {}}, indent=2) + "\n")
@@ -1403,21 +1451,23 @@ def load_check(c, g, vals):
     res = SL.check(c, g, vals, g.get("_oversize"))
     said = [f"{t} was cut to {SL.cap(g):,} rows (it would have had {n:,}; the cap is maxTableRows)"
             for t, n in (g.get("_capped") or {}).items()]
+    said += list(dict.fromkeys(g.get("_said") or []))      # v1.13.14: what the kit decided (a map's rows), said
     said += res["notes"]
     line, slow = SL.open_size(res)
     said.append(line)
     return dict(res, said=said, slow=slow)
 
 
-def refusal(errors):
-    more = f" (and {len(errors) - 5} more)" if len(errors) > 5 else ""
-    return ("the made-up model wasn't written, because Desktop would refuse it: " + "; ".join(errors[:5]) + more
-            + ". Nothing changed on disk.")
+def refusal(errors, kinds=None):
+    """v1.13.14: every hard error in one list, with the counts, so none is found only after another is fixed."""
+    return ("the made-up model wasn't written, because Desktop would refuse it: " + SL.counts_line(errors, kinds)
+            + ": " + "; ".join(f"{k}) {x}" for k, x in enumerate(errors, 1)) + ". Nothing changed on disk.")
 
 
 PLAN_MARK = "PBIK_SynthPlan"
-GEN_VERSION = 19                                  # raise when the made-up rows change (17: v1.13.9, 18: v1.13.11,
-                                                  # 19: v1.13.12, every property copied)
+GEN_VERSION = 20                                  # raise when the made-up rows change (17: v1.13.9, 18: v1.13.11,
+                                                  # 19: v1.13.12, every property copied; 20: v1.13.14, keys copied
+                                                  # before date rules, map tables two rows per key)
 
 
 PLAN_KEYS = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "contractHash", "prepared",

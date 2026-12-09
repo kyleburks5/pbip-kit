@@ -65,7 +65,7 @@ enforces everything below.
 | D-10 | Pass a measure to a UDF as an expression when it is worked out per month | [dax.md](dax.md) | – |
 | D-11 | Test a function with a metric and a period that have data | [dax.md](dax.md) | – |
 | D-12 | Headline measures work in the current filters and are never blank | [dax.md](dax.md) | yes |
-| D-13 | The made-up model copies every property the model script writes | [dax.md](dax.md) | yes |
+| D-13 | The made-up model copies every property as written and is approved only if it l… | [dax.md](dax.md) | yes |
 | D-14 | Automatic date tables become one hidden date table per date column a visual uses | [dax.md](dax.md) | yes |
 | D-15 | A measures-only table gets one hidden placeholder column and no rows | [dax.md](dax.md) | yes |
 | D-16 | A calculated lookup with an extra row holds each member once | [dax.md](dax.md) | yes |

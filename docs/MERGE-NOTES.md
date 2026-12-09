@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.13
+# Merge notes: v1.5 to v1.13.14
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,35 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.14 (pbik 0.44.0): the made-up model's load check, rebuilt on a large model
+
+A general core fix, proven on made-up fixtures (generic names, no real data), each shown failing on v1.13.13 first
+and then opened in Desktop 2.160.1233.0, plus a 98-table scale rehearsal.
+
+**Changed**
+- Size estimate: a group-then-join is sized by the average matches per key and a grouping by its home table's rows
+  (a calculated table estimated at 96,000 rows built 10,447 in Desktop, under the new estimate of 16,000). A real
+  cross join is still refused. NATURALINNERJOIN and a map read through SELECTCOLUMNS are sized too.
+- Keys before dates: a many-side key copies the one side's keys before any date-part rule, and a table is a date table
+  only by its marking or a date join, never by its name (a calendar-named query table with month keys found none of
+  its 1,826 keys before; all now).
+- The slicer check compares only measures that depend on the slicer's field; a page with none says "couldn't be
+  checked" with a count, not "may not work".
+- Approval: every load problem is listed at once with counts; the approve step refuses while any is left, and the
+  approval window shows them with no Yes (only Close) and records "declined".
+- Sweep fixes: a query-loaded map table gets two rows per key (it was sized like a fact and refused); the type hint
+  fixer never puts text into a number or a one-side key; a cross-type join no longer stops the other checks.
+- Speed: the measure engine skips relationship work when no filter is set (the scale load check 340 s to 29 s).
+- Made-up rows version 20: existing made-up models are made again on next use (said first).
+
+**Copilot**: no CLAUDE.md, rules or command changes.
+
+**At work after the import**: nothing to redo; a made-up model refused before for size can now be made
+(`pbik synth make`). Run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: all suites (new suite v11314: size estimate, keys first, slicer check, won't-load approval, sweep fixes)
+and the regression suite (5 of 5 unchanged). Lesson D-13 updated (no new lesson; dax.md shorter).
 
 ## v1.13.13 (pbik 0.43.0): join keys across number types
 

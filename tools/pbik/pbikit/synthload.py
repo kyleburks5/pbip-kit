@@ -156,25 +156,36 @@ def _est(c, g, node, vals, env, home):
     sub = lambda a: _est(c, g, a, vals, env, home)          # noqa: E731
     if fn in ("FILTER", "CALCULATETABLE", "KEEPFILTERS", "RELATEDTABLE", "ADDCOLUMNS", "SELECTCOLUMNS",
               "INTERSECT", "EXCEPT", "TREATAS", "ALLNOBLANKROW", "DISTINCT", "VALUES", "ALL", "REMOVEFILTERS",
-              "ALLSELECTED", "ADDMISSINGITEMS", "SUBSTITUTEWITHINDEX", "NATURALINNERJOIN", "NATURALLEFTOUTERJOIN"):
+              "ALLSELECTED", "ADDMISSINGITEMS", "SUBSTITUTEWITHINDEX"):
         return sub(args[0]) if args else None
+    if fn in ("NATURALINNERJOIN", "NATURALLEFTOUTERJOIN") and len(args) == 2:
+        return _natural(c, g, fn, args, vals, sub)
     if fn == "TOPN":
         n, rest = _num(args[0]) if args else None, sub(args[1]) if len(args) > 1 else None
         return min(int(n), rest) if n is not None and rest is not None else (int(n) if n is not None else rest)
-    if fn in ("CROSSJOIN", "GENERATE", "GENERATEALL"):
-        parts = [sub(a) for a in args[:2] if fn != "CROSSJOIN"] if fn != "CROSSJOIN" else [sub(a) for a in args]
+    if fn in ("GENERATE", "GENERATEALL") and len(args) >= 2:
+        outer = sub(args[0])
+        per = _per_key(c, g, args[1], vals, env, home)   # v1.13.14: a per-row filtered join: the matches per key
+        inner = per if per is not None else sub(args[1])
+        if outer is None or inner is None:
+            return None
+        return math.ceil(outer * (max(1, inner) if fn == "GENERATEALL" else inner))
+    if fn == "CROSSJOIN":                                # a real cross join: every row times every row
+        parts = [sub(a) for a in args]
         return math.prod(parts) if parts and all(p is not None for p in parts) else None
     if fn == "UNION":
         parts = [sub(a) for a in args]
         return sum(parts) if all(p is not None for p in parts) else None
-    if fn in ("SUMMARIZE", "GROUPBY"):
-        base = sub(args[0]) if args else None
-        groups = [_distinct(vals, a[1], a[2]) for a in args[1:] if a[0] == "col"]
+    if fn in ("SUMMARIZE", "GROUPBY", "SUMMARIZECOLUMNS"):
+        base = (sub(args[0]) if args else None) if fn != "SUMMARIZECOLUMNS" else None
+        cols = [a for a in (args[1:] if fn != "SUMMARIZECOLUMNS" else args) if a[0] == "col"]
+        groups = [_distinct(vals, a[1], a[2]) for a in cols]
         bound = math.prod(groups) if groups and all(x is not None for x in groups) else None
-        return min(x for x in (base, bound) if x is not None) if (base is not None or bound is not None) else None
-    if fn == "SUMMARIZECOLUMNS":
-        groups = [_distinct(vals, a[1], a[2]) for a in args if a[0] == "col"]
-        return math.prod(groups) if groups and all(x is not None for x in groups) else None
+        homes = {N.find(c["tables"], a[1]) or a[1] for a in cols}
+        # v1.13.14: grouping by one table's columns gives at most that table's rows (each row is one combination)
+        own = _rows_of(c, g, next(iter(homes)), vals, home) if len(homes) == 1 else None
+        known = [x for x in (base, bound, own) if x is not None]
+        return min(known) if known else None
     if fn == "GENERATESERIES":
         a, b = (_num(args[0]), _num(args[1])) if len(args) > 1 else (None, None)
         step = _num(args[2]) if len(args) > 2 else 1
@@ -204,6 +215,72 @@ def _est(c, g, node, vals, env, home):
     return None
 
 
+def _natural(c, g, fn, args, vals, sub):
+    """v1.13.14: a natural join of two tables by their shared columns: at most the other table's rows when the shared
+    columns are unique in one table (for a left join, in the right one), else at most the product. None when either
+    side isn't a table whose made-up columns are known."""
+    a, b = sub(args[0]), sub(args[1])
+    if a is None or b is None:
+        return None
+    names = []
+    for node in args:
+        t = (N.find(vals, node[1]) if node[0] in ("table", "name") else None)
+        names.append(t)
+    if not all(names):
+        return a * b
+    va, vb = vals[names[0]], vals[names[1]]
+    shared = [(x, N.find(vb, x)) for x in va if N.find(vb, x)]
+    if not shared:
+        return a * b
+    uniq = lambda tv, cols: len(set(zip(*(tv[x] for x in cols)))) == len(next(iter(tv.values()), []))  # noqa: E731
+    left_unique = uniq(va, [x for x, _ in shared])
+    right_unique = uniq(vb, [y for _, y in shared])
+    if fn == "NATURALINNERJOIN":
+        return b if left_unique else a if right_unique else a * b
+    return a if right_unique else a + b if left_unique else a * b
+
+
+def _per_key(c, g, node, vals, env, home):
+    """v1.13.14: the rows a per-row filtered join gives for one outer row: FILTER ( T, T[k] = <the outer row's key> )
+    (or CALCULATETABLE with that filter) matches the average rows per key of T[k], rows(T) / distinct(T[k]), never the
+    whole of T. None when the filter isn't an equality on one of T's columns against another table's column. A
+    SELECTCOLUMNS, ADDCOLUMNS or DISTINCT around it keeps (at most) its rows."""
+    while node[0] == "call" and node[1] in ("SELECTCOLUMNS", "ADDCOLUMNS", "DISTINCT", "KEEPFILTERS") and node[2]:
+        node = node[2][0]
+    if node[0] != "call" or node[1] not in ("FILTER", "CALCULATETABLE") or len(node[2]) < 2:
+        return None
+    tnode = node[2][0]
+    if tnode[0] not in ("table", "name") or tnode[1] in env:
+        return None
+    t = N.find(c["tables"], tnode[1]) or N.find(vals, tnode[1])
+    if not t:
+        return None
+    conds = []
+    for cond in node[2][1:]:
+        conds += _and_parts(cond)
+    best = None
+    for cond in conds:
+        if cond[0] != "bin" or cond[1] not in ("=", "=="):
+            continue
+        for mine, other in ((cond[2], cond[3]), (cond[3], cond[2])):
+            if other[0] == "call" and other[1] == "EARLIER" and other[2]:
+                other = other[2][0]
+            if mine[0] == "col" and N.same(mine[1] or "", t) and other[0] == "col" and other[1]                     and not N.same(other[1], t):
+                keys = _col_values(vals, t, mine[2])
+                if keys:
+                    per = len(keys) / max(1, len(set(keys)))
+                    best = per if best is None else min(best, per)
+    return best
+
+
+def _and_parts(cond):
+    if cond[0] == "bin" and cond[1] == "&&":
+        return _and_parts(cond[2]) + _and_parts(cond[3])
+    if cond[0] == "call" and cond[1] == "AND" and len(cond[2]) == 2:
+        return _and_parts(cond[2][0]) + _and_parts(cond[2][1])
+    return [cond]
+
+
 # ---------------------------------------------------------------- the load check
 def check(c, g, vals, oversize=None):
     """{"errors": [plain lines], "notes": [plain lines], "rows": {table: rows}, "estimated": {table: rows or None}}
@@ -213,6 +290,12 @@ def check(c, g, vals, oversize=None):
     sl = g.get("slice") or {}
     limit = cap(g)
     errors, notes, rows, est = [], [], {}, {}
+    kinds = {}
+
+    def err(kind, text):                                 # v1.13.14: every hard error, with its kind for the counts
+        if text not in errors:
+            errors.append(text)
+            kinds[kind] = kinds.get(kind, 0) + 1
     for t in sl:
         tb = c["tables"].get(t) or {}
         tv = vals.get(t) or {}
@@ -228,16 +311,16 @@ def check(c, g, vals, oversize=None):
             if n is None:
                 notes.append(f"{t}: its size couldn't be worked out from its DAX (not checked against the cap)")
             elif n > limit:
-                errors.append(f"{t} would have about {n:,} rows, over the cap of {limit:,}: its DAX multiplies "
+                err("size", f"{t} would have about {n:,} rows, over the cap of {limit:,}: its DAX multiplies "
                               f"tables (make the tables it reads smaller, or raise maxTableRows on purpose)")
             continue
         lens = {len(v) for v in tv.values()}
         n = max(lens, default=0)
         rows[t] = n
         if len(lens) > 1:
-            errors.append(f"{t}: its columns have different row counts ({', '.join(map(str, sorted(lens)))})")
+            err("rows", f"{t}: its columns have different row counts ({', '.join(map(str, sorted(lens)))})")
         if n > limit:
-            errors.append(f"{t} has {n:,} rows, over the cap of {limit:,}")
+            err("size", f"{t} has {n:,} rows, over the cap of {limit:,}")
         for x, v in tv.items():
             col = (tb.get("columns") or {}).get(x) or {}
             if col.get("expression"):
@@ -245,7 +328,7 @@ def check(c, g, vals, oversize=None):
             typ = col.get("type") or "string"
             bad = next((y for y in v if not fits(y, typ)), "__none__")
             if bad != "__none__":
-                errors.append(f"{t}[{x}] is a {TYPE_WORDS.get(typ, typ)} column but would hold {_show(bad)!r} "
+                err("type", f"{t}[{x}] is a {TYPE_WORDS.get(typ, typ)} column but would hold {_show(bad)!r} "
                               f"({_kind(bad)}): Desktop refuses that value")
         for x, col in (tb.get("columns") or {}).items():           # one sort value per value (Desktop's rule)
             sb = N.find(tv, col.get("sortBy") or "")
@@ -254,7 +337,7 @@ def check(c, g, vals, oversize=None):
             seen = {}
             for a, b in zip(tv[x], tv[sb]):
                 if seen.setdefault(a, b) != b:
-                    errors.append(f"{t}[{x}] sorts by {t}[{sb}] but {_show(a)!r} has more than one sort value")
+                    err("sort", f"{t}[{x}] sorts by {t}[{sb}] but {_show(a)!r} has more than one sort value")
                     break
     for r in c.get("relationships") or []:
         (ft, fc), (tt, tc) = split_field(r["from"]), split_field(r["to"])
@@ -262,7 +345,7 @@ def check(c, g, vals, oversize=None):
             continue
         across = cross_type(c, r)
         if across:
-            errors.append(across)
+            err("across", across)
             continue
         many_many = r.get("toCardinality") == "many"
         a, b = _col_values(vals, ft, fc), _col_values(vals, tt, tc)
@@ -276,18 +359,32 @@ def check(c, g, vals, oversize=None):
         if not many_many:
             dup = _first_dup(b)
             if dup is not None:
-                errors.append(f"{tt}[{tc}] is the one side of a relationship but {_show(dup)!r} appears more than "
+                err("repeated", f"{tt}[{tc}] is the one side of a relationship but {_show(dup)!r} appears more than "
                               f"once: Desktop refuses a lookup table with repeated keys")
             if any(x is None for x in b):
-                errors.append(f"{tt}[{tc}] is the one side of a relationship but has a blank key")
+                err("blank", f"{tt}[{tc}] is the one side of a relationship but has a blank key")
         if a is not None:
             have = set(b)
             miss = [x for x in a if x is not None and x not in have]
             if miss:
-                errors.append(f"{len(miss):,} of {len(a):,} keys in {ft}[{fc}] aren't in {tt}[{tc}] "
+                err("missing", f"{len(miss):,} of {len(a):,} keys in {ft}[{fc}] aren't in {tt}[{tc}] "
                               f"(e.g. {_show(miss[0])!r}): those rows would match nothing")
-    return {"errors": list(dict.fromkeys(errors)), "notes": list(dict.fromkeys(notes)), "rows": rows,
-            "estimated": est}
+    return {"errors": errors, "kinds": kinds, "notes": list(dict.fromkeys(notes)), "rows": rows, "estimated": est}
+
+
+KIND_WORDS = {"across": ("join across types", "joins across types"), "size": ("table over the size cap",
+              "tables over the size cap"), "type": ("value of the wrong type", "values of the wrong type"),
+              "sort": ("label with more than one sort value", "labels with more than one sort value"),
+              "repeated": ("repeated lookup key", "repeated lookup keys"), "blank": ("blank lookup key",
+              "blank lookup keys"), "missing": ("key not found", "keys not found"),
+              "rows": ("table with uneven columns", "tables with uneven columns")}
+
+
+def counts_line(errors, kinds=None):
+    """v1.13.14: "3 problems (1 join across types, 1 table over the size cap, 1 value of the wrong type)"."""
+    n = len(errors)
+    parts = [f"{k} {KIND_WORDS.get(w, (w, w))[k != 1]}" for w, k in (kinds or {}).items()]
+    return f"{n} problem{'s' if n != 1 else ''}" + (f" ({', '.join(parts)})" if parts else "")
 
 
 def _kind(v):

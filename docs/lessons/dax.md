@@ -19,7 +19,7 @@ docs/lessons/README.md.
 | D-10 | Pass a measure to a UDF as an expression when it is worked out per month | – |
 | D-11 | Test a function with a metric and a period that have data | – |
 | D-12 | Headline measures work in the current filters and are never blank | the live-headline pattern's checks (a DAX query per audit state, including a slicer on another column and the empty case); kit visuals use `count()` (kit/words.ts) |
-| D-13 | The made-up model copies every property the model script writes | pbikit/synthprops.py (EXCEPTIONS; `pbik synth props` lists every property); synthload.cross_type; tests/test_v11312.py, tests/test_v11313.py |
+| D-13 | The made-up model copies every property as written and is approved only if it l… | pbikit/synthprops.py (EXCEPTIONS); synthload (cross_type, estimate, counts_line); synth.approve and the window (no Yes while it won't load); tests/test_v11312.py, test_v11313.py, test_v11314.py |
 | D-14 | Automatic date tables become one hidden date table per date column a visual uses | the mirror check (the join must be datePartOnly); tests/test_v11311.py |
 | D-15 | A measures-only table gets one hidden placeholder column and no rows | the mirror check (the placeholder is the only extra column allowed); tests/test_v11311.py |
 | D-16 | A calculated lookup with an extra row holds each member once | `pbik synth make` (the rename is said; the selections check picks both); tests/test_v11311.py |
@@ -107,20 +107,18 @@ docs/lessons/README.md.
   column and the empty case); kit visuals use `count()` (kit/words.ts)
 - **Source:** v1.11 Desktop review, 2026-11-17
 
-## D-13 The made-up model copies every property the model script writes
-- **Rule:** Copy every property of every object as written (types, formats, descriptions, folders, column sources, ...);
-  leave out only what the one EXCEPTIONS list names, each with its reason; copy an unknown property and say so; pull
-  in what a copied property points at, or stop and name it; never invent one (a missing type is worked out from where
-  the column comes from, else the slice stops and names it). Join keys keep their types: a whole number matches a
-  decimal number or its text by value (3 and 3.0); a fixed decimal only a fixed decimal; other pairs stop by name.
-- **Why:** a fixed list of properties dropped the rest: three `#,0` columns lost their format, and calculation-group
-  formats, descriptions and folders went missing; a calculated table's column source rewritten as `[Member]` made
-  Desktop refuse the model, and a date key made text broke its join. A decimal key on a whole-number key was refused
-  though the real model loads; in Desktop a fixed-decimal key on a whole or decimal number matched nothing.
-- **Enforced by:** pbikit/synthprops.py (EXCEPTIONS; `pbik synth props` lists every property); synthload.cross_type;
-  tests/test_v11312.py, tests/test_v11313.py
-- **Source:** v1.13.11 fixtures A, B and E; v1.13.12 kitchen sink and three-column fixtures; v1.13.13 number-key
-  fixtures; Desktop 2026-12-08
+## D-13 The made-up model copies every property as written and is approved only if it loads
+- **Rule:** Copy every property of every object as written; leave out only the EXCEPTIONS list (each with a reason);
+  never invent one (an unknown type stops by name). Join keys keep their types: a whole number matches a decimal or
+  its text (3 and 3.0); a fixed decimal only a fixed decimal. A many-side key copies its one side's keys before any
+  date rule; a date table is one by its marking or a date join, never by its name. The load check lists every problem
+  with counts and approval waits for it; its size estimate follows the DAX (per-key matches, a group's home table).
+- **Why:** a fixed list dropped formats and folders; a decimal key on a whole was refused though the real model loads;
+  a calendar-named query table got dates where its month keys belonged (every key missed); a group-then-join was
+  sized at 96,000 rows where Desktop built 10,447; an approval window said "Nothing needs you" next to three faults.
+- **Enforced by:** pbikit/synthprops.py (EXCEPTIONS); synthload (cross_type, estimate, counts_line); synth.approve and
+  the window (no Yes while it won't load); tests/test_v11312.py, test_v11313.py, test_v11314.py
+- **Source:** v1.13.11 to v1.13.14 made-up fixtures and the 98-table scale rehearsal; Desktop 2.160, 2026-12-08/09
 
 ## D-14 Automatic date tables become one hidden date table per date column a visual uses
 - **Rule:** Never copy the automatic date/time tables; add one hidden date table per date a visual's levels use, joined on the date part.

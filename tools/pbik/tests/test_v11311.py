@@ -104,11 +104,11 @@ class RulesNoUnifyNoGuess(Tmp):
     def test_a_text_to_date_join_is_refused_never_unified(self):
         text = FX.SHAPES["bridge"]()[0].replace("column 'Order Date'\n\t\t\t\t\tdataType: dateTime",
                                                 "column 'Order Date'\n\t\t\t\t\tdataType: string")
-        with self.assertRaises(S.ContractError) as e:      # stopped before any key is drawn
+        with self.assertRaises(S.ContractError) as e:      # v1.13.14: refused at approval, by name
             self.make("bridge", text=text)
         self.assertIn("Fact Table[Order Date] (text) and Date Table[Date] (date) are joined across types", str(e.exception))
         self.assertFalse((self.root / "Out.SemanticModel").exists())
-        c = S.load_contract(self.root)
+        c = S.load_contract(self.root, need_approval=False)
         self.assertEqual(c["tables"]["Fact Table"]["columns"]["Order Date"]["type"], "string")   # as written
 
     def test_a_text_date_key_under_a_shaped_fact_date_is_refused_by_name_not_a_crash(self):
@@ -117,12 +117,22 @@ class RulesNoUnifyNoGuess(Tmp):
         text = base.replace("column Date\n\t\t\t\t\tdataType: dateTime\n\t\t\t\t\tsourceColumn: Date",
                             "column Date\n\t\t\t\t\tdataType: string\n\t\t\t\t\tsourceColumn: Date")
         self.assertNotEqual(text, base)
-        lay = self.project("bridge", text=text)
-        g = S.read_json(self.root / "design/specs/generate.json")
-        g["hints"] = {"Fact Table": {"seasonality": [1] * 11 + [3]}}
-        S.write_json(self.root / "design/specs/generate.json", g)
-        with self.assertRaises(S.ContractError) as e:
-            self.values(lay)
+        src, lay = FX.write(self.root / "ref", "bridge")
+        src.write_text(text, encoding="utf-8")
+        c = S.contract(str(src), self.root)[0]
+        for kind in ("m-code", "connection", "enter-data"):
+            try:
+                S.resolve(self.root, kind, "synthesize", every=True, out=lambda *a: None)
+            except S.ContractError:
+                pass
+        S.write_json(self.root / "design/specs/generate.json",
+                     {"seed": 2, "dateRange": ["2022-01-01", "2026-10-31"], "plannedMeasures": {}, "deviations": [],
+                      "hints": {"Fact Table": {"seasonality": [1] * 11 + [3]}}})
+        res = SC.run(self.root, lay, engine=False)          # v1.13.14: listed with every other error, no crash
+        self.assertTrue(any("joined across types" in x and "Fact Table[Order Date]" in x
+                            for x in res["load"]["errors"]), res["load"]["errors"])
+        with self.assertRaises(S.ContractError) as e:      # and refused at approval, by name
+            S.approve(self.root, "Test Person", ask=lambda p: c["model"], out=lambda *a: None)
         self.assertIn("joined across types", str(e.exception))
         self.assertIn("Fact Table[Order Date]", str(e.exception))
 

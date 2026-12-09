@@ -839,6 +839,13 @@ def approve(root, by, ask=None, cfile=None, out=print):
         f"{sum(len(t['measures']) for t in c['tables'].values())} measure(s), {len(c['relationships'])} relationship(s)")
     for f in c["flags"]:
         out(f"  {f['id']} {f['kind']:10} {f.get('table') or '(model)'}: {f['detail']} -> {f['resolution']}")
+    from . import synthcheck as SC                   # v1.13.14: never approved while the made-up model won't load
+    load = SC.load_errors(root, c)
+    if load["errors"]:
+        from . import synthload as SL
+        raise ContractError("not approved: the made-up model would not load in Desktop, "
+                            + SL.counts_line(load["errors"], load["kinds"]) + ": "
+                            + "; ".join(f"{k}) {x}" for k, x in enumerate(load["errors"], 1)))
     extra = approve_hooks(c, root, ask, out)
     DC.confirm(f"Approve this contract as {st['by']}?", c["model"], ask)
     for hook in extra:

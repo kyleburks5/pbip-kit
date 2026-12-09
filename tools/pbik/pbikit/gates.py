@@ -72,6 +72,24 @@ SAFE = {"synth-approve": "Nothing real is copied: the kit makes up rows in the s
         "model-notes": "Only this note is added; nothing else changes."}
 
 
+def next_line(doc):
+    """The line after a prepared summary. v1.13.14: a model that won't load gets a window with no Yes."""
+    if doc.get("blocked"):
+        return (f"next: the made-up model needs fixing first: I can open the window ({doc['task']}) to show why; it "
+                "has no Yes, only Close")
+    return f"next: I'll open the approval window ({doc['task']}): check it, then click Yes or No"
+
+
+def opened_line(doc):
+    """What the agent says once the window is open. v1.13.14: a blocked model's window has only Close."""
+    if doc.get("blocked"):
+        return (f"A window has opened in front of your other windows: {doc['task']}. It shows why the made-up model "
+                "can't be approved yet and has no Yes: read it, then click Close. I'll carry on as soon as you do.")
+    return (f"A window has opened in front of your other windows: {doc['task']}. Check it, then click Yes or No"
+            + (" (it also asks for the code in its picture)." if needs_code() else ".")
+            + " I'll carry on as soon as you answer.")
+
+
 def window_text(gate, doc, extra=""):
     lines = ["What happens", doc["summary"].strip(), "", "What's safe", SAFE.get(gate, "Saying No changes nothing.")]
     att = [x for x in (doc.get("details") or "").splitlines() if x.strip()]
@@ -155,7 +173,15 @@ def model_summary(c, root, examples=False):
             except (S.ContractError, OSError, KeyError):
                 ex.append(f["table"])
         lines.append(f"{len(g['keep'])} option table(s) keep their labels, e.g. " + "; ".join(ex) + ".")
-    lines.append(f"{len(g['you'])} need you." if g["you"] else "Nothing needs you.")   # v1.13.1: no "0 ..." lines
+    try:                                         # v1.13.14: a model that won't load needs fixing, never approving
+        from . import synthcheck as SC
+        block = SC.blocked_lines(SC.load_errors(root, c))
+    except Exception:                            # noqa: BLE001  the approve step still refuses in code
+        block = []
+    if block:
+        lines += block
+    else:
+        lines.append(f"{len(g['you'])} need you." if g["you"] else "Nothing needs you.")   # v1.13.1: no "0 ..."
     try:                                         # v1.13.5: the measures were checked on the made-up rows first
         from . import synthcheck as SC
         said = SC.summary_line(root, c)
@@ -191,7 +217,7 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
                         "whether its data is public, internal or restricted first")
     args = {k: v for k, v in dict(report=report, pack=pack, from_=from_, workspace=workspace, model=model, mid=mid,
                                   to_class=to_class, to=to).items() if v}
-    details = ""
+    details, blocked = "", False
     if gate == "synth-approve":
         try:                                     # v1.13.5: check (and fix) the measures before the window opens
             from . import synthcheck as SC
@@ -199,7 +225,12 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
             SC.run(root, lay if lay.exists() else None)
         except Exception as e:                   # noqa: BLE001  said in the window's details, never a stop
             details = f"The measure check didn't run: {plain_failure(e)}"
-        _, text, h = _contract_summary(root)
+        c_, text, h = _contract_summary(root)
+        try:                                     # v1.13.14: the window opens to say why, with no Yes
+            from . import synthcheck as SC
+            blocked = bool(SC.load_errors(root, c_)["errors"])
+        except Exception:                        # noqa: BLE001  the approve step still refuses in code
+            blocked = False
     elif gate == "map-approve":
         from . import bind as BD
         m = read_json(BD.map_file(root))
@@ -326,6 +357,8 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
         details = "\n".join([*warn[1], *([details] if details else [])])
     doc = {"gate": gate, "task": SM.GATES[gate][0], "summary": text, "details": details, "hash": h, "args": args,
            "prepared": datetime.datetime.now().isoformat(timespec="seconds")}
+    if blocked:
+        doc["blocked"] = True
     write_json(gate_dir(root) / f"{gate}.json", doc)
     (gate_dir(root).parent / ".gitignore").write_text("*\n", encoding="utf-8")
     return doc
@@ -365,6 +398,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $text = [IO.File]::ReadAllText($args[1])
 $withCode = ($args[2] -eq 'code')
+$blocked = ($args[2] -eq 'blocked')
 $details = if ($args.Count -gt 3 -and $args[3]) { [IO.File]::ReadAllText($args[3]) } else { '' }
 Add-Type -Namespace PbikWin -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -419,6 +453,7 @@ $y = New-Object Windows.Forms.Button; $y.Text = 'Yes'; $y.SetBounds(476, 430, 13
 $n = New-Object Windows.Forms.Button; $n.Text = 'No (cancel)'; $n.SetBounds(620, 430, 128, 34)
 $script:result = 1; $script:tries = 0
 $y.Add_Click({
+  if ($blocked) { $script:result = 1; $f.Close(); return }
   if (-not $withCode) { $script:result = 0; $f.Close(); return }
   if ($box.Text.Trim().ToUpper() -eq $code) { $script:result = 0; $f.Close() }
   else {
@@ -428,7 +463,10 @@ $y.Add_Click({
   }
 })
 $n.Add_Click({ $script:result = 1; $f.Close() })
-if ($withCode) { $f.Controls.AddRange(@($t, $sd, $dt, $l, $pic, $box, $msg, $y, $n)); $f.Height = 520
+if ($blocked) { $l.Text = "This can't be approved yet: fix what's listed above first. Close changes nothing."
+  $l.ForeColor = [Drawing.Color]::DarkRed; $n.Text = 'Close'; $y.Visible = $false; $y.Enabled = $false
+  $f.Controls.AddRange(@($t, $sd, $dt, $l, $n)); $f.Height = 430; $n.Top = 344; $f.ActiveControl = $n }
+elseif ($withCode) { $f.Controls.AddRange(@($t, $sd, $dt, $l, $pic, $box, $msg, $y, $n)); $f.Height = 520
   $f.ActiveControl = $box }
 else { $f.Controls.AddRange(@($t, $sd, $dt, $l, $y, $n)); $f.Height = 430; $y.Top = 344; $n.Top = 344
   $f.ActiveControl = $n }
@@ -443,9 +481,10 @@ exit $script:result
 ANSWERS = {0: "yes", 1: "no", 2: "code"}
 
 
-def windows_dialog(title, text, code=False, details=""):  # noqa: C901
+def windows_dialog(title, text, code=False, details="", blocked=False):  # noqa: C901
     """The approval window: a plain Yes / No; with `code` (screen control active) "yes" only when the person typed
-    the code shown in the picture and clicked Yes. "no" (No, or closed) or "code" (three wrong tries)."""
+    the code shown in the picture and clicked Yes. "no" (No, or closed) or "code" (three wrong tries). `blocked`
+    (v1.13.14): no Yes at all, only Close; the answer is always "no"."""
     with tempfile.TemporaryDirectory() as d:
         script, body = pathlib.Path(d) / "gate.ps1", pathlib.Path(d) / "text.txt"
         more = pathlib.Path(d) / "details.txt"
@@ -453,8 +492,9 @@ def windows_dialog(title, text, code=False, details=""):  # noqa: C901
         script.write_text(DIALOG_PS, encoding="utf-8-sig")
         body.write_text(text.replace("\n", "\r\n"), encoding="utf-8-sig")
         r = subprocess.run(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(script),
-                            title, str(body), "code" if code else "plain", str(more) if details else ""])
-    return ANSWERS.get(r.returncode, "no")
+                            title, str(body), "blocked" if blocked else "code" if code else "plain",
+                            str(more) if details else ""])
+    return "no" if blocked else ANSWERS.get(r.returncode, "no")
 
 
 def _answer(x):
@@ -569,6 +609,27 @@ def run(gate, root=".", dialog=None, out=print, person=None):
     if gate == "synth-approve":                          # the option labels, read here in the window's process
         doc = dict(doc, summary="\n".join(model_summary(read_json(specs(root) / "contract.json"), root, True)))
     code = needs_code()
+    blocked = False
+    if gate == "synth-approve":                          # v1.13.14: checked again here, never only when prepared
+        try:
+            from . import synthcheck as SC
+            blocked = bool(SC.load_errors(root, read_json(specs(root) / "contract.json"))["errors"])
+        except Exception:                                # noqa: BLE001  the approve step still refuses in code
+            blocked = bool(doc.get("blocked"))
+    if blocked:
+        _lock(gate, True)
+        try:
+            d = dialog or windows_dialog
+            try:
+                d(doc["task"], doc["summary"], code=False, details=extra, blocked=True)
+            except TypeError:                            # an older stub: shown, its answer never counts
+                pass
+        finally:
+            _lock(gate, False)
+        why = "the made-up model would not load in Desktop, so the window offered no Yes"
+        _result(root, gate, {"result": "declined", "why": why})
+        out(f"Not approved: {why}. Nothing changed.")
+        return "declined"
     _lock(gate, True)
     try:
         d = dialog or windows_dialog

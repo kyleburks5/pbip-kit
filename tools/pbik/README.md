@@ -1,4 +1,4 @@
-# pbik 0.43.0
+# pbik 0.44.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -850,6 +850,17 @@ an older kit is refused: make it again and approve it. DAX functions the made-up
 functions.tmdl; the others are listed as left out. `pbik synth props` prints the inventory: every property per object
 kind, whether it is read, copied and compared, and why not. The mirror check compares every property of every object
 against the script, read again on its own, and names the table, column and property of each difference.
+
+v1.13.14, the load check (pbikit/synthload.py): the size estimate follows the DAX. A GENERATE over a FILTER that
+matches a table's key to another table's column grows by the average matches per key (rows / distinct keys), not the
+whole table; a SUMMARIZE / GROUPBY / SUMMARIZECOLUMNS whose group columns all come from one table is capped at that
+table's rows; NATURALINNERJOIN uses the shared columns; a CROSSJOIN stays the product and is refused over the cap.
+Every load problem is listed at once with counts ("3 problems (1 table over the size cap, 1 join across types, 1 value
+of the wrong type)"): the approve step refuses while any is left, and the approval window shows them with no Yes, only
+Close. A many-side key copies its one side's keys before any date-part rule; a table loaded by a query is a date table
+only when it is marked as one or joined on its date column, never by its name. A many-side table with only text or
+yes/no columns that no measure reads (a map) gets two rows per key of its lookup. The slicer check counts only the
+measures that depend on the slicer's field and says "couldn't be checked" (not a fault) when none does.
 
 v1.13.13, join keys across types (pbikit/synthload.py `cross_type`): each key keeps the type the script gives it. A
 whole-number key joins a decimal-number key (made-up keys are equal whole numbers, `3` and `3.0`) or its own text

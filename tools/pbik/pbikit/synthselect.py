@@ -129,12 +129,16 @@ def check(c, g, values, layout):
             res["why"] = ("it lists no values" + (" (its own filter leaves none)" if own else
                                                   " under the report and page filters"))
             continue
-        names = []
+        page_names = []
         for w in visuals:                                # the page's measures (never the slicer itself)
             if w is v or _page(w) != page or w.get("type") in SLICERS:
                 continue
-            names += [x for x in _measures(m, _bound(w)) if x not in names]
-        if not names:
+            page_names += [x for x in _measures(m, _bound(w)) if x not in page_names]
+        # v1.13.14: only the measures the slicer's field reaches (strip text and numbers from tables it doesn't
+        # filter are left out)
+        names = [n for n in page_names if depends(m, eng, n, tk, col)]
+        res["compared"], res["leftOut"] = names, len(page_names) - len(names)
+        if not page_names:
             res["changes"] = None
             continue
         picks = items[:2] if len(items) >= 2 else items
@@ -147,12 +151,46 @@ def check(c, g, values, layout):
         for p_ in picks:
             c2 = ctx.copy()
             c2.filters[(tk, DE.key(col))] = {p_}
-            seen.append(tuple(_value(eng, m, n, c2) for n in names))
+            seen.append({n: _value(eng, m, n, c2) for n in names})
+        names = [n for n in names if all(x[n] != "__error__" for x in seen)]   # only what the check can work out
+        res["leftOut"] += len(res["compared"]) - len(names)
+        res["compared"] = names
+        if not names:                                    # v1.13.14: said as not checked, never as a fault
+            res["changes"] = None
+            res["unchecked"] = (f"none of the {res['leftOut']} measure{'s' if res['leftOut'] != 1 else ''} on its "
+                                "page depends on its field in a way the check can work out")
+            continue
+        seen = [tuple(x[n] for n in names) for x in seen]
         res["changes"] = seen[0] != seen[1]
         if not res["changes"]:
             res["why"] = (f"picking {_show(picks[0])} or {_show(picks[1])} gives the same numbers on its page "
                           f"({', '.join(names[:3])})")
     return out
+
+
+def depends(m, eng, name, tk, col):
+    """v1.13.14: True when the measure (or a measure it calls) reads the slicer's column, or a table a filter on that
+    column reaches over the model's relationships."""
+    from . import tmdl
+    hit = m.measures.get(DE.key(name))
+    if not hit:
+        return False
+    ctx = DE.Ctx()
+    ctx.filters[(tk, DE.key(col))] = set()
+    for text in DE._measure_texts(m, hit[1]):
+        for t, x in tmdl.references(text)[0]:
+            if not t:
+                continue
+            rk = DE.key(N.find(m.tables, t) or t)
+            if rk == tk or (rk in m.tables and eng.filtered(rk, ctx, frozenset())):
+                return True
+        for t in m.tables.values():                      # a table named on its own (COUNTROWS ( 'Date Table' ))
+            if re.search(r"(?<![\w\['])" + re.escape(t.name) + r"(?![\w\]])|'" + re.escape(t.name.replace("'", "''"))
+                         + r"'(?!\s*\[)", tmdl.strip_dax(text)[0]):
+                rk = DE.key(t.name)
+                if rk == tk or eng.filtered(rk, ctx, frozenset()):
+                    return True
+    return False
 
 
 def extra_row_check(c, g, values, layout):
@@ -220,11 +258,15 @@ def lines(res):
     if not res:
         return extra
     bad = [r for r in res if r.get("why")]
+    open_ = [r for r in res if r.get("unchecked")]
     n = len(res)
     head = (f"Selections: {n} slicer{'s' if n != 1 else ''} checked" +
-            (": each lists values and picking one changes a number on its page." if not bad else
-             f": {len(bad)} don't work."))
+            (": each lists values and picking one changes a number on its page" if not bad else
+             f": {len(bad)} don't work") +
+            (f"; {len(open_)} couldn't be checked." if open_ else "."))
     out = [head]
     for r in bad:
         out.append(f"slicer {r['visual']} ({r['field']}): {r['why']}")
+    for r in open_:
+        out.append(f"slicer {r['visual']} ({r['field']}) couldn't be checked: {r['unchecked']}")
     return out + extra

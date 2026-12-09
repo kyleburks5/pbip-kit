@@ -42,8 +42,12 @@ def _fix(c, g, values, results):
                      if m.casefold() == r["measure"].casefold()), None) or \
             (g.get("plannedMeasures", {}).get(r["measure"]) or {}).get("expression")
         lits, _ = SV.filter_literals(c, [("m", expr or "")], list(g["slice"]))
+        one_keys = {S.split_field(x["to"]) for x in c.get("relationships") or []}
         for (t, col), e in lits.items():
             have = (values.get(t) or {}).get(col) or []
+            ctype = ((c["tables"].get(t) or {}).get("columns", {}).get(col) or {}).get("type") or "string"
+            if ctype != "string" or (t, col) in one_keys:  # v1.13.14: never a word in a number column, never a
+                continue                                   # lookup's key (a drawn value would repeat it)
             miss = [v for v in e["values"] if isinstance(v, str) and v not in have]
             hint = g.setdefault("hints", {}).setdefault(t, {})
             if miss and have and not (c["tables"][t].get("rows")):
@@ -215,7 +219,34 @@ def load_of(c, g, keep):
         G.calculated_tables(cc, gg)
         keep.update(values=G.generate_values(cc, gg), c=cc, g=gg)
     got = G.load_check(keep["c"], keep["g"], keep["values"])
-    return {"errors": got["errors"], "said": got["said"], "slow": got["slow"]}
+    return {"errors": got["errors"], "kinds": got.get("kinds") or {}, "said": got["said"], "slow": got["slow"]}
+
+
+def load_errors(root, c):
+    """v1.13.14: the load check's hard errors for contract c ({errors, kinds}): from the last check when it was made
+    from this contract, else the load check run now (the report's slice when there is a layout, else the whole
+    model). Every hard error blocks approval; warnings never do."""
+    x = S.read_json(check_file(root))
+    if x and x.get("contractHash") == S.content_hash(c) and "load" in x:
+        load = x.get("load") or {}
+        return {"errors": list(load.get("errors") or []), "kinds": dict(load.get("kinds") or {})}
+    lay = S.specs(root) / "layout.json"
+    try:
+        res = run(root, lay if lay.exists() else None, contract=c, write=False, engine=False, force=True)
+    except S.ContractError as e:                     # the made-up rows can't be made: said, and it blocks too
+        return {"errors": [str(e)], "kinds": {}}
+    load = res.get("load") or {}
+    return {"errors": list(load.get("errors") or []), "kinds": dict(load.get("kinds") or {})}
+
+
+def blocked_lines(load):
+    """v1.13.14: the window's and the refusal's words when the made-up model would not load."""
+    from . import synthload as SL
+    errs = load.get("errors") or []
+    if not errs:
+        return []
+    return [f"This can't be approved yet: the made-up model would not load in Desktop, "
+            f"{SL.counts_line(errs, load.get('kinds'))}. Each is listed below; fix them and prepare it again."]
 
 
 def selections_of(keep, layout):
@@ -321,6 +352,10 @@ def problem_lines(res):
     for r in res.get("selections") or []:          # v1.13.9: a slicer that lists nothing or changes nothing
         if r.get("why"):
             out.append(f"Slicer {r['visual']} ({r['field']}) may not work: {r['why']}.")
+    open_ = [r for r in res.get("selections") or [] if r.get("unchecked")]
+    if open_:                                       # v1.13.14: not checked is said as such, with the count
+        out.append(f"{len(open_)} slicer{'s' if len(open_) != 1 else ''} couldn't be checked here (not a fault): "
+                   + "; ".join(f"{r['visual']} ({r['field']}): {r['unchecked']}" for r in open_) + ".")
     return out
 
 
@@ -516,6 +551,8 @@ def short_lines(res):
     for r in res.get("selections") or []:
         if r.get("why"):
             out.append(f"slicer: {r['visual']} ({r['field']}): {r['why']}")
+        elif r.get("unchecked"):                    # v1.13.14
+            out.append(f"slicer not checked: {r['visual']} ({r['field']}): {r['unchecked']}")
     if load.get("slow"):
         out += [x for x in load.get("said") or [] if x.startswith("Expected open size")]
     if res.get("dependencies") == "text" and res.get("dependencyNote") and "turned off" not in res["dependencyNote"]:

@@ -417,6 +417,8 @@ class Engine:
             return True
         if not r["active"]:
             return False
+        if not ctx.use:                                  # v1.13.14: no USERELATIONSHIP: every active one is on (fast)
+            return True
         pair = {r["from"][0], r["to"][0]}
         return not any(o["id"] in ctx.use and {o["from"][0], o["to"][0]} == pair for o in self.m.rels)
 

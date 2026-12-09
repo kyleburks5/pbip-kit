@@ -1375,14 +1375,12 @@ def _main(argv=None):
                 d = GT.prepare(args.gate, args.root, args.report, args.pack, args.from_, args.workspace, args.model,
                                args.mid, args.to_class, args.to, note=args.note)
                 print(d["summary"])
-                print(f"next: I'll open the approval window ({d['task']}): check it, then click Yes or No")
+                print(GT.next_line(d))
             elif args.sub == "run":
                 return 0 if GT.run(args.gate, args.root) == "approved" else 1
             elif args.sub == "open":
                 d = GT.open_window(args.gate, args.root)
-                print(f"A window has opened in front of your other windows: {d['task']}. Check it, then click Yes "
-                      "or No" + (" (it also asks for the code in its picture)." if GT.needs_code() else ".")
-                      + " I'll carry on as soon as you answer.")
+                print(GT.opened_line(d))
                 print("next: I'll wait for your answer")
             elif args.sub == "wait":
                 r = GT.wait(args.gate, args.root, timeout=args.minutes * 60,
