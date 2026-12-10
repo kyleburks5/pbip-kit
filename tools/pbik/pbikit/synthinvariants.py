@@ -10,6 +10,11 @@ Every one is measured on the rows the build made (synthpipe.build) and the scrip
   sort order      a sort-by column has one sort value per value;
   size            every table at or under the ceiling, except the tables the script fixes (synthpipe rule 2).
 
+Keys found (v1.13.16, review 3): a hard rule for every key the kit makes. A many-side key the engine builds (a
+calculated column, or a column of a calculated table) comes from the script's own formula: when some of its keys
+aren't on the one side, that is a counted warning ("N keys don't match; Desktop adds a blank row"), not a stop,
+because Desktop accepts the model and shows those rows under a blank one-side row.
+
 Any violation is a hard error: the approval window opens with no Yes. Each violation has a kind, the rule in plain
 words, a count, and (for this machine only) where it is; reports that leave the machine use the kind and counts only.
 """
@@ -26,6 +31,18 @@ KINDS = {
     "size": f"no made-up table may have more than {SP.CEILING:,} rows unless the script fixes its size",
 }
 NUMBER = {"int64", "double"}
+ENGINE_KEYS = "engine keys don't match"
+
+
+def engine_built(c, plan, t, x):
+    """True when column x of table t is built by the engine from the script's formula (a calculated column, or any
+    column of a calculated table), never made by the kit."""
+    col = ((c["tables"].get(t) or {}).get("columns") or {}).get(x) or {}
+    return bool(col.get("expression")) or plan.kinds.get(t) == SP.CALC
+
+
+def engine_warning(n, where):
+    return {"kind": ENGINE_KEYS, "line": f"{n} keys don't match; Desktop adds a blank row", "where": where, "count": n}
 
 
 def pair_ok(a, b):
@@ -60,7 +77,7 @@ def _column(c, vals, t, x, cache):
 
 def check(c, vals, plan):
     """{"violations": [{kind, rule, where, count}], "counts": {...}} (every violation at once)."""
-    out, cache = [], {}
+    out, cache, warn = [], {}, []
     counts = {"relationships": 0, "keys checked": 0, "tables": 0, "columns": 0, "fixed by the script": 0}
 
     def bad(kind, where, n=1):
@@ -85,7 +102,9 @@ def check(c, vals, plan):
         have = set(ks)
         missing = {_jk(v) for v in many if v is not None and _jk(v) not in have}
         counts["keys checked"] += len(set(map(_jk, many)))
-        if missing:
+        if missing and engine_built(c, plan, ft, fc):
+            warn.append(engine_warning(len(missing), f"{ft}[{fc}] -> {tt}[{tc}]"))
+        elif missing:
             bad("keys found", f"{ft}[{fc}] -> {tt}[{tc}]", len(missing))
     from . import synthload as SL
     for t, tb in c["tables"].items():
@@ -121,7 +140,7 @@ def check(c, vals, plan):
                 clash = sum(1 for s in per.values() if len(s) > 1)
                 if clash:
                     bad("sort order", f"{t}[{x}] by {sb}", clash)
-    return {"violations": out, "counts": counts}
+    return {"violations": out, "counts": counts, "warnings": warn}
 
 
 def by_kind(res):
@@ -136,10 +155,11 @@ def lines(res, names=True):
     k = res["counts"]
     head = (f"Checked {k['relationships']} relationship(s), {k['keys checked']:,} key value(s), {k['tables']} "
             f"table(s) and {k['columns']} column(s); {k['fixed by the script']} table(s) fixed by the script.")
+    warn = [f"  warning: {w['line']}" + (f" ({w['where']})" if names else "") for w in res.get("warnings") or []]
     if not res["violations"]:
-        return [head, "Every invariant holds."]
+        return [head, "Every invariant holds."] + warn
     kinds = by_kind(res)
     out = [head, f"{len(res['violations'])} violation(s): " + ", ".join(f"{n} {x}" for x, n in kinds.items())]
     for v in res["violations"]:
         out.append(f"  {v['kind']}: {v['rule']}" + (f" ({v['where']})" if names else f" (count {v['count']})"))
-    return out
+    return out + warn

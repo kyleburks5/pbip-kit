@@ -218,6 +218,9 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             inv = IV.check(ctx["cm"], ctx["vals"], ctx["plan"])
             ctx["inv"] = inv
             _save_state(root, c, ctx, collect_all)
+            for w in inv.get("warnings") or []:
+                res["warnings"].append({"kind": w["kind"], "rule": w["line"], "counts": {"keys": w["count"]},
+                                        "where": w["where"]})
             if inv["violations"]:
                 raise RunStop("invariants", [dict(v, counts={"count": v["count"]}) for v in inv["violations"]])
             return f"{inv['counts']['relationships']} relationship(s), {inv['counts']['keys checked']:,} key(s): all hold"
@@ -340,6 +343,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                                                       f"answer within {e.seconds} seconds; nothing waits on it",
                                                       "counts": {"seconds": e.seconds}}])
             ctx["desktop"] = chk
+            res["warnings"] += chk.get("warnings") or []
             bad = [p for p in chk["problems"]]
             if bad:
                 raise RunStop("known-number check", bad)
@@ -457,7 +461,11 @@ def summary_lines(res):
         out.append(f"Done in one run, {res['seconds']:.0f} s, no stops.")
     if res.get("openSeconds") is not None:
         out.append(f"First open: {res['openSeconds']} s (target {FIRST_OPEN_LIMIT_S} s)"
-                   + ("; warning: over the target, the other checks still ran." if res.get("warnings") else "."))
+                   + ("; warning: over the target, the other checks still ran."
+                      if any(w.get("kind") == "slow first open" for w in res.get("warnings") or []) else "."))
+    for w in res.get("warnings") or []:                  # v1.13.16: keys the engine builds, counted, not a stop
+        if w.get("kind") == IV.ENGINE_KEYS:
+            out.append(f"Warning: {w['rule']} (a relationship whose many-side key the script's formula builds).")
     out.append(f"Desktop refusal catalogue: {len(RF.CATALOGUE)} kinds, every one checked before writing.")
     return out
 
@@ -600,7 +608,7 @@ def verify(query, root, c, plan, layout, chunk=60):
         problems.append({"kind": "over the ceiling in Desktop", "rule": f"no made-up table over {SP.CEILING:,} rows",
                          "counts": {"tables": len(over)}, "where": "; ".join(over[:20])})
     rels = SP.relations(c)
-    miss = []
+    miss, eng = [], []
     for part in _chunks(rels, chunk):
         exprs = []
         for k, (ft, fc, tt, tc, r) in enumerate(part):
@@ -609,8 +617,15 @@ def verify(query, root, c, plan, layout, chunk=60):
             exprs.append(f'"r{k}", COUNTROWS ( EXCEPT ( DISTINCT ( {a} ), DISTINCT ( {b} ) ) ) + 0')
         row = query(root, "EVALUATE ROW ( " + ", ".join(exprs) + " )")
         for (ft, fc, tt, tc, r), v in zip(part, row[0]):
-            if _int(v):
+            if _int(v) and IV.engine_built(c, plan, ft, fc):     # v1.13.16: the script's own formula: counted
+                eng.append((_int(v), f"{ft}[{fc}] -> {tt}[{tc}]"))
+            elif _int(v):
                 miss.append(f"{ft}[{fc}] -> {tt}[{tc}]: {v}")
+    warnings = []
+    if eng:
+        n = sum(k for k, _ in eng)
+        warnings.append({"kind": IV.ENGINE_KEYS, "rule": f"{n} keys don't match; Desktop adds a blank row",
+                         "counts": {"keys": n, "relationships": len(eng)}, "where": "; ".join(w for _, w in eng[:20])})
     if miss:
         problems.append({"kind": "keys not found in Desktop", "rule": "every many-side key must be on the one side",
                          "counts": {"relationships": len(miss)}, "where": "; ".join(miss[:20])})
@@ -645,10 +660,13 @@ def verify(query, root, c, plan, layout, chunk=60):
         problems.append({"kind": "slicer changes nothing", "rule": "picking a slicer value must change a number on "
                          "its page (the made-up data is too flat for it)", "counts": {"slicers": len(slicers["flat"])},
                          "where": "; ".join(slicers["flat"][:20])})
-    line = (f"Desktop: {len(tables)} table(s) match the build, {len(rels)} relationship(s) with every key found, "
+    found = f"{len(rels)} relationship(s) with every key found" if not eng else (
+        f"{len(rels) - len(eng)} relationship(s) with every key found, {len(eng)} built by the engine with "
+        f"{sum(k for k, _ in eng)} key(s) that don't match (Desktop adds a blank row)")
+    line = (f"Desktop: {len(tables)} table(s) match the build, {found}, "
             f"{valued} measure(s) return a value, {len(blank)} blank with nothing picked (couldn't be checked that "
             f"way), {len(failed)} fail; " + slicer_line(slicers))
-    return {"problems": problems, "line": line, "blank": blank, "failed": failed, "valued": valued,
+    return {"problems": problems, "warnings": warnings, "line": line, "blank": blank, "failed": failed, "valued": valued,
             "slicers": slicers, "rows": got}
 
 

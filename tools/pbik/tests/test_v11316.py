@@ -79,5 +79,102 @@ class OutsideLayoutTests(unittest.TestCase):
         self.assertFalse((folder / "design" / "specs" / "synth-layout.json").exists())
 
 
+def with_calc_column_key(s):
+    """A relationship whose many-side key is a calculated column the engine works out (most won't match)."""
+    s.table("Fact Visits", [("Region Key", "int64", []), ("Visits", "int64", []),
+                            ("Next Key", "int64", [], "'Fact Visits'[Region Key] * 1000 + 1")])
+    s.rel("Fact Visits", "Next Key", "Region", "Region Key")
+
+
+def with_calc_table_key(s):
+    """A relationship whose many side is a calculated table the engine builds (shifted keys: most won't match)."""
+    s.table("Shifted Keys", [("Shifted", "int64", [], None, "[Shifted]")],
+            calc="DISTINCT ( SELECTCOLUMNS ( 'Fact Sales', \"Shifted\", 'Fact Sales'[Region Key] * 1000 + 1 ) )")
+    s.rel("Shifted Keys", "Shifted", "Region", "Region Key")
+
+
+def build(text, **kw):
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="pbik_v11316_"))
+    src = folder / "model.tmdl"
+    src.write_text(text, encoding="utf-8")
+    c = S.build_contract(str(src), str(folder))
+    vals, plan = SP.build(c, str(src), today=TODAY, **kw)
+    return c, vals, plan
+
+
+class EngineKeyTests(unittest.TestCase):
+    """Review 3: keys the engine builds may miss (a counted warning, Desktop adds a blank row); keys the kit makes
+    must all match (a hard rule)."""
+
+    def check(self, extra):
+        from pbikit import synthinvariants as IV
+        text, _ = SH.star([extra])
+        c, vals, plan = build(text)
+        return IV.check(c, vals, plan)
+
+    def assert_warned(self, inv):
+        self.assertNotIn("keys found", [v["kind"] for v in inv["violations"]], inv["violations"])
+        w = [x for x in inv["warnings"] if x["kind"] == "engine keys don't match"]
+        self.assertEqual(len(w), 1, inv["warnings"])
+        self.assertGreater(w[0]["count"], 0)
+        self.assertIn(f"{w[0]['count']} keys don't match; Desktop adds a blank row", w[0]["line"])
+
+    def test_a_calculated_column_key_that_misses_is_a_counted_warning(self):
+        self.assert_warned(self.check(with_calc_column_key))
+
+    def test_a_calculated_table_key_that_misses_is_a_counted_warning(self):
+        self.assert_warned(self.check(with_calc_table_key))
+
+    def test_a_generated_key_that_misses_is_still_a_hard_stop(self):
+        from pbikit import synthinvariants as IV
+        text, _ = SH.star()
+        c, vals, plan = build(text)
+        self.assertEqual(IV.check(c, vals, plan)["violations"], [])
+        keys = vals["Fact Sales"]["Region Key"]
+        keys[0] = max(k for k in keys if k is not None) + 999_999       # one made-up key with no one side
+        inv = IV.check(c, vals, plan)
+        self.assertIn("keys found", [v["kind"] for v in inv["violations"]])
+        self.assertEqual(inv["warnings"], [])
+
+    def test_the_run_goes_on_and_the_warning_reaches_the_summary_and_the_window(self):
+        from pbikit import synthrun as SR
+        text, lay = SH.star([with_calc_table_key])
+        folder, src = project(text)
+        lp = folder / "design" / "specs" / "layout.json"
+        lp.write_text(json.dumps(lay), encoding="utf-8")
+        res = SR.run(src, folder, layout=lp, approve=lambda *a: True, open_desktop=False, today=TODAY,
+                     out=lambda *a: None)
+        self.assertTrue(res["ok"], res["lines"])
+        self.assertIn("engine keys don't match", [w["kind"] for w in res["warnings"]])
+        st = json.loads((folder / ".pbik" / "synth-run.json").read_text(encoding="utf-8"))
+        self.assertTrue(any("Desktop adds a blank row" in x for x in st["windowLines"]), st["windowLines"])
+        self.assertEqual(st["violations"], [])
+        from pbikit import synthcheck as SC                         # the approval window keeps its Yes
+        self.assertEqual(SC.load_errors(folder, S.read_json(S.specs(folder) / "contract.json"))["errors"], [])
+        self.assertTrue(any("Desktop adds a blank row" in x for x in SR.summary_lines(res)))
+
+    def test_desktop_counts_engine_key_misses_as_a_warning_and_kit_key_misses_as_a_problem(self):
+        from pbikit import synthrun as SR
+        text, lay = SH.star([with_calc_table_key])
+        c, vals, plan = build(text)
+        rels = SP.relations(c)
+
+        def query(root, dax, timeout=None):
+            if "EXCEPT" in dax:                          # every relationship misses 3 keys in this made-up Desktop
+                return [["3"] * dax.count("EXCEPT")]
+            n = dax.count("COUNTROWS") or dax.count("IFERROR")
+            if "COUNTROWS" in dax:
+                return [[str(plan.rows.get(t, 0)) for t in [t for t in c["tables"]
+                                                              if plan.kinds.get(t) != SP.MEASURES]][:n]]
+            return [["#value"] * n]
+        chk = SR.verify(query, ".", c, plan, None)
+        kinds = [p["kind"] for p in chk["problems"]]
+        self.assertIn("keys not found in Desktop", kinds)
+        bad = [p for p in chk["problems"] if p["kind"] == "keys not found in Desktop"][0]
+        self.assertEqual(bad["counts"]["relationships"], len(rels) - 1)  # every kit key
+        self.assertEqual([w["kind"] for w in chk["warnings"]], ["engine keys don't match"])
+        self.assertEqual(chk["warnings"][0]["counts"]["keys"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()
