@@ -611,6 +611,16 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(self.probe("UNION ( SELECTCOLUMNS ( 'Region', \"A\", 'Region'[Region Key] ), "
                                     "SELECTCOLUMNS ( 'Region', \"A\", 'Region'[Region Key] ) )").n, 4)
 
+    def test_renamed_columns_keep_their_table_for_a_natural_join(self):
+        # Desktop (2.160, the v1.13.15 large run): NATURALINNERJOIN of two SELECTCOLUMNS that copy plain columns of
+        # different tables under one name: "An incompatible join column ... different data types or lineage"
+        with self.assertRaises(DE.DaxError):
+            self.probe("NATURALINNERJOIN ( SELECTCOLUMNS ( 'Region', \"K\", 'Region'[Region Key] ), "
+                       "SELECTCOLUMNS ( 'Fact Sales', \"K\", 'Fact Sales'[Region Key] ) )", col="K", src="[K]")
+        made = self.probe("NATURALINNERJOIN ( SELECTCOLUMNS ( 'Region', \"K\", 'Region'[Region Key] + 0 ), "
+                          "SELECTCOLUMNS ( 'Fact Sales', \"K\", 'Fact Sales'[Region Key] + 0 ) )", col="K", src="[K]")
+        self.assertEqual(made.n, 2)                      # columns the formula makes: joined by name
+
     def test_a_natural_join_never_joins_columns_of_different_model_tables(self):
         # DAX joins only columns of the same source table (same lineage): Region[Region Key] and
         # Fact Sales[Region Key] share a name but not a source, so DAX finds no join column
@@ -696,6 +706,51 @@ class DesktopRefusesTests(unittest.TestCase):
             d.probe(".", c, plan)
         d.query = lambda root, dax, timeout=None: [["3000"]]
         self.assertIsNone(d.probe(".", c, plan))
+
+
+class SlowOpenTests(unittest.TestCase):
+    """v1.13.15: the first-open time is a recorded result with a warning above 60 s, never a stop, so every other
+    Desktop check still runs; a refusal, missing keys or broken relationships still stop."""
+
+    class Slow:
+        def __init__(self, secs, problems=()):
+            self.secs, self.problems, self.checked = secs, list(problems), False
+
+        def open(self, root, pbip):
+            return self.secs
+
+        def probe(self, root, c, plan):
+            return None
+
+        def verify(self, root, c, plan, layout):
+            self.checked = True
+            return {"problems": self.problems, "line": "every check passed"}
+
+    def run_it(self, dk):
+        from pbikit import synthrun as SR
+        text, lay = SH.star()
+        folder, src, lp = project(text, lay)
+        return SR.run(src, folder, layout=lp, approve=lambda *a: True, today=TODAY, out=lambda *a: None, desktop=dk)
+
+    def test_a_slow_open_is_recorded_and_warned_and_the_checks_run(self):
+        dk = self.Slow(73.4)
+        res = self.run_it(dk)
+        self.assertTrue(dk.checked)
+        self.assertTrue(res["ok"], res["problems"])
+        self.assertEqual(res["openSeconds"], 73)
+        self.assertEqual([w["kind"] for w in res["warnings"]], ["slow first open"])
+        self.assertTrue(any("73 s" in ln and "60" in ln for ln in res["lines"]), res["lines"])
+
+    def test_a_quick_open_is_recorded_with_no_warning(self):
+        res = self.run_it(self.Slow(41.0))
+        self.assertEqual((res["openSeconds"], res["warnings"]), (41, []))
+
+    def test_missing_keys_still_stop_after_a_slow_open(self):
+        bad = [{"kind": "missing keys", "rule": "every key found", "counts": {"relationships": 1}}]
+        res = self.run_it(self.Slow(80.0, bad))
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["stopped"], "known-number check")
+        self.assertEqual(res["openSeconds"], 80)
 
 
 class DesktopOpenWaitTests(unittest.TestCase):

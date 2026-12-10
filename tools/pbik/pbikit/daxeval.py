@@ -371,6 +371,16 @@ class Ctx:
         return c
 
 
+def _join_lineage(tv, i):
+    """The source column a natural join matches on: the column's lineage, or the plain column a SELECTCOLUMNS
+    copied (None for a column the formula makes)."""
+    c_ = tv.cols[i]
+    if c_[0] is not None:
+        return c_
+    j = getattr(tv, "join", None)
+    return j[i] if j and i < len(j) else None
+
+
 class TV:
     """A table value: columns (lineage (table, column) or (None, name)) and rows; `base`: rows of a model table."""
 
@@ -820,11 +830,12 @@ class Engine:
             for k, c2 in enumerate(self.iterate(tv, ctx)):
                 extra = tuple(self.eval(e, c2) for e in exprs)
                 rows.append(extra if fn == "SELECTCOLUMNS" else tv.rows[k] + extra)
-            cols = []
-            for n_, e in zip(names, exprs):            # a plain column copy keeps its lineage
-                cols.append((key(e[1]) if e[0] == "col" and e[1] else None, key(e[2]) if e[0] == "col" and e[1] else n_)
-                            if fn == "ADDCOLUMNS" or not (e[0] == "col" and e[1]) else (None, n_))
-            return TV((tv.cols if fn == "ADDCOLUMNS" else []) + [(None, n_) for n_ in names], rows)
+            out = TV((tv.cols if fn == "ADDCOLUMNS" else []) + [(None, n_) for n_ in names], rows)
+            # v1.13.15: a plain column copied under a new name keeps its table for a natural join (Desktop
+            # refused joining two such columns of different tables); its source name stays [Name]
+            out.join = ([None] * len(tv.cols) if fn == "ADDCOLUMNS" else []) + \
+                [(key(e[1]), key(e[2])) if e[0] == "col" and e[1] else None for e in exprs]
+            return out
         if fn == "SUMMARIZE":
             tv = self.table(args[0], ctx)
             groups = [a for a in args[1:] if a[0] == "col"]
@@ -931,9 +942,8 @@ class Engine:
             na, nb = [key(c_[1]) for c_ in a.cols], [key(c_[1]) for c_ in b.cols]
             shared = [n_ for n_ in na if n_ in nb]
             for n_ in shared:                            # DAX joins only columns of the same source table
-                la, lb = a.cols[na.index(n_)][0], b.cols[nb.index(n_)][0]
-                if la is not None and lb is not None and \
-                        (la, a.cols[na.index(n_)][1]) != (lb, b.cols[nb.index(n_)][1]):
+                la, lb = _join_lineage(a, na.index(n_)), _join_lineage(b, nb.index(n_))
+                if la is not None and lb is not None and la != lb:
                     raise DaxError(f"{fn}: [{n_}] comes from different tables on each side, so DAX finds no "
                                    "join column there")
             if not shared:

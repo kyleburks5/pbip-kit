@@ -56,9 +56,9 @@ EXTRA_DAX = {
                  "[Day Amount] )"),
     "Used Statuses": ([("Status", "string", {"source": "Activity E[Status]"})], "DISTINCT ( 'Activity E'[Status] )"),
     "Joined Lookups": ([("K", "int64"), ("Name 5", "string"), ("Name 6", "string")],
-                       "NATURALINNERJOIN ( SELECTCOLUMNS ( 'Attribute 05', \"K\", 'Attribute 05'[Attribute 05 Key], "
+                       "NATURALINNERJOIN ( SELECTCOLUMNS ( 'Attribute 05', \"K\", 'Attribute 05'[Attribute 05 Key] + 0, "
                        "\"Name 5\", 'Attribute 05'[Attribute 05 Name] ), SELECTCOLUMNS ( 'Attribute 06', \"K\", "
-                       "'Attribute 06'[Attribute 06 Key], \"Name 6\", 'Attribute 06'[Attribute 06 Name] ) )"),
+                       "'Attribute 06'[Attribute 06 Key] + 0, \"Name 6\", 'Attribute 06'[Attribute 06 Name] ) )"),
     "Keys Not Used": ([("Attribute 07 Key", "int64", {"source": "Attribute 07[Attribute 07 Key]"})],
                       "EXCEPT ( VALUES ( 'Attribute 07'[Attribute 07 Key] ), VALUES ( 'Activity F'[Attribute 07 Key] ) )"),
     "Large Rows": ([("Amount", "decimal"), ("Order Date", "dateTime")],
