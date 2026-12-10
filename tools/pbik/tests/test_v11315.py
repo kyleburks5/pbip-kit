@@ -576,5 +576,151 @@ class SourceNameTests(unittest.TestCase):
         self.assertEqual(DE.source_names(m, e.table(DE.parse("{ ( 1, 2 ) }"), DE.Ctx())), ["[Value1]", "[Value2]"])
 
 
+class SourceNameQueryTableTests(unittest.TestCase):
+    """The pre-check reads each DAX table's formula over the script's own tables with no rows: a query-loaded
+    table still has its columns (it had none, so a wrong name over one was never checked)."""
+
+    def test_a_wrong_name_over_a_query_loaded_table_is_refused(self):
+        from pbikit import synthstop as ST
+
+        def top(src):
+            return lambda s: s.table("Top Regions", [("Region Key", "int64", [], None, src)],
+                                     calc="SUMMARIZECOLUMNS ( 'Fact Sales'[Region Key] )")
+        c, _ = contract_of(SH.star([top("[Region Key]")])[0])
+        self.assertNotEqual(c["tables"]["Fact Sales"]["source"], "calculated")
+        self.assertIn("DAX table column source", [p["kind"] for p in ST.precheck(c)["problems"]])
+        c, _ = contract_of(SH.star([top("Fact Sales[Region Key]")])[0])
+        self.assertEqual(ST.precheck(c)["problems"], [])
+
+
+class DesktopRefusesTests(unittest.TestCase):
+    """v1.13.15 Desktop finding: when Desktop refuses to load the model (or stops answering), the run stops with a
+    stop report within set times instead of waiting."""
+
+    class Refusing:                                  # a made-up Desktop that opens the window but loads no model
+        def __init__(self, how):
+            self.how = how
+
+        def open(self, root, pbip):
+            from pbikit import synthrun as SR
+            if self.how == "refused at open":
+                raise SR.DesktopRefused("the model has no tables")
+            return 5.0
+
+        def probe(self, root, c, plan):
+            from pbikit import synthrun as SR
+            if self.how == "refused":
+                raise SR.DesktopRefused("ERROR: the model isn't loaded")
+            raise SR.DesktopQuiet(SR.PROBE_TIMEOUT_S)
+
+        def verify(self, root, c, plan, layout):
+            raise AssertionError("never asked after a refusal")
+
+    def run_it(self, how):
+        from pbikit import synthrun as SR
+        text, lay = SH.star()
+        folder, src, lp = project(text, lay)
+        res = SR.run(src, folder, layout=lp, approve=lambda *a: True, today=TODAY, out=lambda *a: None,
+                     desktop=self.Refusing(how))
+        return folder, res
+
+    def test_a_refused_model_stops_at_open_with_a_stop_report(self):
+        folder, res = self.run_it("refused")
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["stopped"], "open")
+        self.assertEqual([p.get("kind") for p in res["problems"]], ["Desktop refused the model"])
+        md = (folder / "design" / "reviews" / "synth-stop.md").read_text(encoding="utf-8")
+        self.assertIn("Desktop refused the model", md)
+        self.assertNotIn("known-number check", [s for s, _, r in res["stages"] if r == "stopped"])
+
+    def test_a_refusal_found_while_opening_stops_the_same_way(self):
+        folder, res = self.run_it("refused at open")
+        self.assertEqual(res["stopped"], "open")
+        self.assertEqual([p.get("kind") for p in res["problems"]], ["Desktop refused the model"])
+        self.assertTrue((folder / "design" / "reviews" / "synth-stop.md").exists())
+
+    def test_a_quiet_desktop_stops_too(self):
+        folder, res = self.run_it("quiet")
+        self.assertEqual(res["stopped"], "open")
+        self.assertEqual([p.get("kind") for p in res["problems"]], ["Desktop not answering"])
+
+    def test_a_query_past_its_time_is_said_not_waited_on(self):
+        from pbikit import synthrun as SR
+        import subprocess
+        real = SR.subprocess.run
+
+        def slow(*a, **kw):
+            self.assertLessEqual(kw.get("timeout"), SR.QUERY_TIMEOUT_S)
+            raise subprocess.TimeoutExpired("powershell", kw.get("timeout"))
+        SR.subprocess.run = slow
+        try:
+            with self.assertRaises(SR.DesktopQuiet):
+                SR.DesktopCheck().query(".", "EVALUATE { 1 }")
+        finally:
+            SR.subprocess.run = real
+
+    def test_the_probe_reads_an_error_as_a_refusal(self):
+        from pbikit import synthrun as SR
+        c, vals, plan = build(*SH.star())
+        d = SR.DesktopCheck()
+        d.query = lambda root, dax, timeout=None: (_ for _ in ()).throw(RuntimeError("ERROR: no database"))
+        with self.assertRaises(SR.DesktopRefused):
+            d.probe(".", c, plan)
+        d.query = lambda root, dax, timeout=None: [["3000"]]
+        self.assertIsNone(d.probe(".", c, plan))
+
+
+class DesktopOpenWaitTests(unittest.TestCase):
+    """The open step itself waits a set time for the model, never Desktop's own ready loop (it asked a refused
+    model 'ready?' without end in the v1.13.15 Desktop trial)."""
+
+    def opened(self, answers):
+        from pbikit import synthrun as SR, desktop as D
+        d, calls, clock = SR.DesktopCheck(), [], [0.0]
+        seq = iter(answers)
+
+        def query(root, dax, timeout=None):
+            calls.append(dax)
+            clock[0] += 10
+            a = next(seq, answers[-1])
+            if a == "quiet":
+                raise SR.DesktopQuiet(timeout)
+            if a == "error":
+                raise RuntimeError("ERROR: no database")
+            if a == "empty":                             # a refused model: Desktop's empty model answers, no tables
+                return [["[n]"], ["0"]]
+            return [["[n]"], ["111"]]
+        d.query = query
+        real = (D.open_report, D.remember_open, D.calculate)
+        D.open_report = lambda *a, **kw: (self.assertFalse(kw.get("wait", True)) or (0, []))
+        D.remember_open = lambda *a, **kw: {}
+        D.calculate = lambda *a, **kw: None
+        try:
+            return d.open(".", pathlib.Path("X.pbip"), clock=lambda: clock[0], pause=lambda s: None), calls
+        finally:
+            D.open_report, D.remember_open, D.calculate = real
+
+    def test_a_model_that_loads_after_a_while_is_timed_to_its_first_answer(self):
+        secs, calls = self.opened(["error", "error", "ok"])
+        self.assertEqual(secs, 30)
+        self.assertEqual(len(calls), 3)
+
+    def test_errors_until_the_set_time_are_a_refusal(self):
+        from pbikit import synthrun as SR
+        with self.assertRaises(SR.DesktopRefused):
+            self.opened(["error"])
+
+    def test_an_empty_model_answering_is_still_a_refusal(self):
+        # the v1.13.15 trial: Desktop refused the model but its empty model answered a one-line query
+        from pbikit import synthrun as SR
+        with self.assertRaises(SR.DesktopRefused):
+            self.opened(["empty"])
+
+    def test_no_answer_until_the_set_time_is_quiet(self):
+        from pbikit import synthrun as SR
+        with self.assertRaises(SR.DesktopQuiet):
+            self.opened(["quiet"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

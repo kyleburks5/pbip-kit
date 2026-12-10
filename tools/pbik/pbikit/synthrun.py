@@ -273,21 +273,41 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         def open_():
             if collect_all or not open_desktop or "report" not in ctx:
                 return "skipped" + (": collect-all opens nothing" if collect_all else "")
-            secs = (desktop or DesktopCheck()).open(root, ctx["report"].with_suffix(".pbip"))
-            ctx["open_s"] = secs
-            if secs is None:
-                raise RunStop("open", [{"kind": "not opened", "rule": "Desktop didn't open the report",
-                                        "counts": {}}])
-            if secs > FIRST_OPEN_LIMIT_S:
-                raise RunStop("open", [{"kind": "slow first open", "rule": f"the first open must take {FIRST_OPEN_LIMIT_S} "
-                                        "seconds or less", "counts": {"seconds": round(secs)}}])
-            return f"opened in {secs:.0f} s"
+            dk = desktop or DesktopCheck()
+            t0 = time.monotonic()
+            try:                                         # v1.13.15: never wait on a refused or quiet Desktop
+                secs = dk.open(root, ctx["report"].with_suffix(".pbip"))
+                ctx["open_s"] = secs
+                if secs is None:
+                    raise RunStop("open", [{"kind": "not opened", "rule": "Desktop didn't open the report",
+                                            "counts": {}}])
+                if secs > FIRST_OPEN_LIMIT_S:
+                    raise RunStop("open", [{"kind": "slow first open", "rule": f"the first open must take "
+                                            f"{FIRST_OPEN_LIMIT_S} seconds or less", "counts": {"seconds": round(secs)}}])
+                dk.probe(root, ctx["cm"], ctx["plan"])
+            except DesktopRefused:
+                raise RunStop("open", [{"kind": "Desktop refused the model", "rule": "Desktop opened the window "
+                                        "but didn't load the model (its own message says why: copy it with Copy "
+                                        "details); nothing waits on it",
+                                        "counts": {"seconds": round(time.monotonic() - t0)}}])
+            except DesktopQuiet as e:
+                raise RunStop("open", [{"kind": "Desktop not answering", "rule": "Desktop didn't answer within "
+                                        f"{e.seconds} seconds; nothing waits on it", "counts": {"seconds": e.seconds}}])
+            ctx["loaded"] = True
+            return f"opened in {secs:.0f} s, the model loaded"
         stage("open", open_)
 
         def known():
             if "open_s" not in ctx:
                 return "skipped: nothing open"
-            chk = (desktop or DesktopCheck()).verify(root, ctx["cm"], ctx["plan"], lay)
+            if not ctx.get("loaded"):
+                return "skipped: the model didn't load"
+            try:
+                chk = (desktop or DesktopCheck()).verify(root, ctx["cm"], ctx["plan"], lay)
+            except DesktopQuiet as e:
+                raise RunStop("known-number check", [{"kind": "Desktop not answering", "rule": "a check query got no "
+                                                      f"answer within {e.seconds} seconds; nothing waits on it",
+                                                      "counts": {"seconds": e.seconds}}])
             ctx["desktop"] = chk
             bad = [p for p in chk["problems"]]
             if bad:
@@ -407,31 +427,105 @@ def summary_lines(res):
 
 
 # ---------------------------------------------------------------- Desktop: open and check
+QUERY_TIMEOUT_S = 120          # one DAX query against the opened model
+PROBE_TIMEOUT_S = 90           # the first question after opening: is the model loaded at all?
+OPEN_TIMEOUT_S = 240          # from opening to the model's first answer (target 60 s)
+CALC_TIMEOUT_S = 300           # the Calculate-only recalculation after opening
+
+
+LOADED_DAX = 'EVALUATE ROW ( "n", COUNTROWS ( INFO.VIEW.TABLES ( ) ) )'
+
+
+def _count(rows):
+    """The number in a one-row answer (run-dax prints a header line first when it has one)."""
+    for r in reversed(rows or []):
+        try:
+            return int(float(str(r[-1]).strip()))
+        except (ValueError, IndexError):
+            continue
+    return 0
+
+
+class DesktopRefused(Exception):
+    """Desktop opened the window but didn't load the model (it shows its own error; the engine has no model)."""
+
+
+class DesktopQuiet(Exception):
+    """Desktop didn't answer within its set time."""
+
+    def __init__(self, seconds):
+        super().__init__(f"no answer within {seconds} s")
+        self.seconds = seconds
+
+
 class DesktopCheck:
     """Open the report in Desktop and check the made-up model in the engine itself (queries see the made-up model
     only: it carries the synthetic mark)."""
 
-    def open(self, root, pbip):
+    def open(self, root, pbip, clock=time.monotonic, pause=time.sleep):
+        """Open the report and wait, at most OPEN_TIMEOUT_S, for the model to answer a one-line query. Desktop's own
+        ready loop isn't used: it kept asking a model Desktop had refused (v1.13.15 trial). Errors until the set
+        time mean Desktop refused the model; no answer at all means it stopped answering. Returns the seconds to
+        the first answer, or None when Desktop wasn't opened."""
         from . import desktop as D
-        t0 = time.time()
-        code, _ = D.open_report(root, pbip)
+        t0 = clock()
+        code, _ = D.open_report(root, pbip, wait=False)
         if code != 0:
             return None
+        last, quiet = None, True
+        while True:                                      # a refused model leaves Desktop's empty model behind,
+            try:                                         # which answers: so the question is "how many tables?"
+                rows = self.query(root, LOADED_DAX, timeout=PROBE_TIMEOUT_S)
+                if _count(rows) > 0:
+                    break
+                last, quiet = "the model has no tables (Desktop's empty model)", False
+            except DesktopQuiet as e:
+                last = str(e)
+            except RuntimeError as e:
+                last, quiet = str(e), False
+            if clock() - t0 >= OPEN_TIMEOUT_S:
+                if quiet:
+                    raise DesktopQuiet(OPEN_TIMEOUT_S)
+                raise DesktopRefused(last or "no model")
+            pause(5)
+        secs = clock() - t0
+        folder = next(pathlib.Path(root).glob("*.Report"), None)
         try:
-            D.calculate(root, pbip)
-        except Exception:                                # noqa: BLE001  said by the checks that follow
+            D.remember_open(root, folder, tries=3)       # Desktop's on-open marks, for a safe close later
+        except Exception:                                # noqa: BLE001  close then asks the person instead
             pass
-        return time.time() - t0
+        try:                                             # bounded: a refused model never answers it
+            D.calculate(root, pbip, runner=lambda cmd: subprocess.run(
+                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=CALC_TIMEOUT_S))
+        except Exception:                                # noqa: BLE001  the probe that follows says what is wrong
+            pass
+        return secs
 
-    def query(self, root, dax):
+    def probe(self, root, c, plan):
+        """Is the model loaded? One small count, within PROBE_TIMEOUT_S: an error means Desktop refused the model
+        (it shows its own message), no answer means Desktop stopped answering. None when it answers."""
+        t = next((t for t, n in plan.rows.items() if n and plan.kinds.get(t) != SP.MEASURES), None)
+        if t is None:
+            return None
+        try:
+            self.query(root, f'EVALUATE ROW ( "n", COUNTROWS ( {_q(t)} ) )', timeout=PROBE_TIMEOUT_S)
+        except RuntimeError as e:
+            raise DesktopRefused(str(e)) from e
+        return None
+
+    def query(self, root, dax, timeout=None):
         from . import slicerfit as SF
         script = SF.find_run_dax(pathlib.Path(root), pathlib.Path(__file__))
         f = SF.kit_temp() / "pbik_synthrun.dax"
         f.write_text(dax, encoding="utf-8")
-        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-File",
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-File",
                             str(f), "-Root", str(root)], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=900)
-        f.unlink(missing_ok=True)
+                           errors="replace", timeout=timeout or QUERY_TIMEOUT_S)
+        except subprocess.TimeoutExpired as e:
+            raise DesktopQuiet(timeout or QUERY_TIMEOUT_S) from e
+        finally:
+            f.unlink(missing_ok=True)
         lines = [ln for ln in (r.stdout or "").splitlines() if ln.strip()]
         if not lines or lines[0].startswith("ERROR"):
             raise RuntimeError((lines[0] if lines else "no answer")[:300])
