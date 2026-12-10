@@ -415,6 +415,7 @@ $text = [IO.File]::ReadAllText($args[1])
 $withCode = ($args[2] -eq 'code')
 $blocked = ($args[2] -eq 'blocked')
 $details = if ($args.Count -gt 3 -and $args[3]) { [IO.File]::ReadAllText($args[3]) } else { '' }
+$choice = if ($args.Count -gt 4 -and $args[4]) { [IO.File]::ReadAllText($args[4]) } else { '' }
 Add-Type -Namespace PbikWin -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
@@ -466,11 +467,16 @@ $box.Font = New-Object Drawing.Font('Consolas', 16); $box.CharacterCasing = 'Upp
 $msg = New-Object Windows.Forms.Label; $msg.SetBounds(392, 366, 356, 22); $msg.ForeColor = [Drawing.Color]::DarkRed
 $y = New-Object Windows.Forms.Button; $y.Text = 'Yes'; $y.SetBounds(476, 430, 132, 34)
 $n = New-Object Windows.Forms.Button; $n.Text = 'No (cancel)'; $n.SetBounds(620, 430, 128, 34)
+# v1.13.16: one grouped choice, one click, no code of its own; unticked by default (the answer is "no")
+$fill = New-Object Windows.Forms.CheckBox; $fill.Text = $choice; $fill.AutoSize = $false
+$fill.SetBounds(170, 268, 578, 44); $fill.Font = New-Object Drawing.Font('Segoe UI', 9)
+$fill.Checked = $false; $fill.Visible = [bool]$choice
 $script:result = 1; $script:tries = 0
 $y.Add_Click({
   if ($blocked) { $script:result = 1; $f.Close(); return }
-  if (-not $withCode) { $script:result = 0; $f.Close(); return }
-  if ($box.Text.Trim().ToUpper() -eq $code) { $script:result = 0; $f.Close() }
+  $ok = if ($fill.Checked) { 10 } else { 0 }
+  if (-not $withCode) { $script:result = $ok; $f.Close(); return }
+  if ($box.Text.Trim().ToUpper() -eq $code) { $script:result = $ok; $f.Close() }
   else {
     $script:tries++
     if ($script:tries -ge 3) { $script:result = 2; $f.Close() }
@@ -481,9 +487,9 @@ $n.Add_Click({ $script:result = 1; $f.Close() })
 if ($blocked) { $l.Text = "This can't be approved yet: fix what's listed above first. Close changes nothing."
   $l.ForeColor = [Drawing.Color]::DarkRed; $n.Text = 'Close'; $y.Visible = $false; $y.Enabled = $false
   $f.Controls.AddRange(@($t, $sd, $dt, $l, $n)); $f.Height = 430; $n.Top = 344; $f.ActiveControl = $n }
-elseif ($withCode) { $f.Controls.AddRange(@($t, $sd, $dt, $l, $pic, $box, $msg, $y, $n)); $f.Height = 520
+elseif ($withCode) { $f.Controls.AddRange(@($t, $sd, $dt, $fill, $l, $pic, $box, $msg, $y, $n)); $f.Height = 520
   $f.ActiveControl = $box }
-else { $f.Controls.AddRange(@($t, $sd, $dt, $l, $y, $n)); $f.Height = 430; $y.Top = 344; $n.Top = 344
+else { $f.Controls.AddRange(@($t, $sd, $dt, $fill, $l, $y, $n)); $f.Height = 430; $y.Top = 344; $n.Top = 344
   $f.ActiveControl = $n }
 $f.CancelButton = $n
 # in front of every other window, even when opened from a background process (walkthrough fix 14)
@@ -493,10 +499,11 @@ $f.Add_Shown({ $f.TopMost = $true; $f.Activate(); $f.BringToFront()
 [void]$f.ShowDialog()
 exit $script:result
 """
-ANSWERS = {0: "yes", 1: "no", 2: "code"}
+ANSWERS = {0: "yes", 1: "no", 2: "code", 10: "yes+fill"}
+YES = ("yes", "yes+fill")
 
 
-def windows_dialog(title, text, code=False, details="", blocked=False):  # noqa: C901
+def windows_dialog(title, text, code=False, details="", blocked=False, choice=None):  # noqa: C901
     """The approval window: a plain Yes / No; with `code` (screen control active) "yes" only when the person typed
     the code shown in the picture and clicked Yes. "no" (No, or closed) or "code" (three wrong tries). `blocked`
     (v1.13.14): no Yes at all, only Close; the answer is always "no"."""
@@ -504,11 +511,13 @@ def windows_dialog(title, text, code=False, details="", blocked=False):  # noqa:
         script, body = pathlib.Path(d) / "gate.ps1", pathlib.Path(d) / "text.txt"
         more = pathlib.Path(d) / "details.txt"
         more.write_text((details or "").replace("\n", "\r\n"), encoding="utf-8-sig")
+        ask = pathlib.Path(d) / "choice.txt"
+        ask.write_text(choice or "", encoding="utf-8-sig")
         script.write_text(DIALOG_PS, encoding="utf-8-sig")
         body.write_text(text.replace("\n", "\r\n"), encoding="utf-8-sig")
         r = subprocess.run(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(script),
                             title, str(body), "blocked" if blocked else "code" if code else "plain",
-                            str(more) if details else ""])
+                            str(more) if details else "", str(ask) if choice and not blocked else ""])
     return "no" if blocked else ANSWERS.get(r.returncode, "no")
 
 
@@ -645,12 +654,17 @@ def run(gate, root=".", dialog=None, out=print, person=None):
         _result(root, gate, {"result": "declined", "why": why})
         out(f"Not approved: {why}. Nothing changed.")
         return "declined"
+    choice = None
+    if gate == "synth-approve":                          # v1.13.16: the one date-values choice, if there is one
+        from . import synthdates as SD
+        choice = SD.question(read_json(specs(root) / "contract.json") or {})
     _lock(gate, True)
     try:
         d = dialog or windows_dialog
         whole = window_text(gate, doc, extra)
         try:
-            ans = _answer(d(doc["task"], doc["summary"], code=code, details=extra))
+            ans = _answer(d(doc["task"], doc["summary"], code=code, details=extra, **({"choice": choice}
+                                                                                       if choice else {})))
         except TypeError:                                       # an older stub: (title, text[, code])
             try:
                 ans = _answer(d(doc["task"], whole, code=code))
@@ -659,11 +673,14 @@ def run(gate, root=".", dialog=None, out=print, person=None):
     finally:
         _lock(gate, False)
     STP.interaction(root, f"window: {doc['task']}", source="window")       # every window answer counts (fix 17)
-    if ans != "yes":
+    if ans not in YES:
         why = "the code didn't match three times" if ans == "code" else "no"
         _result(root, gate, {"result": "declined", "why": why})
         out("Not approved: nothing changed." + (" (The code didn't match three times.)" if ans == "code" else ""))
         return "declined"
+    if choice:                                           # recorded in the contract first: the approval covers it
+        cf = specs(root) / "contract.json"
+        write_json(cf, SD.record(read_json(cf), ans == "yes+fill"))
     by = approver(root)
     _result(root, gate, {"result": "applying", "by": by})
     try:

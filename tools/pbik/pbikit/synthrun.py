@@ -25,7 +25,7 @@ import pathlib
 import subprocess
 import time
 
-from . import synth as S, synthpipe as SP, synthinvariants as IV, synthstop as ST, refusals as RF
+from . import synth as S, synthpipe as SP, synthinvariants as IV, synthstop as ST, refusals as RF, synthdates as SD
 
 STATE = pathlib.Path(".pbik") / "synth-run.json"
 LOG = pathlib.Path("design") / "reviews" / "synth-run-log.json"
@@ -78,7 +78,8 @@ def blocking(root, c):
     """The run's invariant violations for contract `c`, or None when no run was made from it (the gate and approve
     use the older load check then)."""
     st = S.read_json(state_file(root))
-    if not st or st.get("contractHash") != S.content_hash(c):
+    h = S.content_hash(c)
+    if not st or (st.get("contractHash") != h and h not in (st.get("answerHashes") or [])):
         return None
     return {"errors": list(st.get("violations") or []), "kinds": dict(st.get("violationKinds") or {}),
             "lines": list(st.get("windowLines") or []), "diagnostic": bool(st.get("diagnostic"))}
@@ -216,8 +217,19 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         # ---------------------------------------------------------------- invariants
         def invariants():
             inv = IV.check(ctx["cm"], ctx["vals"], ctx["plan"])
+            also = []
+            if SD.question(c) and SD.chosen(c) is None:  # v1.13.16: both answers checked before the window opens
+                cf_ = SD.record(json.loads(json.dumps(c)), True)
+                vals_f, plan_f = SP.build(json.loads(json.dumps(cf_)), str(source), layout=lay, today=today,
+                                          engine=engine)
+                inv_f = IV.check(cf_, vals_f, plan_f)
+                seen = {(v["kind"], v["where"]) for v in inv["violations"]}
+                inv["violations"] += [dict(v, where=v["where"] + " (if the date columns are filled)")
+                                      for v in inv_f["violations"] if (v["kind"], v["where"]) not in seen]
+                ctx["fill"] = (cf_, vals_f, plan_f)
+                also = [S.content_hash(SD.record(json.loads(json.dumps(c)), x)) for x in (True, False)]
             ctx["inv"] = inv
-            _save_state(root, c, ctx, collect_all)
+            _save_state(root, c, ctx, collect_all, also)
             for w in inv.get("warnings") or []:
                 res["warnings"].append({"kind": w["kind"], "rule": w["line"], "counts": {"keys": w["count"]},
                                         "where": w["where"]})
@@ -242,6 +254,10 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         stage("approval", approval)
         if not collect_all:
             c = S.read_json(S.specs(root) / "contract.json")
+            if SD.chosen(c) == SD.CHOICE_FILL and SD.chosen(ctx.get("cm") or {}) != SD.CHOICE_FILL and "fill" in ctx:
+                ctx["cm"], ctx["vals"], ctx["plan"] = ctx["fill"]   # the answer's rows, checked before the window
+                res["lines"].append("The date table's whole-number columns were filled from the date (your answer "
+                                    "in the approval window).")
 
         # ---------------------------------------------------------------- write
         def write():
@@ -354,6 +370,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         res["stopped"] = e.stage
     res["seconds"] = round(time.time() - started, 1)
     res["summary"] = SP.summary(ctx["plan"]) if "plan" in ctx else None
+    res["values"] = ctx.get("vals")                       # the rows written (kept in memory only, never logged)
     res["precheck"] = ctx.get("precheck")
     res["invariants"] = ctx.get("inv")
     res["desktop"] = ctx.get("desktop")
@@ -378,7 +395,7 @@ def _dedupe(stops):
     return out
 
 
-def _save_state(root, c, ctx, diagnostic):
+def _save_state(root, c, ctx, diagnostic, also=()):
     inv = ctx["inv"]
     plan = ctx["plan"]
     fixed = [(t, n) for t, n in plan.rows.items() if plan.fixed.get(t) and plan.kinds.get(t) != SP.MEASURES]
@@ -387,7 +404,8 @@ def _save_state(root, c, ctx, diagnostic):
     lines += IV.lines(inv)
     st = {"contractHash": S.content_hash(c), "violations": [f"{v['kind']}: {v['where']}" for v in inv["violations"]],
           "violationKinds": IV.by_kind(inv), "windowLines": lines, "diagnostic": diagnostic,
-          "summary": SP.summary(plan), "at": dt.datetime.now().isoformat(timespec="seconds")}
+          "summary": SP.summary(plan), "at": dt.datetime.now().isoformat(timespec="seconds"),
+          "answerHashes": list(also)}       # v1.13.16: the same contract with either date-values answer recorded
     f = state_file(root)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")

@@ -518,7 +518,29 @@ def make_table(c, g, t, kinds, vals, n, lits, dates, seed):
                 fresh = key_values(col.get("type"), len(by), dates, lits.get((t, x), ()))   # so one label each
                 by = {a: fresh[i] for i, a in enumerate(by)}
             out[x] = [by[_jk(a)] for a in out[sb]]       # a label follows its sort key
+    if dkey:
+        _fill_date_parts(c, t, cols, out)
     return out
+
+
+def _fill_date_parts(c, t, cols, out):
+    """v1.13.16: the date table's whole-number columns the script ties to the date (or the person chose to fill),
+    from each row's date; then every label sorted by one of them follows it again (one sort value per label)."""
+    from . import synthdates as SD
+    filled = []
+    for x, (part, d) in SD.fills(c, t).items():
+        if x in out and d in out:
+            out[x] = [SD.part_of(v, part) for v in out[d]]
+            filled.append(x)
+    for x, col in cols.items():
+        sb = N.find(cols, col.get("sortBy") or "")
+        if sb in filled and x in out and x not in filled:
+            keys = sorted({_jk(v) for v in out[sb]})
+            pool = list(dict.fromkeys(out[x]))
+            if len(pool) < len(keys):
+                pool += [f"Value {k}" for k in range(len(pool) + 1, len(keys) + 1)]
+            label = {k: pool[i] for i, k in enumerate(keys)}
+            out[x] = [label[_jk(v)] for v in out[sb]]
 
 
 def cyclic(pool, n, r):

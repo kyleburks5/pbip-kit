@@ -593,7 +593,7 @@ def build_contract(source, root=None, notes=None):
         rel = str(src.resolve().relative_to(pathlib.Path(root or ".").resolve())).replace("\\", "/")
     except ValueError:
         rel = str(src.resolve())
-    tables, flags = {}, []
+    tables, flags, m_texts = {}, [], {}
 
     def flag(kind, table, detail):
         flags.append({"id": f"F{len(flags) + 1}", "kind": kind, "table": table, "detail": detail,
@@ -674,6 +674,8 @@ def build_contract(source, root=None, notes=None):
             entry["measures"][m.name] = ms
         if kind == "calculated":
             entry["expression"] = srcx
+        elif kind == "m":
+            m_texts[t.name] = srcx                     # v1.13.16: read for date evidence only, never copied
         if getattr(t, "calc_group", None) is not None:  # v1.13.7: a calculation group, copied as is
             entry["source"] = "calculationGroup"
             entry["calculationGroup"] = t.calc_group
@@ -721,6 +723,8 @@ def build_contract(source, root=None, notes=None):
     if auto or str(model.annotations.get("__PBI_TimeIntelligenceEnabled", "")).strip() == "1":
         out["autoDateTime"] = {"enabled": str(model.annotations.get("__PBI_TimeIntelligenceEnabled", "")).strip()
                                == "1", "tablesLeftOut": len(auto), "columns": auto_cols}
+    from . import synthdates as SD                     # v1.13.16: date-table values by evidence or one choice
+    SD.annotate(out, m_texts)
     if src.is_dir():                                   # DAX functions (UDF study G-04): names and the kit's mark
         from . import udf as U
         fns = U.model_functions(model.folder)
@@ -763,6 +767,8 @@ def contract(source, root=".", out=None, library=True, notes=None):
     old = read_json(out)
     if old:
         c["rules"] = old.get("rules", [])
+        from . import synthdates as SD                 # v1.13.16: the person's date-values answer holds
+        SD.carry_choice(old, c)
     apply_rules(c)
     if library:
         from . import rules as R
@@ -852,6 +858,9 @@ def approve(root, by, ask=None, cfile=None, out=print):
     DC.confirm(f"Approve this contract as {st['by']}?", c["model"], ask)
     for hook in extra:
         hook()
+    from . import synthdates as SD                   # v1.13.16: no answer given is the default, recorded: no
+    if SD.question(c) and SD.chosen(c) is None:
+        SD.record(c, False)
     c["approval"] = dict(st, hash=content_hash(c))
     write_json(cfile, c)
     if cfile == specs(root) / "contract.json":       # v1.13.9: kept, to say what changes before the next approval
