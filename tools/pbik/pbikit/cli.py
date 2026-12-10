@@ -1875,7 +1875,9 @@ def synth_one_run(args):
         for x in res.get("stopLines") or []:
             if x.strip():
                 print(x)
-        return 0 if res["ok"] or (args.collect_all and not res["problems"]) else 1
+        if args.collect_all and not res["problems"]:
+            return SR.DIAGNOSTIC_EXIT                  # v1.13.16: diagnostic clean, never "ok"
+        return 0 if res["ok"] else 1
     if args.sub == "precheck":
         c = S.build_contract(args.source, args.root)
         res = ST.precheck(c)

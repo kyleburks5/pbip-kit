@@ -44,6 +44,7 @@ by a table or column name; nothing is guessed (a stop report instead).
 | Whole number, decimal, fixed decimal, text, date, true/false | supported and proven (values from the type and the format string: a percent 0 to 1, a currency positive, a count small and positive) |
 | Calculated columns | supported and proven (worked out by the engine) |
 | Sort-by columns | supported and proven (one sort value per value) |
+| A made-up date table's whole-number columns (v1.13.16) | supported, kit-tested: filled from the date only on the script's evidence (the table's query computes the column with Date.Year / Date.Month / Date.QuarterOfYear / Date.Day, or a label computed from the date with a one-part format string is sorted by it); with no evidence, one grouped choice in the approval window, unticked (plain numbers) by default, recorded in the contract; never by name. Desktop check: see the v1.13.16 release row |
 | Field-parameter columns | supported and proven |
 | Group-by columns (relatedColumnDetails) | copied, untested |
 | A column whose type the script doesn't state | unsupported |
@@ -53,6 +54,7 @@ by a table or column name; nothing is guessed (a stop report instead).
 | Kind | State |
 |---|---|
 | Many to one, single or both directions, active or not | supported and proven |
+| A many-side key the engine builds (a calculated column, or a calculated table's column) with keys the one side lacks (v1.13.16) | supported, kit-tested: a counted warning ("N keys don't match; Desktop adds a blank row"), in the approval window, the summary and the Desktop check, never a stop. Keys the kit makes must all match: a hard rule |
 | Whole number with decimal number, whole number with text, same types | supported and proven |
 | One to one | copied, untested |
 | Fixed decimal with anything but fixed decimal; text with a decimal number; a date with text | unsupported (refusal R-03) |
@@ -114,9 +116,18 @@ about which step is slow (v1.13.16 withdrew an earlier unsaved estimate). Until 
 only open-time figures are the run's own clock above.
 
 ## Found in the v1.13.15 Desktop runs, still open
-- A query-loaded table with no data behind it gets each column from its type alone (nothing is decided by name):
-  the large model's date table has a Year and a Month Number from 1 to 18 beside dates from 2020 to 2025. The
-  script says nothing that ties them to the date, so the kit has no evidence to use; a model that computes them
-  from the date gets them right.
+- (Answered in v1.13.16.) The large model's date table had a Year and a Month Number from 1 to 18 beside dates
+  from 2020 to 2025: the script says nothing that ties them to the date. They are now the one grouped choice in
+  the approval window (see Columns).
 - The name-free copy a stop report writes is refused when the script itself uses the copy's own placeholder
   words ("made up") or a plain number such as 50: safe (nothing written), but no fixture for that stop.
+
+## Known issues (v1.13.16)
+- The kit can't close Desktop after a run: the Calculate-only recalculation the run makes after opening leaves
+  Desktop with unsaved changes, so closing without asking would lose nothing real but Desktop still asks. Close it
+  yourself with File > Close, Don't save.
+- A lookup table may be shrunk when it didn't need to be: the shrink step works through a DAX table's inputs and
+  can cut a lookup the size check didn't require. The model still loads and every key is found; the lookup has
+  fewer rows than it could.
+- The older one-step route (`pbik synth make`, synthgen.py) still picks a date table's year, month and day columns
+  by their names. The one run (`pbik synth run`) never does. Use the one run for a new made-up model.

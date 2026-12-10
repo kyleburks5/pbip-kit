@@ -32,6 +32,8 @@ LOG = pathlib.Path("design") / "reviews" / "synth-run-log.json"
 DIAGNOSTIC = pathlib.Path(".pbik") / "diagnostic"
 DIAG_MARK = "PBIK_Diagnostic"
 FIRST_OPEN_LIMIT_S = 60
+DIAGNOSTIC_CLEAN = "diagnostic clean (not usable, cannot be approved)"   # v1.13.16: never "ok"
+DIAGNOSTIC_EXIT = 5
 AUTO = {"m-code": "synthesize", "connection": "synthesize", "entity": "synthesize", "rls": "not reproduced",
         "enter-data": S.COPY_ROWS}
 STAGES = ("precheck", "contract", "build", "invariants", "approval", "write", "mirror check", "report", "bind map",
@@ -437,7 +439,7 @@ def _write_log(root, res, now):
     f = pathlib.Path(root) / LOG
     f.parent.mkdir(parents=True, exist_ok=True)
     doc = {"at": dt.datetime.now().isoformat(timespec="seconds"), "versions": now, "diagnostic": res["diagnostic"],
-           "ok": res["ok"], "stopped": res.get("stopped"), "seconds": res["seconds"],
+           "ok": res["ok"], "result": result_word(res), "stopped": res.get("stopped"), "seconds": res["seconds"],
            "stages": [{"stage": s, "seconds": t, "result": r if s not in ("contract",) else "done"}
                       for s, t, r in res["stages"]],
            "problems": _kinds(res["problems"]), "summary": res.get("summary"),
@@ -455,6 +457,13 @@ def _kinds(problems):
         k = p.kind if isinstance(p, SP.Stop) else p.get("kind")
         out[k] = out.get(k, 0) + 1
     return out
+
+
+def result_word(res):
+    """One word for the run: done, stopped, or (collect-all with nothing found) diagnostic clean, never "ok"."""
+    if res["diagnostic"]:
+        return DIAGNOSTIC_CLEAN if not res["problems"] else "diagnostic: problems listed (not usable)"
+    return "done" if res["ok"] else "stopped"
 
 
 def summary_lines(res):
@@ -475,6 +484,9 @@ def summary_lines(res):
         if caught:
             out.append("Desktop would refuse these; caught before the model was written: "
                        + ", ".join(f"{i} ({n})" for i, n in sorted(caught.items())) + ".")
+    elif res["diagnostic"]:
+        out.append(f"Result: {DIAGNOSTIC_CLEAN}; nothing found to fix, but a collect-all model is never approved "
+                   "or used: run without collect-all for the real one.")
     elif res["ok"]:
         out.append(f"Done in one run, {res['seconds']:.0f} s, no stops.")
     if res.get("openSeconds") is not None:

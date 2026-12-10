@@ -92,6 +92,8 @@ def run_json(command, fn):
         needs.append({"kind": "error", "text": f"it stopped without saying why (exit code {code}); I'll look into it "
                                                "before going on"})
     doc = {"ok": code == 0, "command": command, "exit": code, "facts": facts, "needs": needs, "next": nxt}
+    if command == "synth run" and code == 5:          # v1.13.16: a clean collect-all is a result, not "ok"
+        doc["result"] = "diagnostic clean (not usable, cannot be approved)"
     if hints or raw:          # for the agent only: never shown to the person
         doc["agent"] = {"commands": list(dict.fromkeys(hints)), "raw": raw[:20]}
     return code, json.dumps(doc, ensure_ascii=False, indent=1)

@@ -317,5 +317,26 @@ class DateValueTests(unittest.TestCase):
         self.assertTrue(S.approved(c))
 
 
+class CollectAllWordingTests(unittest.TestCase):
+    """Review 5: a clean collect-all never says "ok"."""
+
+    def test_a_clean_collect_all_says_diagnostic_clean_and_never_ok(self):
+        import subprocess
+        text, lay = SH.star([SH.with_typed_map])
+        folder, src = project(text)
+        lp = folder / "design" / "specs" / "layout.json"
+        lp.write_text(json.dumps(lay), encoding="utf-8")
+        r = subprocess.run([sys.executable, str(HERE.parent / "pbik.py"), "--report", "json", "synth", "run", str(src),
+                            "--root", str(folder), "--layout", str(lp), "--collect-all"], capture_output=True,
+                           text=True, encoding="utf-8")
+        doc = json.loads(r.stdout)
+        self.assertFalse(doc["ok"])
+        self.assertEqual(doc["result"], "diagnostic clean (not usable, cannot be approved)")
+        self.assertTrue(any("diagnostic clean (not usable, cannot be approved)" in f for f in doc["facts"]))
+        self.assertFalse([n for n in doc["needs"] if n.get("kind") == "error"], doc["needs"])
+        log = json.loads((folder / "design" / "reviews" / "synth-run-log.json").read_text(encoding="utf-8"))
+        self.assertEqual(log["result"], "diagnostic clean (not usable, cannot be approved)")
+
+
 if __name__ == "__main__":
     unittest.main()
