@@ -90,12 +90,30 @@ Fixed, each with a test that failed first (tools/pbik/tests/test_v11315.py):
 - UNION, INTERSECT and EXCEPT over tables with different numbers of columns (DAX: the same number is required).
 - A natural join of two model tables on a same-named column from different tables (DAX joins only columns of
   the same source table).
+- A natural join of two SELECTCOLUMNS that copy plain columns of different tables under one name: found in
+  Desktop on the large acceptance model ("An incompatible join column ... different data types or lineage").
 
-Open (each needs evidence from Desktop before the kit may refuse it; until then the kit accepts it):
+Open (each needs evidence from Desktop before the kit may refuse it; until then the kit accepts it). Four remain;
+a fifth (renamed columns in a natural join) was proven in Desktop and fixed:
 - A wrongly named DAX table column with no relationship on it: the kit stops (its values could not match), but
   whether Desktop refuses the model or only marks the column is not checked.
 - A DAX table column with no source name written: the kit matches it by its own name.
-- SELECTCOLUMNS keeping a plain column's source table under a new name: the kit treats every SELECTCOLUMNS
-  column as made by the formula, so a natural join of two such columns from different tables is joined by name.
 - A natural join on columns of different types: DAX rejects it; the kit doesn't track column types there.
 - A declared column type the formula doesn't give (text declared as a whole number): the kit keeps the values.
+
+## First-open time (v1.13.15 profile of the large acceptance model)
+
+A recorded result with a warning above 60 s, never a stop. On the large model (111 tables, 404 relationships,
+1,019 measures) an engine trace shows about 95% of the open is one step: Desktop checking every formula and its
+dependencies while it creates the model. Filling the tables takes 2.5 s in all. The seven wide fact tables (about
+50 columns, 3,000 rows) hold 84% of the formula text (6.2 million characters in all); each table's cost follows
+its size and none is unusually slow. Two opens of the same model took 54 s and 96 s on the same machine; the
+release run's two opens took 63 s each.
+
+## Found in the v1.13.15 Desktop runs, still open
+- A query-loaded table with no data behind it gets each column from its type alone (nothing is decided by name):
+  the large model's date table has a Year and a Month Number from 1 to 18 beside dates from 2020 to 2025. The
+  script says nothing that ties them to the date, so the kit has no evidence to use; a model that computes them
+  from the date gets them right.
+- The name-free copy a stop report writes is refused when the script itself uses the copy's own placeholder
+  words ("made up") or a plain number such as 50: safe (nothing written), but no fixture for that stop.

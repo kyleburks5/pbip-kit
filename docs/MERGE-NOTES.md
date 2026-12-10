@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.14
+# Merge notes: v1.5 to v1.13.15
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,51 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.15 (pbik 0.45.0): the made-up model works in one run
+
+A general core change, proven on made-up fixtures (generic names, no real data), each bug shown failing first.
+
+**Added**
+- `pbik synth run`: the model script to the report open in Desktop in one command (pre-check, contract, ordered
+  build, invariants, approval, write, mirror check, report, bind map, open, known-number check), one summary with each
+  stage's time and a run log with no names. A stop writes a stop report with no names and a made-up fixture of the
+  shape that stopped (`pbik synth stop-report`).
+- The ordered build (synthpipe.py): tables classified by how the script defines them, ordered by what reads what,
+  dimensions before facts, every foreign key from its one side's real keys, DAX tables built in the engine and
+  shrunk through their inputs when over the ceiling. Hard rules as named constants: 10,000 rows per made-up table,
+  script-fixed tables never shrunk (listed in the approval window), every slicer value at least 3 times per fact,
+  nothing decided by a name, nothing guessed.
+- The invariants (synthinvariants.py), checked together before approval; any violation means no Yes.
+- `--collect-all` (diagnostic only), `pbik synth pieces`, `pbik synth precheck`, `pbik synth shapes`,
+  `pbik synth twin`.
+- The Desktop refusal catalogue (refusals.py, docs/design/desktop-refusals.md: 9 kinds, a test each) and the features
+  matrix (docs/design/synth-features.md).
+
+**Changed**
+- The local DAX engine: a table constructor of several columns in DATATABLE, NATURALINNERJOIN and
+  NATURALLEFTOUTERJOIN, GENERATE over an empty table, TOPN by text, a DAX table with two columns of one name or
+  without a declared column now stops by kind; relationship lookups cached (a 98-table build 32 s to 4 s).
+- A quoted one-word table name in a formula is found (a circle of DAX tables went unseen).
+- The slicer check gives one reason per slicer that changes nothing, with counts.
+
+**Found in Desktop (2.160.1233.0) and fixed, each with a test first**
+- DAX table column source names follow Desktop's rule exactly (Table[Column] for a column taken as is, [Name] for
+  one the formula makes, case ignored); a wrong one is refusal R-09, caught before the model is written.
+- `pbik synth run` stops with a stop report when Desktop refuses the model or stops answering within a set time,
+  instead of waiting.
+- The engine rejects what DAX rejects: UNION, INTERSECT and EXCEPT over different column counts, and a natural join
+  of columns from different tables (also when SELECTCOLUMNS renamed them).
+- The first-open time is a recorded result with a warning above 60 s, not a stop; real stops stay stops.
+- An empty table counts 0 rows in the Desktop check (Desktop answers blank).
+
+**Copilot**: no CLAUDE.md, rules or command changes.
+
+**At work after the import**: nothing to redo. `pbik synth make` still works as before; `pbik synth run` is the new
+one-command route. Run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: all suites (new suite v11315: ordered build, invariants, refusal catalogue, shapes, pre-check and stop
+report, one run, collect-all, pieces, twin, slicer reasons) and the regression suite.
 
 ## v1.13.14 (pbik 0.44.0): the made-up model's load check, rebuilt on a large model
 

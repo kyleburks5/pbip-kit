@@ -1,4 +1,4 @@
-# pbik 0.44.0
+# pbik 0.45.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -850,6 +850,29 @@ an older kit is refused: make it again and approve it. DAX functions the made-up
 functions.tmdl; the others are listed as left out. `pbik synth props` prints the inventory: every property per object
 kind, whether it is read, copied and compared, and why not. The mirror check compares every property of every object
 against the script, read again on its own, and names the table, column and property of each difference.
+
+v1.13.15, works in one run (pbikit/synthpipe.py, synthinvariants.py, synthrun.py; docs/design/synth-features.md):
+`pbik synth run <script> --layout <layout.json>` goes from the model script to the report open in Desktop in one
+command: pre-check, contract, the ordered build, the invariants, the approval window (a person's), write, mirror check,
+report, bind map, open, known-number check, one summary with each stage's time. The ordered build reads the script,
+classifies every table by how the script defines it (typed in: rows copied as written; loaded by a query: made up;
+DAX: built in the engine; measures only; calculation group), orders them by what reads what (ties by the script's
+order, never by name), makes dimensions before facts with every foreign key drawn from its one side's real keys, and
+builds each DAX table in the engine, reading its real rows. Hard rules (named constants, changed only by a release):
+no made-up table over 10,000 rows (a DAX table over it is shrunk through its inputs and built again, up to 4 rounds);
+a table whose size the script fixes is never shrunk and is listed in the approval window with its rows; every slicer
+value appears at least 3 times in each fact; nothing is decided by a name; nothing is guessed (a stop report instead).
+The invariants (keys found, one side unique, key type pairs, column types, DAX table columns, sort order, size) are
+checked together; any violation stops the run before the approval window, which then shows no Yes. A stop writes
+design/reviews/synth-stop.md (no table, column, measure or file names) and a made-up fixture of the shape that stopped.
+`--collect-all` runs every stage, puts a one-row stand-in in place of each failed table and lists every problem at
+once with counts by kind; diagnostic only (never approved, written outside the project's model, marked in the files).
+`pbik synth pieces` builds each table alone with only what it reads; `pbik synth precheck` counts what the script
+holds by kind (supported and proven, copied untested, left out on purpose, unsupported); `pbik synth shapes` runs a
+seeded set of DAX table shapes and compares the size estimate with the engine; `pbik synth twin` writes a renamed
+twin (generic names, neutral literals, the same structure) and refuses to write one that still holds an original.
+Every problem kind Desktop refuses is in the refusal catalogue (pbikit/refusals.py, docs/design/desktop-refusals.md),
+said with its ID. The slicer check gives one reason, with counts, for each slicer that changes nothing.
 
 v1.13.14, the load check (pbikit/synthload.py): the size estimate follows the DAX. A GENERATE over a FILTER that
 matches a table's key to another table's column grows by the average matches per key (rows / distinct keys), not the
