@@ -559,7 +559,7 @@ def verify(query, root, c, plan, layout, chunk=60):
     tables = [t for t in c["tables"] if plan.kinds.get(t) != SP.MEASURES]
     got = {}
     for part in _chunks(tables, chunk):
-        row = query(root, "EVALUATE ROW ( " + ", ".join(f'"c{k}", COUNTROWS ( {_q(t)} )' for k, t in enumerate(part))
+        row = query(root, "EVALUATE ROW ( " + ", ".join(f'"c{k}", COUNTROWS ( {_q(t)} ) + 0' for k, t in enumerate(part))
                     + " )")
         got.update({t: _int(v) for t, v in zip(part, row[0])})
     off = [t for t in tables if got.get(t) != plan.rows.get(t) and t not in plan.stand_ins]

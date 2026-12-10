@@ -805,5 +805,27 @@ class DesktopOpenWaitTests(unittest.TestCase):
             self.opened(["quiet"])
 
 
+class EmptyTableCountTests(unittest.TestCase):
+    """Desktop counts the rows of an empty table as blank, not 0 (v1.13.15 large-model trial: a calculated table the
+    script makes empty on purpose stopped the run as 'rows differ in Desktop: blank vs 0')."""
+
+    def test_an_empty_table_matches_a_build_of_zero_rows(self):
+        import re, types
+        from pbikit import synthrun as R
+        rows = {"Made Up Empty": 0, "Made Up Full": 4}
+
+        def query(root, dax, timeout=None):              # answers like Desktop: COUNTROWS of nothing is blank
+            out = []
+            for t, plus in re.findall(r"COUNTROWS \( '([^']*)' \)( \+ 0)?", dax):
+                n = rows[t]
+                out.append("(blank)" if n == 0 and not plus else str(n))
+            return [out]
+        c = {"tables": {t: {} for t in rows}, "relationships": []}
+        plan = types.SimpleNamespace(kinds={}, rows=dict(rows), stand_ins={}, fixed={})
+        chk = R.verify(query, ".", c, plan, None)
+        self.assertEqual([p["kind"] for p in chk["problems"]], [])
+        self.assertEqual(chk["rows"], rows)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
