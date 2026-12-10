@@ -124,10 +124,8 @@ only open-time figures are the run's own clock above.
 
 ## Known issues (v1.13.16)
 - The kit can't close Desktop after a run: the Calculate-only recalculation the run makes after opening leaves
-  Desktop with unsaved changes, so closing without asking would lose nothing real but Desktop still asks. Close it
-  yourself with File > Close, Don't save.
-- A lookup table may be shrunk when it didn't need to be: the shrink step works through a DAX table's inputs and
-  can cut a lookup the size check didn't require. The model still loads and every key is found; the lookup has
-  fewer rows than it could.
+  Desktop with unsaved changes, so Desktop asks before closing. Close it yourself: File > Close, Don't save.
+- A lookup table may be shrunk when it didn't need to be (seen in the v1.13.15 runs; the cause isn't pinned down
+  yet). The invariants still hold for it, but it has fewer rows than it could.
 - The older one-step route (`pbik synth make`, synthgen.py) still picks a date table's year, month and day columns
   by their names. The one run (`pbik synth run`) never does. Use the one run for a new made-up model.
