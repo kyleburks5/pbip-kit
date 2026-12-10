@@ -9,7 +9,8 @@ import base64, hashlib, json, pathlib, re, tempfile, zlib
 from . import dataclass_ as DC, names as N, tmdl
 
 SPECS = pathlib.Path("design") / "specs"
-RESOLUTIONS = {"enter-data": ["synthesize", "drop"], "m-code": ["synthesize", "drop"],
+COPY_ROWS = "copy as written"           # v1.13.15: the one-run rule for typed-in rows (synthrun.AUTO)
+RESOLUTIONS = {"enter-data": ["synthesize", "drop", COPY_ROWS], "m-code": ["synthesize", "drop"],
                "connection": ["synthesize", "drop"], "rls": ["not reproduced"], "entity": ["synthesize", "drop"]}
 ENTITY_RE = re.compile(r"\b(account|member|customer|client|patient|employee|person|people|user|staff|student|"
                        r"contact|vendor|supplier|guest|subscriber)s?\b", re.I)
@@ -43,7 +44,8 @@ def write_json(f, d):
     return False
 
 
-def content_hash(d, skip=("approval",)):
+def content_hash(d, skip=("approval", "stamp")):
+    """v1.13.15: the versions stamp (kit, Desktop) is never part of what is approved: another machine is warned."""
     body = {k: v for k, v in d.items() if k not in skip}
     return hashlib.sha1(json.dumps(body, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 

@@ -23,6 +23,14 @@ class DaxError(Exception):
     """The DAX fails (a missing column, a wrong argument): the real model would show an error too."""
 
 
+class DuplicateColumns(DaxError):
+    """v1.13.15: a DAX table formula gives two columns the same name (Desktop refuses it, refusal R-01)."""
+
+
+class MissingColumn(DaxError):
+    """v1.13.15: a DAX table doesn't give a column the script declares for it (refusal R-08)."""
+
+
 # ---------------------------------------------------------------- tokens and parsing
 TOKEN = re.compile(r"""
     (?P<ws>\s+|//[^\n]*|--[^\n]*|/\*.*?\*/)
@@ -256,15 +264,18 @@ class Model:
             t.busy.add("dax")
             tv = Engine(self).table(parse(t.dax), Ctx())
             t.busy.discard("dax")
+            seen = [key(n_) for _, n_ in tv.cols]
+            if len(set(seen)) < len(seen):
+                raise DuplicateColumns(f"{name}: two columns of the same name")
             names = {key(n_): i for i, (_, n_) in enumerate(tv.cols)}
             for c, src in t.source_cols.items():
                 s = src.strip()
                 s = s[1:-1] if s.startswith("[") and s.endswith("]") else _field(s)[1] if "[" in s else s
                 i = names.get(key(s))
-                if i is None and len(tv.cols) == 1:
+                if i is None and len(tv.cols) == 1 and len(t.source_cols) == 1:
                     i = 0
                 if i is None:
-                    raise DaxError(f"{name}[{c}]: its DAX gives no column {s}")
+                    raise MissingColumn(f"{name}[{c}]: its DAX gives no column {s}")
                 t.data[key(c)] = [r[i] for r in tv.rows]
             t.n = len(tv.rows)
         return t
@@ -440,7 +451,7 @@ class Engine:
                 vals = self.m.col(t.name, fc)
                 hit = {i for i, v in enumerate(vals) if v in allowed or (v is None and None in allowed)}
                 idx = hit if idx is None else idx & hit
-        for r in self.m.rels:
+        for r in self.rels_of(tk):
             if r["id"] in skip or not self.rel_on(r, ctx):
                 continue
             both = ctx.cross.get(r["id"], "both" if r["both"] else "one")
@@ -462,8 +473,22 @@ class Engine:
         ctx.memo[memo] = out
         return out
 
+    def rels_of(self, tk):
+        """v1.13.15: the relationships that touch a table (a large model has hundreds; each walk reads only these)."""
+        by = getattr(self.m, "_rels_by", None)
+        if by is None:
+            by = {}
+            for r in self.m.rels:
+                by.setdefault(r["from"][0], []).append(r)
+                if r["to"][0] != r["from"][0]:
+                    by.setdefault(r["to"][0], []).append(r)
+            self.m._rels_by = by
+        return by.get(tk, ())
+
     def filtered(self, tk, ctx, skip):
         """True when some filter reaches table tk (its own, or over relationships not yet walked)."""
+        if not ctx.filters:                              # v1.13.15: no filter anywhere: nothing reaches it
+            return False
         seen, todo = set(), [(tk, skip)]
         while todo:
             t, sk = todo.pop()
@@ -472,7 +497,7 @@ class Engine:
             seen.add(t)
             if any(ft == t for (ft, _) in ctx.filters):
                 return True
-            for r in self.m.rels:
+            for r in self.rels_of(t):
                 if r["id"] in sk or not self.rel_on(r, ctx):
                     continue
                 both = ctx.cross.get(r["id"], "both" if r["both"] else "one")
@@ -748,7 +773,11 @@ class Engine:
                 names.append(self.eval(args[k], ctx))
                 k += 2
             body = args[-1]
-            rows = [tuple(self.eval(e, ctx) for e in r) for r in body[1]] if body[0] == "ctor" else []
+            raw = body[1] if body[0] == "ctor" else []
+            # v1.13.15: { { "x", 1 }, { "y", 2 } }: each row is itself a list of values
+            raw = [[cell[0] for cell in r[0][1]] if len(r) == 1 and r[0][0] == "ctor" and
+                   all(len(cell) == 1 for cell in r[0][1]) else r for r in raw]
+            rows = [tuple(self.eval(e, ctx) for e in r) for r in raw]
             return TV([(None, n_) for n_ in names], rows)
         if fn == "ROW":
             names = [self.eval(args[k], ctx) for k in range(0, len(args), 2)]
@@ -826,7 +855,7 @@ class Engine:
             if len(args) > 2:
                 scores = [self.eval(args[2], c2) for c2 in self.iterate(tv, ctx)]
                 asc = len(args) > 3 and str(self.eval(args[3], ctx)).upper() in ("1", "ASC", "TRUE")
-                order = sorted(range(len(tv.rows)), key=lambda i: num(scores[i]), reverse=not asc)[:n]
+                order = sorted(range(len(tv.rows)), key=lambda i: _order_key(scores[i]), reverse=not asc)[:n]
             else:
                 order = list(range(min(n, len(tv.rows))))
             return TV(tv.cols, [tv.rows[i] for i in order], tv.base, [tv.idx[i] for i in order] if tv.base else None)
@@ -840,8 +869,15 @@ class Engine:
                     rows += [tv.rows[k] + r for r in t2.rows]
                 elif fn == "GENERATEALL":
                     rows.append(tv.rows[k] + (None,) * len(t2.cols))
-            if cols2 is None:
-                cols2 = self.table(args[1], ctx).cols if not tv.rows else []
+            if cols2 is None:                            # v1.13.15: an empty first table: the second's columns,
+                blank = ctx.copy()                       # read once with a blank row (DAX gives an empty table)
+                for (t_, c_) in tv.cols:
+                    blank.vals[(t_, c_ if t_ else key(c_))] = None
+                    blank.vals.setdefault((None, c_), None)
+                try:
+                    cols2 = self.table(args[1], blank).cols if not tv.rows else []
+                except (DaxError, Unsupported):
+                    cols2 = []
             return TV(tv.cols + cols2, rows)
         if fn == "CROSSJOIN":
             tvs = [self.table(a, ctx) for a in args]
@@ -859,6 +895,25 @@ class Engine:
             tv = self.table(args[0], ctx)
             cols = [(key(a[1]), key(a[2])) for a in args[1:]]
             return TV(cols, tv.rows)
+        if fn in ("NATURALINNERJOIN", "NATURALLEFTOUTERJOIN"):   # v1.13.15: joined by the columns both share
+            a, b = self.table(args[0], ctx), self.table(args[1], ctx)
+            na, nb = [key(c_[1]) for c_ in a.cols], [key(c_[1]) for c_ in b.cols]
+            shared = [n_ for n_ in na if n_ in nb]
+            if not shared:
+                raise DaxError(f"{fn}: the two tables share no column")
+            ia, ib = [na.index(n_) for n_ in shared], [nb.index(n_) for n_ in shared]
+            rest = [i for i, n_ in enumerate(nb) if n_ not in shared]
+            index = {}
+            for r in b.rows:
+                index.setdefault(tuple(jk(r[i]) for i in ib), []).append(r)
+            rows = []
+            for r in a.rows:
+                hits = index.get(tuple(jk(r[i]) for i in ia), [])
+                if hits:
+                    rows += [r + tuple(h[i] for i in rest) for h in hits]
+                elif fn == "NATURALLEFTOUTERJOIN":
+                    rows.append(r + (None,) * len(rest))
+            return TV(a.cols + [b.cols[i] for i in rest], rows)
         if fn in TIME:
             return self.timeintel(fn, args, ctx)
         if fn == "USERELATIONSHIP" or fn == "CROSSFILTER":
@@ -1329,7 +1384,20 @@ class Engine:
 TABLE_FNS = {"FILTER", "ALL", "ALLNOBLANKROW", "REMOVEFILTERS", "ALLSELECTED", "ALLCROSSFILTERED", "VALUES",
              "DISTINCT", "CALCULATETABLE", "RELATEDTABLE", "KEEPFILTERS", "GENERATESERIES", "CALENDAR",
              "CALENDARAUTO", "DATATABLE", "ROW", "SELECTCOLUMNS", "ADDCOLUMNS", "SUMMARIZE", "TOPN", "CROSSJOIN",
-             "UNION", "INTERSECT", "EXCEPT", "TREATAS", "SUMMARIZECOLUMNS", "GENERATE", "GENERATEALL"}
+             "UNION", "INTERSECT", "EXCEPT", "TREATAS", "SUMMARIZECOLUMNS", "GENERATE", "GENERATEALL",
+             "NATURALINNERJOIN", "NATURALLEFTOUTERJOIN"}
+
+
+def _order_key(v):
+    """v1.13.15: TOPN and sorting order numbers, dates and text (blank first), never only numbers."""
+    if v is None:
+        return (0, 0)
+    if isinstance(v, str):
+        return (2, v.lower())
+    if isinstance(v, (dt.date, dt.datetime)):
+        extra = (v.hour * 3600 + v.minute * 60 + v.second) / 86400 if isinstance(v, dt.datetime) else 0
+        return (1, v.toordinal() + extra)                # never timestamp(): dates before 1970 fail on Windows
+    return (1, float(v))
 
 
 def aggregate(fn, xs):

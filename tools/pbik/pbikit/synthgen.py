@@ -408,8 +408,9 @@ def dax_tables(c, expr):
     code = tmdl.strip_dax(expr or "")[0]
     out = set()
     for t in c["tables"]:
-        pat = r"'" + re.escape(t.replace("'", "''")) + r"'" if not re.fullmatch(r"\w+", t) else \
-            r"(?<![\w'\[])" + re.escape(t) + r"\b(?!\s*\()"
+        pat = r"'" + re.escape(t.replace("'", "''")) + r"'"
+        if re.fullmatch(r"\w+", t):                     # v1.13.15: a one-word name, bare or in quotes ('Alpha')
+            pat = pat + r"|(?<![\w'\[])" + re.escape(t) + r"\b(?!\s*\()"
         if re.search(pat, code, re.I):
             out.add(t)
     return out
@@ -1391,6 +1392,23 @@ def generate(root, name, out_folder=None, notes=None):
         notes.extend(load["said"])
     if load["errors"]:
         raise ContractError(refusal(load["errors"], load.get("kinds")))
+    write_model(c, g, vals, folder, chash, notes)
+    if not out_folder:
+        remember_plan(root, body0)                # v1.13.9: what it was made from, for the next rewrite's reason
+    from . import udf as U                       # UDFs installed for the synthetic model (pbik udf install)
+    wanted = [n for n, v in U.state(root).get("installed", {}).items() if v.get("model") == "synthetic"]
+    if wanted:
+        names = U.write_functions(folder, U.load(root), wanted, U.load_tokens(root), U.state(root).get("dateTable"))
+        if notes is not None:
+            notes.append(f"{len(names)} DAX function(s) added for the UDF cards (compatibility level {U.MIN_LEVEL})")
+    return folder
+
+
+def write_model(c, g, vals, folder, chash, notes=None):
+    """v1.13.15: write the made-up model folder from rows already made (`vals`), the slice g["slice"] and the
+    contract `c` (DAX tables marked keepDax keep their DAX). Used by generate() and by the one-run pipeline
+    (synthpipe.py)."""
+    folder = pathlib.Path(folder)
     d = folder / "definition"
     (d / "tables").mkdir(parents=True, exist_ok=True)
     write_text(folder / "definition.pbism", json.dumps({"version": "4.2", "settings": {}}, indent=2) + "\n")
@@ -1434,14 +1452,6 @@ def generate(root, name, out_folder=None, notes=None):
         rels += [f"relationship {tag('rel', ref, a['table'])}", f"\tjoinOnDateBehavior: {a['joinOnDate']}",
                  f"\tfromColumn: {q(ft)}.{q(fc)}", f"\ttoColumn: {q(a['table'])}.Date", ""]
     write_text(d / "relationships.tmdl", "\n".join(rels))
-    if not out_folder:
-        remember_plan(root, body0)                # v1.13.9: what it was made from, for the next rewrite's reason
-    from . import udf as U                       # UDFs installed for the synthetic model (pbik udf install)
-    wanted = [n for n, v in U.state(root).get("installed", {}).items() if v.get("model") == "synthetic"]
-    if wanted:
-        names = U.write_functions(folder, U.load(root), wanted, U.load_tokens(root), U.state(root).get("dateTable"))
-        if notes is not None:
-            notes.append(f"{len(names)} DAX function(s) added for the UDF cards (compatibility level {U.MIN_LEVEL})")
     return folder
 
 
