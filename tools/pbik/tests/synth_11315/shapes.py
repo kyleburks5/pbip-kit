@@ -50,7 +50,8 @@ def with_typed_map(s):
 
 def with_derived_one_side(s):
     """A DAX one side built from its own many side (its keys come from the fact)."""
-    s.table("Product Keys", [("Product Key", "string", [])], calc="DISTINCT ( 'Fact Sales'[Product Key] )")
+    s.table("Product Keys", [("Product Key", "string", [], None, "Fact Sales[Product Key]")],
+            calc="DISTINCT ( 'Fact Sales'[Product Key] )")         # a column taken as is: Desktop's Table[Column]
     s.table("Fact Returns", [("Product Key", "string", []), ("Returned", "decimal", [])])
     s.rel("Fact Returns", "Product Key", "Product Keys", "Product Key")
 
@@ -126,3 +127,29 @@ def with_typed_one_side_repeated(s):
             source=_typed_in([["1", "Open"], ["1", "Shut"], ["2", "Held"]], ["Status Key", "Label"]))
     s.table("Fact Visits", [("Status Key", "int64", []), ("Visits", "int64", [])])
     s.rel("Fact Visits", "Status Key", "Status List", "Status Key")
+
+
+def with_lineage_join_bare_source(s):
+    """The large fixture's broken declaration (refusal R-09): a column the formula takes as is from 'Fact Sales'
+    declared as [Region Key] (Desktop names it Fact Sales[Region Key]), with a relationship on it."""
+    s.table("Region Join", [("Region Key", "int64", []), ("Region Name", "string", [])],
+            calc="GENERATE ( SUMMARIZE ( 'Fact Sales', 'Fact Sales'[Region Key] ), VAR __k = 'Fact Sales'[Region Key] "
+                 "RETURN SELECTCOLUMNS ( FILTER ( 'Region', 'Region'[Region Key] = __k ), \"Region Name\", "
+                 "'Region'[Region Name] ) )")
+    s.rel("Region Join", "Region Key", "Region", "Region Key")
+
+
+def with_lineage_join_desktop_source(s, case=str):
+    """The same table declared as Desktop names it: Fact Sales[Region Key] (case=str.upper: case ignored)."""
+    s.table("Region Join", [("Region Key", "int64", [], None, case("Fact Sales") + "[" + case("Region Key") + "]"),
+                            ("Region Name", "string", [])],
+            calc="GENERATE ( SUMMARIZE ( 'Fact Sales', 'Fact Sales'[Region Key] ), VAR __k = 'Fact Sales'[Region Key] "
+                 "RETURN SELECTCOLUMNS ( FILTER ( 'Region', 'Region'[Region Key] = __k ), \"Region Name\", "
+                 "'Region'[Region Name] ) )")
+    s.rel("Region Join", "Region Key", "Region", "Region Key")
+
+
+def with_named_column_declared_as_lineage(s):
+    """A column the formula makes by name ("K") declared as if taken as is (Region[K]): Desktop gives it [K]."""
+    s.table("Key List", [("K", "int64", [], None, "Region[K]")],
+            calc="SELECTCOLUMNS ( 'Region', \"K\", 'Region'[Region Key] )")

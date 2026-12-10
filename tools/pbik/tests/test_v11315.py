@@ -533,5 +533,48 @@ class SlicerHonestyTests(unittest.TestCase):
         self.assertNotIn("may not work", line)
 
 
+class SourceNameTests(unittest.TestCase):
+    """v1.13.15 Desktop finding (refusal R-09): a DAX table's declared source names follow Desktop's rule exactly. A
+    column the formula takes as is from a table is Table[Column]; a column it makes by name is [Name]; case ignored."""
+
+    def test_the_large_fixture_declaration_is_refused_by_the_precheck(self):
+        from pbikit import synthstop as ST, refusals as RF
+        c, _ = contract_of(SH.star([SH.with_lineage_join_bare_source])[0])
+        pc = ST.precheck(c)
+        self.assertFalse(pc["ok"])
+        kinds = {p["kind"] for p in pc["problems"]}
+        self.assertEqual(kinds, {"DAX table column source"})
+        self.assertEqual(RF.lookup("DAX table column source")["id"], "R-09")
+
+    def test_the_build_refuses_it_too(self):
+        with self.assertRaises(SP.Stop) as cm:
+            build(SH.star([SH.with_lineage_join_bare_source])[0])
+        self.assertEqual(cm.exception.kind, "DAX table column source")
+
+    def test_the_name_desktop_gives_passes_and_case_is_ignored(self):
+        from pbikit import synthstop as ST
+        for case in (str, str.upper):
+            text = SH.star([lambda s: SH.with_lineage_join_desktop_source(s, case)])[0]
+            c, _ = contract_of(text)
+            self.assertTrue(ST.precheck(c)["ok"], ST.precheck(c)["why"])
+            c, vals, plan = build(text)
+            self.assertEqual(IV.check(c, vals, plan)["violations"], [])
+            self.assertTrue(vals["Region Join"]["Region Key"])
+
+    def test_a_named_column_declared_as_taken_as_is_is_refused(self):
+        from pbikit import synthstop as ST
+        c, _ = contract_of(SH.star([SH.with_named_column_declared_as_lineage])[0])
+        self.assertEqual({p["kind"] for p in ST.precheck(c)["problems"]}, {"DAX table column source"})
+
+    def test_the_expected_name_in_each_form(self):
+        m = DE.Model({"tables": {}, "relationships": []}, {"slice": {}}, {})
+        e = DE.Engine(m)
+        tv = e.table(DE.parse('SELECTCOLUMNS ( { 1 }, "A", [Value] )'), DE.Ctx())
+        self.assertEqual(DE.source_names(m, tv), ["[A]"])
+        self.assertEqual(DE.source_names(m, e.table(DE.parse("CALENDAR ( DATE ( 2020, 1, 1 ), DATE ( 2020, 1, 2 ) )"),
+                                                    DE.Ctx())), ["[Date]"])
+        self.assertEqual(DE.source_names(m, e.table(DE.parse("{ ( 1, 2 ) }"), DE.Ctx())), ["[Value1]", "[Value2]"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

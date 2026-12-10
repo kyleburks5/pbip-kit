@@ -544,6 +544,10 @@ class LocalEngine:
         except DE.DuplicateColumns as e:
             raise Stop("duplicate column names", "a DAX table's formula gives two columns the same name (Desktop "
                        "refuses it)", t, {"tables": [{"kind": CALC, "error": "duplicate column names"}]}) from e
+        except DE.SourceMismatch as e:
+            raise Stop("DAX table column source", "a DAX table column's written source name isn't the one Desktop "
+                       "gives it (Table[Column] for a column taken as is, [Name] for one the formula makes)", t,
+                       {"tables": [{"kind": CALC, "error": "source name"}]}) from e
         except DE.MissingColumn as e:
             raise Stop("DAX table columns", "a DAX table's formula doesn't give a column the script declares", t,
                        {"tables": [{"kind": CALC, "error": "declared column missing"}]}) from e

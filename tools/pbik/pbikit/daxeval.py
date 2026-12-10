@@ -27,6 +27,25 @@ class DuplicateColumns(DaxError):
     """v1.13.15: a DAX table formula gives two columns the same name (Desktop refuses it, refusal R-01)."""
 
 
+class SourceMismatch(DaxError):
+    """v1.13.15: a DAX table column's written source name isn't the one Desktop gives it (refusal R-09): a column
+    the formula takes as is from a table is Table[Column], one it makes by name is [Name] (case ignored)."""
+
+
+def source_names(model, tv):
+    """The source name Desktop gives each column of a DAX table's result: Table[Column] for a column taken as is
+    (its lineage; the table name unquoted), [Name] for a column the formula makes (v1.13.11 and v1.13.15 Desktop
+    rounds: [Member] and 'Fact Table'[Member] were both refused for a column taken from Fact Table)."""
+    out = []
+    for t_, c_ in tv.cols:
+        if t_:
+            tab = model.tables.get(t_)
+            out.append(f"{tab.name if tab else t_}[{(tab.names.get(c_, c_) if tab else c_)}]")
+        else:
+            out.append(f"[{c_}]")
+    return out
+
+
 class MissingColumn(DaxError):
     """v1.13.15: a DAX table doesn't give a column the script declares for it (refusal R-08)."""
 
@@ -231,7 +250,7 @@ class Model:
                 self.tables[key(t)] = Tab(t, cols, n, calc)
             elif tb.get("source") == "calculated" and tb.get("expression") and \
                     any(not v.get("expression") for v in tb.get("columns", {}).values()):
-                src = {x: (v.get("sourceColumn") or x) for x, v in tb["columns"].items() if not v.get("expression")}
+                src = {x: v.get("sourceColumn") for x, v in tb["columns"].items() if not v.get("expression")}
                 self.tables[key(t)] = Tab(t, {}, None, calc, tb["expression"], src)
             else:
                 self.tables[key(t)] = Tab(t, {}, 0 if tb.get("columns") else 1, calc)
@@ -267,14 +286,24 @@ class Model:
             seen = [key(n_) for _, n_ in tv.cols]
             if len(set(seen)) < len(seen):
                 raise DuplicateColumns(f"{name}: two columns of the same name")
-            names = {key(n_): i for i, (_, n_) in enumerate(tv.cols)}
+            exact = {key(n_): i for i, n_ in enumerate(source_names(self, tv))}
+            bare = {}
+            for i, (_, n_) in enumerate(tv.cols):
+                bare.setdefault(key(n_), i)
             for c, src in t.source_cols.items():
+                if src is None:                          # no source name written: matched by the column's own name
+                    i = bare.get(key(c))
+                    if i is None:
+                        raise MissingColumn(f"{name}[{c}]: its DAX gives no column {c}")
+                    t.data[key(c)] = [r[i] for r in tv.rows]
+                    continue
                 s = src.strip()
-                s = s[1:-1] if s.startswith("[") and s.endswith("]") else _field(s)[1] if "[" in s else s
-                i = names.get(key(s))
-                if i is None and len(tv.cols) == 1 and len(t.source_cols) == 1:
-                    i = 0
+                i = exact.get(key(s))                    # v1.13.15: Desktop's rule, exactly (case ignored)
                 if i is None:
+                    want = s[1:-1] if s.startswith("[") and s.endswith("]") else _field(s)[1] if "[" in s else s
+                    if key(want) in bare:
+                        raise SourceMismatch(f"{name}[{c}]: written {s}, the formula gives that column as "
+                                             f"{source_names(self, tv)[bare[key(want)]]}")
                     raise MissingColumn(f"{name}[{c}]: its DAX gives no column {s}")
                 t.data[key(c)] = [r[i] for r in tv.rows]
             t.n = len(tv.rows)

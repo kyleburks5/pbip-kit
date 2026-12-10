@@ -121,6 +121,18 @@ def precheck(c):
                 add("column kinds", PROVEN)
         if tb.get("hierarchies"):
             add("features", UNTESTED)                   # hierarchies: copied as written, compared by the mirror check
+    from . import daxeval as DE                          # v1.13.15 (R-09): each DAX table's written source names
+    m_ = DE.Model(c, {"slice": None}, {})                # against the names Desktop gives (the formula read on
+    for t, tb in c["tables"].items():                    # empty tables: names only, no rows)
+        if tb.get("source") != "calculated" or not tb.get("expression") or tb.get("calculationGroup"):
+            continue
+        try:
+            m_.tab(t)
+        except DE.SourceMismatch:
+            add("column kinds", UNSUPPORTED, "a DAX table column whose written source name isn't the one Desktop "
+                "gives it (Desktop refuses it, R-09)", "DAX table column source")
+        except (DE.DaxError, DE.Unsupported, RecursionError):
+            pass                                         # the build says why, by kind
     from . import synthinvariants as IV
     for ft, fc, tt, tc, r in SP.relations(c):
         a = c["tables"][ft]["columns"].get(fc, {}).get("type")

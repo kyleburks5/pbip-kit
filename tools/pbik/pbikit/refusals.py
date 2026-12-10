@@ -42,6 +42,12 @@ CATALOGUE = [
      "refusal": "a DAX table that doesn't give a column the script declares for it",
      "check": "the DAX-table-columns invariant",
      "source": "v1.13.11 bridge and template fixtures"},
+    {"id": "R-09", "kind": "DAX table column source",
+     "refusal": "a relationship on a DAX table column whose written source name isn't the one Desktop gives it "
+                "(Table[Column] for a column the formula takes as is, [Name] for one it makes; case ignored): "
+                "Desktop marks the column invalid and refuses the model",
+     "check": "the pre-check and the ordered build (the engine's source names, Desktop's rule exactly)",
+     "source": "v1.13.11 (a calculated lookup) and the v1.13.15 large acceptance model"},
 ]
 ALIASES = {"over the ceiling": "R-02"}
 

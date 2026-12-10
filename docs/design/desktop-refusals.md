@@ -15,6 +15,7 @@ here and says its ID.
 | R-06 | a sort-by column with more than one sort value for one value | the sort-order invariant | v1.13.9 load check |
 | R-07 | a circular dependency: tables that depend on each other through formulas and relationships (the same refusal as a sort column made from the column it sorts, lesson D-05) | the build order stops on a circle | Rep 7 (lesson D-05); v1.13.15 build order |
 | R-08 | a DAX table that doesn't give a column the script declares for it | the DAX-table-columns invariant | v1.13.11 bridge and template fixtures |
+| R-09 | a relationship on a DAX table column whose written source name isn't the one Desktop gives it (Table[Column] for a column the formula takes as is, [Name] for one it makes; case ignored): Desktop marks the column invalid and refuses the model | the pre-check and the ordered build (the engine's source names, Desktop's rule exactly) | v1.13.11 (a calculated lookup) and the v1.13.15 large acceptance model |
 
 Add an entry when Desktop refuses something new: the refusal in plain words, a check that finds it before
-writing, and a made-up test case (tools/pbik/tests/test_v11315.py, RefusalCatalogueTests).
+writing, and a made-up test case (tools/pbik/tests/test_v11315.py, RefusalCatalogueTests and SourceNameTests).

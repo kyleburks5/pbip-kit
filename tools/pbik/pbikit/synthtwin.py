@@ -316,14 +316,14 @@ def _calc_source(col, x, expr, names):
     """A DAX table's output column: renamed when the formula names it (a string, or a column it carries over),
     kept when DAX makes the name itself (Value, Value1, Date from CALENDAR)."""
     raw = (col.get("sourceColumn") or x).strip()
-    m = re.fullmatch(r"('(?:[^']|'')+'|[A-Za-z_][\w.]*)?\[([^\]]+)\]", raw)
-    t, name = (m.group(1), m.group(2)) if m else (None, raw)
+    m = re.fullmatch(r"(.*?)\[([^\]]+)\]", raw)          # Table[Column] (Desktop writes the table unquoted) or [Name]
+    t, name = ((m.group(1).strip() or None), m.group(2)) if m else (None, raw)
     said = {_k(v.group()[1:-1].replace('""', '"')) for v in TOKEN.finditer(expr or "") if v.lastgroup == "str"}
     said |= {_k(v.group()[1:-1]) for v in TOKEN.finditer(expr or "") if v.lastgroup == "br"}
     new = names.bracket(name) if _k(name) in said else name
     if t:
         tn = t[1:-1].replace("''", "'") if t.startswith("'") else t
-        return "'" + names.table(tn).replace("'", "''") + "'[" + new + "]"
+        return names.table(tn) + "[" + new + "]"         # unquoted, as Desktop writes it (R-09)
     return "[" + new + "]"
 
 
