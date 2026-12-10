@@ -916,6 +916,8 @@ class Engine:
             return TV([c_ for tv in tvs for c_ in tv.cols], rows)
         if fn in ("UNION", "INTERSECT", "EXCEPT"):
             tvs = [self.table(a, ctx) for a in args]
+            if len({len(tv.cols) for tv in tvs}) > 1:   # DAX: the tables must have the same number of columns
+                raise DaxError(f"{fn}: the tables have different numbers of columns")
             rows = tvs[0].rows
             for tv in tvs[1:]:
                 rows = rows + tv.rows if fn == "UNION" else [r for r in rows if (r in tv.rows) == (fn == "INTERSECT")]
@@ -928,6 +930,12 @@ class Engine:
             a, b = self.table(args[0], ctx), self.table(args[1], ctx)
             na, nb = [key(c_[1]) for c_ in a.cols], [key(c_[1]) for c_ in b.cols]
             shared = [n_ for n_ in na if n_ in nb]
+            for n_ in shared:                            # DAX joins only columns of the same source table
+                la, lb = a.cols[na.index(n_)][0], b.cols[nb.index(n_)][0]
+                if la is not None and lb is not None and \
+                        (la, a.cols[na.index(n_)][1]) != (lb, b.cols[nb.index(n_)][1]):
+                    raise DaxError(f"{fn}: [{n_}] comes from different tables on each side, so DAX finds no "
+                                   "join column there")
             if not shared:
                 raise DaxError(f"{fn}: the two tables share no column")
             ia, ib = [na.index(n_) for n_ in shared], [nb.index(n_) for n_ in shared]

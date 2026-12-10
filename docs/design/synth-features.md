@@ -67,7 +67,7 @@ by a table or column name; nothing is guessed (a stop report instead).
 
 ## What Desktop refuses
 
-The refusal catalogue (docs/design/desktop-refusals.md, 8 kinds): every one is checked before the model is written,
+The refusal catalogue (docs/design/desktop-refusals.md, 9 kinds): every one is checked before the model is written,
 each with its own test.
 
 ## The one run, and its helpers
@@ -81,3 +81,21 @@ each with its own test.
 | `pbik synth stop-report` | the last stop report (no names) and its made-up fixture |
 | `pbik synth shapes` | a seeded run of varied DAX table shapes, the estimate against the engine |
 | `pbik synth twin` | a renamed twin of a script (generic names, neutral literals, same structure), checked for leaks |
+
+## The v1.13.15 sweep: formulas the kit's engine accepted that DAX rejects
+
+Fixed, each with a test that failed first (tools/pbik/tests/test_v11315.py):
+- DAX table column source names: Desktop's rule exactly (Table[Column] for a column taken as is, [Name] for a
+  column the formula makes, case ignored). Refusal R-09.
+- UNION, INTERSECT and EXCEPT over tables with different numbers of columns (DAX: the same number is required).
+- A natural join of two model tables on a same-named column from different tables (DAX joins only columns of
+  the same source table).
+
+Open (each needs evidence from Desktop before the kit may refuse it; until then the kit accepts it):
+- A wrongly named DAX table column with no relationship on it: the kit stops (its values could not match), but
+  whether Desktop refuses the model or only marks the column is not checked.
+- A DAX table column with no source name written: the kit matches it by its own name.
+- SELECTCOLUMNS keeping a plain column's source table under a new name: the kit treats every SELECTCOLUMNS
+  column as made by the formula, so a natural join of two such columns from different tables is joined by name.
+- A natural join on columns of different types: DAX rejects it; the kit doesn't track column types there.
+- A declared column type the formula doesn't give (text declared as a whole number): the kit keeps the values.

@@ -593,6 +593,34 @@ class SourceNameQueryTableTests(unittest.TestCase):
         self.assertEqual(ST.precheck(c)["problems"], [])
 
 
+class SweepTests(unittest.TestCase):
+    """v1.13.15 sweep: formulas DAX rejects by its documented rules that the kit's engine had accepted."""
+
+    def probe(self, dax, col="A", src=None):
+        spec = (col, "int64", [], None, src) if src else (col, "int64", [])
+        c, _ = contract_of(SH.star([lambda s: s.table("Probe", [spec], calc=dax)])[0])
+        vals = {t: {x: [1, 2] for x, v in tb["columns"].items() if not v.get("expression")}
+                for t, tb in c["tables"].items() if tb.get("source") != "calculated"}
+        return DE.Model(c, {"slice": None}, vals).tab("Probe")
+
+    def test_set_operations_need_the_same_number_of_columns(self):
+        for fn in ("UNION", "INTERSECT", "EXCEPT"):
+            with self.assertRaises(DE.DaxError, msg=fn):
+                self.probe(f"{fn} ( SELECTCOLUMNS ( 'Region', \"A\", 'Region'[Region Key] ), "
+                           "SELECTCOLUMNS ( 'Region', \"A\", 'Region'[Region Key], \"B\", 1 ) )")
+        self.assertEqual(self.probe("UNION ( SELECTCOLUMNS ( 'Region', \"A\", 'Region'[Region Key] ), "
+                                    "SELECTCOLUMNS ( 'Region', \"A\", 'Region'[Region Key] ) )").n, 4)
+
+    def test_a_natural_join_never_joins_columns_of_different_model_tables(self):
+        # DAX joins only columns of the same source table (same lineage): Region[Region Key] and
+        # Fact Sales[Region Key] share a name but not a source, so DAX finds no join column
+        with self.assertRaises(DE.DaxError):
+            self.probe("NATURALINNERJOIN ( 'Region', 'Fact Sales' )", col="Region Key", src="Region[Region Key]")
+        joined = self.probe("NATURALINNERJOIN ( 'Region', VALUES ( 'Region'[Region Key] ) )",
+                            col="Region Key", src="Region[Region Key]")      # the same source table: joined
+        self.assertEqual(joined.n, 2)
+
+
 class DesktopRefusesTests(unittest.TestCase):
     """v1.13.15 Desktop finding: when Desktop refuses to load the model (or stops answering), the run stops with a
     stop report within set times instead of waiting."""
