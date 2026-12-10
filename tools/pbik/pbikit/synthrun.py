@@ -154,8 +154,13 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
 
         # ---------------------------------------------------------------- contract
         def contract():
+            before = S.read_json(S.specs(root) / "contract.json") or {}
             c, _ = S.contract(str(source), str(root), notes=lambda *a: None)
             c = _resolve_flags(root)
+            if before.get("approval") and not c.get("approval"):   # the same model again: the approval holds
+                c["approval"] = before["approval"]                  # (it names the content it approved, so any
+                if not S.approved(c):                               # change still asks again)
+                    c["approval"] = None
             warn = stamp_warning(c, now)
             if warn:
                 res["lines"].append(warn)
@@ -574,6 +579,8 @@ def _slicer_checks(query, root, c, layout):
                     if not (isinstance(ref, str) and "[" in ref and not ref.startswith("[")):
                         continue
                     t, x = split_field(ref)
+                    if len(t) > 1 and t[0] == t[-1] == "'":          # 'Table Name' as written: the name itself
+                        t = t[1:-1].replace("''", "'")
                     col = f"{_q(t)}[{x}]"
                     out["checked"] += 1
                     dep = [mm for mm in measures if SS.depends(m_, eng, mm.strip()[1:-1], DE.key(t), x)]

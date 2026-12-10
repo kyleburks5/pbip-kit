@@ -380,6 +380,27 @@ class OneRunTests(unittest.TestCase):
         self.assertTrue(SC.load_errors(folder, c)["errors"])         # the approval window shows no Yes
         self.assertTrue(any("R-04" in x for x in res["lines"]))
 
+    def test_a_second_run_of_the_same_model_asks_no_second_approval(self):
+        from pbikit import synthrun as SR
+        text, lay = SH.star([SH.with_typed_map])
+        folder, src, lp = project(text, lay)
+        asked = []
+
+        def approve(root, out):                                     # as the window does: the approval names
+            asked.append(1)                                            # the content it approved
+            cf = S.specs(root) / "contract.json"
+            c = S.read_json(cf)
+            c["approval"] = {"by": "Tester", "hash": S.content_hash(c)}
+            S.write_json(cf, c)
+            return True
+        for _ in range(2):
+            res = SR.run(src, folder, layout=lp, approve=approve, open_desktop=False, today=TODAY, out=lambda *a: None)
+            self.assertTrue(res["ok"], res["lines"])
+        self.assertEqual(len(asked), 1)
+        src.write_text(text.replace("SUM ( 'Fact Sales'[Units] )", "SUM ( 'Fact Sales'[Units] ) + 0"), encoding="utf-8")
+        SR.run(src, folder, layout=lp, approve=approve, open_desktop=False, today=TODAY, out=lambda *a: None)
+        self.assertEqual(len(asked), 2)                              # a changed model asks again
+
     def test_a_different_machine_is_warned_about(self):
         from pbikit import synthrun as SR
         w = SR.stamp_warning({"stamp": {"kit": "1.0", "desktop": "2.1"}}, {"kit": "1.0", "desktop": "2.2"})
@@ -481,6 +502,21 @@ class SlicerHonestyTests(unittest.TestCase):
         res = self.check(broken)
         self.assertEqual(res["why"], {"couldn't evaluate": 2})
         self.assertEqual(res["flat"], [])                         # not a fault: said, never "may not work"
+
+    def test_a_quoted_table_name_is_read_without_its_quotes(self):
+        from pbikit import synthrun as SR
+        c, _ = contract_of(SH.star()[0])
+        lay = {"pages": {"P1": {}}, "visuals": [
+            {"id": "P1-V01", "page": "P1", "type": "slicer", "bindings": {"Values": ["'Date Table'[Year]"]}},
+            {"id": "P1-V02", "page": "P1", "type": "cardVisual", "bindings": {"Data": ["[Units Sold]"]}}]}
+        asked = []
+
+        def moved(root, dax):
+            asked.append(dax)
+            return [["1", "2"]]
+        res = SR._slicer_checks(moved, ".", c, lay)
+        self.assertEqual(res["why"], {})
+        self.assertIn("VALUES ( 'Date Table'[Year] )", asked[0])
 
     def test_a_measure_that_ignores_the_field_is_said(self):
         from pbikit import synthrun as SR
