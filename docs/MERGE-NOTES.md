@@ -368,6 +368,43 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
 
+## v1.13.16 (pbik 0.46.0): the independent review's five points
+
+A general core fix, proven on made-up fixtures (generic names, no real data), each shown failing first, then the three
+acceptance models opened in Desktop 2.160.1233.0.
+
+**Fixed**
+- `pbik synth run --layout` never changes a file outside the project: a layout from outside is copied into the project
+  (design/specs/synth-layout.json) and the run works on the copy; the visual map is always the project's own. A test
+  checks the original is byte-for-byte unchanged and nothing is added beside it.
+- A relationship whose many-side key the engine builds (a calculated column, or a calculated table's column) may have
+  keys the one side lacks: a counted warning ("N keys don't match; Desktop adds a blank row") in the approval window,
+  the summary and the Desktop check, not a stop. Keys the kit makes must all match: still a hard rule.
+- A made-up date table's whole-number columns are never decided by name. Filled from the date on the script's evidence
+  (the table's query computes them with Date.Year / Date.Month / Date.QuarterOfYear / Date.Day, or a label computed
+  from the date with a one-part format string is sorted by them). With no evidence, the approval window shows one
+  unticked box: "fill these whole-number columns from the date column's year and month numbers?", the columns offered
+  in script order (no typed code for it). Both answers are checked against every invariant before the window opens;
+  the answer is recorded in the contract (`datePlaceholders.choice`), covered by the approval and kept on the next run.
+- A clean `--collect-all` says "diagnostic clean (not usable, cannot be approved)" (exit 5), never ok.
+- The open-time note (docs/design/synth-features.md) says only what was measured, the run's own clock; the earlier
+  estimate of where the time goes inside Desktop is withdrawn (no trace of it was saved).
+
+**Known issues** (docs/design/synth-features.md)
+- The kit can't close Desktop after a run: the recalculation leaves unsaved changes, so close it yourself (File >
+  Close, Don't save) before the next run.
+- A lookup table may be shrunk when it didn't need to be (cause not pinned down yet).
+- The older `pbik synth make` route still picks a date table's year, month and day columns by name; `pbik synth run`
+  never does.
+
+**Copilot**: no CLAUDE.md, rules or command changes.
+
+**At work after the import**: nothing to redo. Run /smoke (one card, one button slicer, one table) before building
+anything large.
+
+**Tests**: all suites (new suite v11316: outside layout, engine keys, date values, collect-all wording; the
+walkthrough window-script test follows the new box) and the regression suite (5 of 5 unchanged).
+
 ## v1.13.15 (pbik 0.45.0): the made-up model works in one run
 
 A general core change, proven on made-up fixtures (generic names, no real data), each bug shown failing first.
