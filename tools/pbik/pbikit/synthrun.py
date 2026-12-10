@@ -95,6 +95,31 @@ def _resolve_flags(root):
     return S.read_json(S.specs(root) / "contract.json")
 
 
+LAYOUT_COPY = "synth-layout.json"
+
+
+def inside_layout(root, layout):
+    """v1.13.16 (review 1): the layout the run builds from, always inside the project. A layout from outside is copied
+    into design/specs/ and the run works on the copy (the build may snap it to the grid); the original file and its
+    folder are never written. Returns (path or None, the line saying so or None)."""
+    if not layout:
+        return None, None
+    lp = pathlib.Path(layout).resolve()
+    root = pathlib.Path(root).resolve()
+    if not lp.is_file():
+        raise SystemExit(f"layout not found: {layout}")
+    try:
+        lp.relative_to(root)
+        return lp, None
+    except ValueError:
+        pass
+    copy = S.specs(root) / LAYOUT_COPY
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_bytes(lp.read_bytes())
+    return copy, ("The layout is outside the project: it was copied into the project (design/specs/"
+                  f"{LAYOUT_COPY}) and the run works on the copy; the original is never changed.")
+
+
 def default_approve(root, out):
     """The person-only window, unchanged: opened by the agent, answered by the person."""
     from . import gates as GT
@@ -112,7 +137,10 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
     S.specs(root).mkdir(parents=True, exist_ok=True)
     res = {"ok": False, "stages": [], "problems": [], "diagnostic": collect_all, "lines": [], "warnings": [],
            "openSeconds": None}
-    lay = json.loads(pathlib.Path(layout).read_text(encoding="utf-8")) if layout else None
+    layout, copied = inside_layout(root, layout)          # v1.13.16: never a file outside the project
+    if copied:
+        res["lines"].append(copied)
+    lay = json.loads(layout.read_text(encoding="utf-8")) if layout else None
     now = versions()
     started = time.time()
     ctx = {}
@@ -253,7 +281,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                 return "skipped: collect-all writes no report"
             rep = root / f"{name}.Report"
             NR.ensure(rep, quiet=True)
-            B.build(str(rep), str(layout))
+            B.build(str(rep), str(layout), map_path=str(S.specs(root) / "visual-map.json"))
             ctx["report"] = rep
             return f"{len(lay.get('visuals') or [])} visual(s)"
         stage("report", report)
