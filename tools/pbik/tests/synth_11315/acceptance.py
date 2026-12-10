@@ -40,26 +40,26 @@ def _visual(vid, page, typ, binds, k):
 
 EXTRA_DAX = {
     # a named-step join: each key of a fact's summary looks up its lookup's name through a variable
-    "Key Name Join": ([("Attribute 02 Key", "int64"), ("Attribute 02 Name", "string")],
+    "Key Name Join": ([("Attribute 02 Key", "int64", {"source": "Activity C[Attribute 02 Key]"}), ("Attribute 02 Name", "string")],
                       "GENERATE ( SUMMARIZE ( 'Activity C', 'Activity C'[Attribute 02 Key] ), "
                       "VAR __k = 'Activity C'[Attribute 02 Key] RETURN SELECTCOLUMNS ( FILTER ( 'Attribute 02', "
                       "'Attribute 02'[Attribute 02 Key] = __k ), \"Attribute 02 Name\", 'Attribute 02'[Attribute 02 Name] ) )"),
-    "Status Weights": ([("Status", "string"), ("Weight", "int64")],
+    "Status Weights": ([("Status", "string", {"source": "Status List[Status]"}), ("Weight", "int64")],
                        "ADDCOLUMNS ( 'Status List', \"Weight\", LEN ( 'Status List'[Status] ) )"),
     "All Keys": ([("K", "int64")],
                  "UNION ( SELECTCOLUMNS ( 'Attribute 03', \"K\", 'Attribute 03'[Attribute 03 Key] ), "
                  "SELECTCOLUMNS ( 'Attribute 04', \"K\", 'Attribute 04'[Attribute 04 Key] ) )"),
-    "Channel Sizes": ([("Channel", "string"), ("Size Band", "string")],
+    "Channel Sizes": ([("Channel", "string", {"source": "Channel List[Channel]"}), ("Size Band", "string", {"source": "Size Band List[Size Band]"})],
                       "CROSSJOIN ( 'Channel List', 'Size Band List' )"),
-    "Top Days": ([("Order Date", "dateTime"), ("Day Amount", "decimal")],
+    "Top Days": ([("Order Date", "dateTime", {"source": "Activity D[Order Date]"}), ("Day Amount", "decimal")],
                  "TOPN ( 10, SUMMARIZECOLUMNS ( 'Activity D'[Order Date], \"Day Amount\", SUM ( 'Activity D'[Amount] ) ), "
                  "[Day Amount] )"),
-    "Used Statuses": ([("Status", "string")], "DISTINCT ( 'Activity E'[Status] )"),
+    "Used Statuses": ([("Status", "string", {"source": "Activity E[Status]"})], "DISTINCT ( 'Activity E'[Status] )"),
     "Joined Lookups": ([("K", "int64"), ("Name 5", "string"), ("Name 6", "string")],
                        "NATURALINNERJOIN ( SELECTCOLUMNS ( 'Attribute 05', \"K\", 'Attribute 05'[Attribute 05 Key], "
                        "\"Name 5\", 'Attribute 05'[Attribute 05 Name] ), SELECTCOLUMNS ( 'Attribute 06', \"K\", "
                        "'Attribute 06'[Attribute 06 Key], \"Name 6\", 'Attribute 06'[Attribute 06 Name] ) )"),
-    "Keys Not Used": ([("Attribute 07 Key", "int64")],
+    "Keys Not Used": ([("Attribute 07 Key", "int64", {"source": "Attribute 07[Attribute 07 Key]"})],
                       "EXCEPT ( VALUES ( 'Attribute 07'[Attribute 07 Key] ), VALUES ( 'Activity F'[Attribute 07 Key] ) )"),
     "Large Rows": ([("Amount", "decimal"), ("Order Date", "dateTime")],
                    "FILTER ( SELECTCOLUMNS ( 'Activity G', \"Amount\", 'Activity G'[Amount], \"Order Date\", "

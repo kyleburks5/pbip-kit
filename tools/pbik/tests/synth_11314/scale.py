@@ -89,12 +89,14 @@ def build():
                              ', #"Typed" = Table.TransformColumnTypes(Source,{{"Attribute 01 Key", Int64.Type}}) '
                              'in #"Typed"'))
     s.rel("Store Group Map", "Attribute 01 Key", "Attribute 01", "Attribute 01 Key")
-    s.table("Day Groups", [("Attribute 01 Key", "int64", []), ("Order Date", "dateTime", []),
+    s.table("Day Groups", [("Attribute 01 Key", "int64", [], None, "Activity A[Attribute 01 Key]"),
+                           ("Order Date", "dateTime", [], None, "Activity A[Order Date]"),
                            ("Group Name", "string", [])],
             calc="GENERATE ( SUMMARIZE ( 'Activity A', 'Activity A'[Attribute 01 Key], 'Activity A'[Order Date] ), "
                  "SELECTCOLUMNS ( FILTER ( 'Store Group Map', 'Store Group Map'[Attribute 01 Key] = "
                  "'Activity A'[Attribute 01 Key] ), \"Group Name\", 'Store Group Map'[Group Name] ) )")
-    s.table("Day Totals", [("Attribute 01 Key", "int64", []), ("Order Date", "dateTime", []),
+    s.table("Day Totals", [("Attribute 01 Key", "int64", [], None, "Activity B[Attribute 01 Key]"),
+                           ("Order Date", "dateTime", [], None, "Activity B[Order Date]"),
                            ("Day Amount", "decimal", [])],
             calc="SUMMARIZECOLUMNS ( 'Activity B'[Attribute 01 Key], 'Activity B'[Order Date], "
                  "\"Day Amount\", SUM ( 'Activity B'[Amount] ) )")

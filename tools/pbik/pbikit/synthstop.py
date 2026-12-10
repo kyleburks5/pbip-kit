@@ -122,7 +122,9 @@ def precheck(c):
         if tb.get("hierarchies"):
             add("features", UNTESTED)                   # hierarchies: copied as written, compared by the mirror check
     from . import daxeval as DE                          # v1.13.15 (R-09): each DAX table's written source names
-    m_ = DE.Model(c, {"slice": None}, {})                # against the names Desktop gives (the formula read on
+    empty = {t: {x: [] for x, v in (tb.get("columns") or {}).items() if not v.get("expression")}
+             for t, tb in c["tables"].items() if tb.get("source") != "calculated"}
+    m_ = DE.Model(c, {"slice": None}, empty)             # against the names Desktop gives (the formula read on
     for t, tb in c["tables"].items():                    # empty tables: names only, no rows)
         if tb.get("source") != "calculated" or not tb.get("expression") or tb.get("calculationGroup"):
             continue
