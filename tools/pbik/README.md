@@ -851,6 +851,17 @@ functions.tmdl; the others are listed as left out. `pbik synth props` prints the
 kind, whether it is read, copied and compared, and why not. The mirror check compares every property of every object
 against the script, read again on its own, and names the table, column and property of each difference.
 
+v1.13.16 (the independent review's five points): `synth run --layout` never changes a file outside the project (a
+layout from outside is copied to design/specs/synth-layout.json and the run works on the copy; the visual map is
+always the project's own). A relationship whose many-side key the engine builds (a calculated column, or a column of a
+calculated table) may have keys the one side lacks: a counted warning ("N keys don't match; Desktop adds a blank
+row"), not a stop; keys the kit makes must all match. A made-up date table's whole-number columns come from the date
+only on the script's evidence (pbikit/synthdates.py: the query computes them from the date, or a label computed from
+the date is sorted by them); with no evidence the approval window shows one unticked box ("fill these whole-number
+columns from the date column's year and month numbers?"), both answers are checked before it opens, and the answer is
+recorded in the contract (`datePlaceholders.choice`). A clean `--collect-all` says "diagnostic clean (not usable,
+cannot be approved)" (exit 5), never ok.
+
 v1.13.15, works in one run (pbikit/synthpipe.py, synthinvariants.py, synthrun.py; docs/design/synth-features.md):
 `pbik synth run <script> --layout <layout.json>` goes from the model script to the report open in Desktop in one
 command: pre-check, contract, the ordered build, the invariants, the approval window (a person's), write, mirror check,

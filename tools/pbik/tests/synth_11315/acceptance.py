@@ -100,8 +100,11 @@ def large():
           _visual("P22-V05", "P22", "tableEx", {"Values": ["'Status Weights'[Status]", "'Channel Sizes'[Channel]",
                                                            "'Top Days'[Day Amount]", "'Settings'[Label]",
                                                            "'Fixed Days'[Date]"]}, 7)]
+    vs += [_visual("P23-V01", "P23", "slicer", {"Values": ["'Date Table'[Year]"]}, 1),     # v1.13.16: the
+           _visual("P23-V02", "P23", "cardVisual", {"Data": ["[Activity A Amount]"]}, 2)]  # date-values check
     lay["visuals"] += vs
     lay["pages"]["P22"] = {"displayName": "Calculated forms"}
+    lay["pages"]["P23"] = {"displayName": "Year check"}
     return text, lay
 
 
