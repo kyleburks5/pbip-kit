@@ -110,7 +110,8 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
     """Returns the result dict: {"ok", "stages": [(stage, seconds, result)], "problems", "summary", ...}."""
     root = pathlib.Path(root).resolve()
     S.specs(root).mkdir(parents=True, exist_ok=True)
-    res = {"ok": False, "stages": [], "problems": [], "diagnostic": collect_all, "lines": []}
+    res = {"ok": False, "stages": [], "problems": [], "diagnostic": collect_all, "lines": [], "warnings": [],
+           "openSeconds": None}
     lay = json.loads(pathlib.Path(layout).read_text(encoding="utf-8")) if layout else None
     now = versions()
     started = time.time()
@@ -281,9 +282,10 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                 if secs is None:
                     raise RunStop("open", [{"kind": "not opened", "rule": "Desktop didn't open the report",
                                             "counts": {}}])
+                res["openSeconds"] = round(secs)             # v1.13.15: a recorded result, never a stop
                 if secs > FIRST_OPEN_LIMIT_S:
-                    raise RunStop("open", [{"kind": "slow first open", "rule": f"the first open must take "
-                                            f"{FIRST_OPEN_LIMIT_S} seconds or less", "counts": {"seconds": round(secs)}}])
+                    res["warnings"].append({"kind": "slow first open", "rule": f"the target is {FIRST_OPEN_LIMIT_S} "
+                                            "seconds or less", "counts": {"seconds": round(secs)}})
                 dk.probe(root, ctx["cm"], ctx["plan"])
             except DesktopRefused:
                 raise RunStop("open", [{"kind": "Desktop refused the model", "rule": "Desktop opened the window "
@@ -294,7 +296,8 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                 raise RunStop("open", [{"kind": "Desktop not answering", "rule": "Desktop didn't answer within "
                                         f"{e.seconds} seconds; nothing waits on it", "counts": {"seconds": e.seconds}}])
             ctx["loaded"] = True
-            return f"opened in {secs:.0f} s, the model loaded"
+            warn = f" (warning: over the {FIRST_OPEN_LIMIT_S} s target)" if secs > FIRST_OPEN_LIMIT_S else ""
+            return f"opened in {secs:.0f} s{warn}, the model loaded"
         stage("open", open_)
 
         def known():
@@ -388,7 +391,9 @@ def _write_log(root, res, now):
            "stages": [{"stage": s, "seconds": t, "result": r if s not in ("contract",) else "done"}
                       for s, t, r in res["stages"]],
            "problems": _kinds(res["problems"]), "summary": res.get("summary"),
-           "refusalsCaught": RF.caught(res["problems"]), "refusalCatalogue": len(RF.CATALOGUE)}
+           "refusalsCaught": RF.caught(res["problems"]), "refusalCatalogue": len(RF.CATALOGUE),
+           "openSeconds": res.get("openSeconds"), "openTargetSeconds": FIRST_OPEN_LIMIT_S,
+           "warnings": _kinds(res.get("warnings") or [])}
     if res["diagnostic"]:
         doc["note"] = "collect-all: diagnostic only, never approved, not a usable model"
     f.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
@@ -422,6 +427,9 @@ def summary_lines(res):
                        + ", ".join(f"{i} ({n})" for i, n in sorted(caught.items())) + ".")
     elif res["ok"]:
         out.append(f"Done in one run, {res['seconds']:.0f} s, no stops.")
+    if res.get("openSeconds") is not None:
+        out.append(f"First open: {res['openSeconds']} s (target {FIRST_OPEN_LIMIT_S} s)"
+                   + ("; warning: over the target, the other checks still ran." if res.get("warnings") else "."))
     out.append(f"Desktop refusal catalogue: {len(RF.CATALOGUE)} kinds, every one checked before writing.")
     return out
 
@@ -487,7 +495,7 @@ class DesktopCheck:
                 if quiet:
                     raise DesktopQuiet(OPEN_TIMEOUT_S)
                 raise DesktopRefused(last or "no model")
-            pause(5)
+            pause(2)                                     # the open time is to the nearest few seconds
         secs = clock() - t0
         folder = next(pathlib.Path(root).glob("*.Report"), None)
         try:
