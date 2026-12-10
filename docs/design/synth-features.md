@@ -101,14 +101,17 @@ a fifth (renamed columns in a natural join) was proven in Desktop and fixed:
 - A natural join on columns of different types: DAX rejects it; the kit doesn't track column types there.
 - A declared column type the formula doesn't give (text declared as a whole number): the kit keeps the values.
 
-## First-open time (v1.13.15 profile of the large acceptance model)
+## First-open time (what was measured)
 
-A recorded result with a warning above 60 s, never a stop. On the large model (111 tables, 404 relationships,
-1,019 measures) an engine trace shows about 95% of the open is one step: Desktop checking every formula and its
-dependencies while it creates the model. Filling the tables takes 2.5 s in all. The seven wide fact tables (about
-50 columns, 3,000 rows) hold 84% of the formula text (6.2 million characters in all); each table's cost follows
-its size and none is unusually slow. Two opens of the same model took 54 s and 96 s on the same machine; the
-release run's two opens took 63 s each.
+A recorded result with a warning above 60 s, never a stop. What `pbik synth run` measures: the seconds from starting
+Desktop on the report to the model's first answer to a one-line query (asked every 2 s, so to the nearest few
+seconds). Measured on Desktop 2.160.1233.0, one machine: the small star 47 s, the wide snowflake 46 s, the large model
+(111 tables, 404 relationships, 1,019 measures) 63 s in the release run; two other opens of the large model took 54 s
+and 96 s, so the time varies widely from one open to the next on the same machine.
+
+Not measured: where the time goes inside Desktop. No engine trace of an open was saved, so the kit makes no claim
+about which step is slow (v1.13.16 withdrew an earlier unsaved estimate). Until a trace is saved as evidence, the
+only open-time figures are the run's own clock above.
 
 ## Found in the v1.13.15 Desktop runs, still open
 - A query-loaded table with no data behind it gets each column from its type alone (nothing is decided by name):
