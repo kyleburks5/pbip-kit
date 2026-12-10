@@ -226,6 +226,11 @@ def load_errors(root, c):
     """v1.13.14: the load check's hard errors for contract c ({errors, kinds}): from the last check when it was made
     from this contract, else the load check run now (the report's slice when there is a layout, else the whole
     model). Every hard error blocks approval; warnings never do."""
+    from . import synthrun as SR                     # v1.13.15: a one-run build of this contract decides
+    run_ = SR.blocking(root, c)
+    if run_ is not None:
+        return {"errors": run_["errors"] + (["collect-all is diagnostic only and is never approved"]
+                                            if run_["diagnostic"] else []), "kinds": run_["kinds"]}
     x = S.read_json(check_file(root))
     if x and x.get("contractHash") == S.content_hash(c) and "load" in x:
         load = x.get("load") or {}

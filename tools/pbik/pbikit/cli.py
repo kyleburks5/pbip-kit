@@ -509,6 +509,33 @@ def _main(argv=None):
     syqg = syq.add_mutually_exclusive_group(required=True)
     syqg.add_argument("--measures", nargs="+", help="measure names (one argument each; quote names with spaces)")
     syqg.add_argument("--wireframe", help="a wireframe (HTML) or layout.json: the measures it names")
+    syrun = sys_.add_parser("run", help="v1.13.15: a whole model from its script to a report open in Desktop, in "
+                                        "one run (precheck, contract, build, invariants, approval, write, mirror "
+                                        "check, report, bind map, open, known-number check)")
+    syrun.add_argument("source", help="the model script (TMDL script, .SemanticModel folder or model.bim)")
+    syrun.add_argument("--layout", help="layout.json for the report (no report without one)")
+    syrun.add_argument("--name", default="Made Up", help="the report and model name (default: Made Up)")
+    syrun.add_argument("--root", default=".")
+    syrun.add_argument("--collect-all", action="store_true", help="run every stage and list every problem "
+                                                                  "(diagnostic only: never approved)")
+    syrun.add_argument("--no-open", action="store_true", help="stop before opening Desktop")
+    sypc = sys_.add_parser("precheck", help="v1.13.15: what the made-up model can do with a script, by kind, no names")
+    sypc.add_argument("source")
+    sypc.add_argument("--root", default=".")
+    sysr = sys_.add_parser("stop-report", help="v1.13.15: the last stop (or collect-all list), name-free")
+    sysr.add_argument("--root", default=".")
+    sysh = sys_.add_parser("shapes", help="v1.13.15: generated formula shapes, the size estimate against the engine")
+    sysh.add_argument("--cases", type=int, default=200)
+    sysh.add_argument("--seed", type=int, default=7)
+    sysh.add_argument("--depth", type=int, default=3)
+    sytw = sys_.add_parser("twin", help="v1.13.15: a name-free structural twin of a model script, verified")
+    sytw.add_argument("source")
+    sytw.add_argument("--out", required=True, help="the twin script to write (.tmdl)")
+    sytw.add_argument("--root", default=".")
+    sypi = sys_.add_parser("pieces", help="v1.13.15: build each table alone with only what it reads; pass or fail "
+                                          "per table, no names in the reasons")
+    sypi.add_argument("source")
+    sypi.add_argument("--root", default=".")
     syv = sys_.add_parser("verify", help="the synthetic model against the contract slice")
     syv.add_argument("model")
     syv.add_argument("--root", default=".")
@@ -1836,6 +1863,55 @@ def bind_cmd(args):
         return 2
 
 
+def synth_one_run(args):
+    """v1.13.15: the one-run commands."""
+    from . import synth as S, synthstop as ST
+    if args.sub == "run":
+        from . import synthrun as SR
+        res = SR.run(args.source, args.root, args.name, args.layout, collect_all=args.collect_all,
+                     open_desktop=not args.no_open)
+        for x in res["lines"]:
+            print(x)
+        for x in res.get("stopLines") or []:
+            if x.strip():
+                print(x)
+        return 0 if res["ok"] or (args.collect_all and not res["problems"]) else 1
+    if args.sub == "precheck":
+        c = S.build_contract(args.source, args.root)
+        res = ST.precheck(c)
+        for x in ST.precheck_lines(res):
+            print(x)
+        return 0 if res["ok"] else 1
+    if args.sub == "stop-report":
+        for x in ST.read(args.root):
+            print(x)
+        return 0
+    if args.sub == "shapes":
+        from . import synthshapes as SS
+        res = SS.run(args.cases, args.seed, args.depth)
+        for x in SS.lines(res):
+            print(x)
+        return 1 if res["under"] else 0
+    if args.sub == "twin":
+        from . import synthtwin as TW
+        c = S.build_contract(args.source, args.root)
+        text, _ = TW.twin_of(c, args.source)
+        leaks = TW.verify(c, text, args.source)
+        if leaks:
+            print("The twin still holds originals (" + ", ".join(f"{n} {k}" for k, n in leaks.items())
+                  + "), so it wasn't written.")
+            return 1
+        pathlib.Path(args.out).write_text(text, encoding="utf-8")
+        print(f"Wrote the twin: {len(c['tables'])} table(s), {len(c['relationships'])} relationship(s); no original "
+              "name or literal in it.")
+        return 0
+    from . import synthpieces as PC
+    res = PC.run(args.source, args.root)
+    for x in PC.lines(res):
+        print(x)
+    return 0 if not res["failed"] else 1
+
+
 def synth_cmd(args):
     from . import dataclass_ as DC, synth as S
     try:
@@ -1846,6 +1922,8 @@ def synth_cmd(args):
             for row in P.inventory():
                 print("| " + " | ".join(row) + " |")
             return 0
+        if args.sub in ("run", "precheck", "stop-report", "shapes", "twin", "pieces"):
+            return synth_one_run(args)
         if args.sub == "contract":
             c, out = S.contract(args.source, args.root, args.out, library=not args.no_library, notes=print)
             print(f"{out}: {len(c['tables'])} table(s), {len(c['relationships'])} relationship(s), "

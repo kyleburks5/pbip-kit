@@ -1,0 +1,604 @@
+"""v1.13.15: the one-command run. A whole model goes from its script to a report open in Desktop with no stops.
+
+    pbik synth run <script> [--layout layout.json] [--name <Report>] [--collect-all] [--no-open]
+
+Stages, in order: precheck (what the kit can do with the script), contract (the script read, every flag resolved by
+the one rule per kind below), build (synthpipe: the ordered build, in memory), invariants (synthinvariants: all of
+them, together), approval (the person-only window, unchanged; skipped when this contract is already approved),
+write (the made-up model folder), mirror check (synthmirror), report (pbik build from the layout), bind map (every
+name the report uses found), open (Desktop opens the report; the first open is timed), known-number check (in the
+open Desktop: every table's rows, every key found, every measure's value, every slicer changes a number). One summary
+at the end with the time of every stage.
+
+It stops with a stop report (synthstop.py) on the first thing it can't do and never works around anything.
+--collect-all runs every stage anyway, recording each problem and using a labelled stand-in (same columns and types,
+one row) for any table that failed; it ends with one name-free list of every problem with counts by kind. It is
+diagnostic only: it is never approved, its model is written apart (.pbik/diagnostic/) with a mark saying so, and
+nothing is opened.
+
+The run log (design/reviews/synth-run-log.json) keeps each stage's time and result, and no names. The contract
+records the kit and Desktop versions it was made with; a machine with other versions is warned about.
+"""
+import datetime as dt
+import json
+import pathlib
+import subprocess
+import time
+
+from . import synth as S, synthpipe as SP, synthinvariants as IV, synthstop as ST, refusals as RF
+
+STATE = pathlib.Path(".pbik") / "synth-run.json"
+LOG = pathlib.Path("design") / "reviews" / "synth-run-log.json"
+DIAGNOSTIC = pathlib.Path(".pbik") / "diagnostic"
+DIAG_MARK = "PBIK_Diagnostic"
+FIRST_OPEN_LIMIT_S = 60
+AUTO = {"m-code": "synthesize", "connection": "synthesize", "entity": "synthesize", "rls": "not reproduced",
+        "enter-data": S.COPY_ROWS}
+STAGES = ("precheck", "contract", "build", "invariants", "approval", "write", "mirror check", "report", "bind map",
+          "open", "known-number check")
+
+
+class RunStop(Exception):
+    def __init__(self, stage, problems):
+        super().__init__(stage)
+        self.stage, self.problems = stage, problems
+
+
+def versions():
+    from . import __version__ as pbik_v
+    kit = None
+    try:
+        kit = json.loads((pathlib.Path(__file__).resolve().parents[3] / "core-manifest.json").read_text(
+            encoding="utf-8")).get("version")
+    except (OSError, ValueError):
+        pass
+    try:
+        from . import versions as V
+        desk = V.detect_desktop()
+    except Exception:                                    # noqa: BLE001  not on Windows, or no Desktop: said
+        desk = None
+    return {"kit": kit, "pbik": pbik_v, "desktop": desk}
+
+
+def stamp_warning(c, now):
+    old = c.get("stamp") or {}
+    diff = [k for k in ("kit", "desktop") if old.get(k) and now.get(k) and old[k] != now[k]]
+    if not diff:
+        return None
+    return ("This model's contract was made with " + ", ".join(f"{k} {old[k]}" for k in diff) + "; this machine has "
+            + ", ".join(f"{k} {now[k]}" for k in diff) + ". The run goes on; if Desktop refuses something, run the "
+            "after-update routine first.")
+
+
+def state_file(root):
+    return pathlib.Path(root) / STATE
+
+
+def blocking(root, c):
+    """The run's invariant violations for contract `c`, or None when no run was made from it (the gate and approve
+    use the older load check then)."""
+    st = S.read_json(state_file(root))
+    if not st or st.get("contractHash") != S.content_hash(c):
+        return None
+    return {"errors": list(st.get("violations") or []), "kinds": dict(st.get("violationKinds") or {}),
+            "lines": list(st.get("windowLines") or []), "diagnostic": bool(st.get("diagnostic"))}
+
+
+def _resolve_flags(root):
+    c = S.read_json(S.specs(root) / "contract.json")
+    kinds = sorted({f["kind"] for f in c["flags"] if not f.get("resolution")})
+    for k in kinds:
+        if k not in AUTO:
+            raise RunStop("contract", [{"kind": "flag with no rule", "rule": "a flag kind the one-run rules don't "
+                                        "cover needs a person's decision", "counts": {"flags": 1}}])
+        S.resolve(root, k, AUTO[k], why="v1.13.15 one-run rule", every=True, out=lambda *a: None)
+    return S.read_json(S.specs(root) / "contract.json")
+
+
+def default_approve(root, out):
+    """The person-only window, unchanged: opened by the agent, answered by the person."""
+    from . import gates as GT
+    GT.prepare("synth-approve", root)
+    GT.open_window("synth-approve", root)
+    out("A window has opened: approve the made-up model.")
+    doc = GT.wait("synth-approve", root, out=out)
+    return doc.get("result") == "approved"
+
+
+def run(source, root=".", name="Made Up", layout=None, collect_all=False, approve=None, open_desktop=True,
+        today=None, engine=None, out=print, desktop=None):
+    """Returns the result dict: {"ok", "stages": [(stage, seconds, result)], "problems", "summary", ...}."""
+    root = pathlib.Path(root).resolve()
+    S.specs(root).mkdir(parents=True, exist_ok=True)
+    res = {"ok": False, "stages": [], "problems": [], "diagnostic": collect_all, "lines": []}
+    lay = json.loads(pathlib.Path(layout).read_text(encoding="utf-8")) if layout else None
+    now = versions()
+    started = time.time()
+    ctx = {}
+
+    def stage(nm, fn):
+        t0 = time.time()
+        try:
+            r = fn()
+            res["stages"].append((nm, round(time.time() - t0, 2), r if isinstance(r, str) else "done"))
+            return r
+        except RunStop as e:
+            res["stages"].append((nm, round(time.time() - t0, 2), "stopped"))
+            for p in e.problems:
+                if isinstance(p, SP.Stop):
+                    p.stage = nm
+                elif isinstance(p, dict):
+                    p.setdefault("stage", nm)
+            res["problems"] += e.problems
+            if not collect_all:
+                raise
+            return None
+        except SP.Stop as e:
+            e.stage = nm
+            res["stages"].append((nm, round(time.time() - t0, 2), "stopped"))
+            res["problems"].append(e)
+            if not collect_all:
+                raise RunStop(nm, [e])
+            return None
+
+    try:
+        # ---------------------------------------------------------------- precheck
+        def precheck():
+            c0 = S.build_contract(str(source), str(root))
+            pc = ST.precheck(c0)
+            ctx["precheck"] = pc
+            if not pc["ok"]:
+                raise RunStop("precheck", [dict(x) for x in pc["problems"]])
+            return f"{sum(sum(v.values()) for v in pc['items'].values())} item(s), none unsupported"
+        stage("precheck", precheck)
+
+        # ---------------------------------------------------------------- contract
+        def contract():
+            c, _ = S.contract(str(source), str(root), notes=lambda *a: None)
+            c = _resolve_flags(root)
+            warn = stamp_warning(c, now)
+            if warn:
+                res["lines"].append(warn)
+            c["stamp"] = now
+            S.write_json(S.specs(root) / "contract.json", c)
+            ctx["c"] = c
+            return f"{len(c['tables'])} table(s), {len(c['relationships'])} relationship(s)"
+        stage("contract", contract)
+        c = ctx.get("c") or S.read_json(S.specs(root) / "contract.json")
+
+        # ---------------------------------------------------------------- build
+        def build():
+            cm = json.loads(json.dumps(c))
+            collect = [] if collect_all else None
+            vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine, collect=collect)
+            if collect:
+                res["problems"] += [dict(ST._plain(p), stage="build") for p in _dedupe(collect)]
+                ctx["stand_ins"] = plan.stand_ins
+            ctx.update(cm=cm, vals=vals, plan=plan)
+            s = SP.summary(plan)
+            return f"{s['tables']} table(s), {s['rows']:,} row(s), largest {s['largest']:,}"
+        stage("build", build)
+
+        # ---------------------------------------------------------------- invariants
+        def invariants():
+            inv = IV.check(ctx["cm"], ctx["vals"], ctx["plan"])
+            ctx["inv"] = inv
+            _save_state(root, c, ctx, collect_all)
+            if inv["violations"]:
+                raise RunStop("invariants", [dict(v, counts={"count": v["count"]}) for v in inv["violations"]])
+            return f"{inv['counts']['relationships']} relationship(s), {inv['counts']['keys checked']:,} key(s): all hold"
+        if "plan" in ctx:
+            stage("invariants", invariants)
+
+        # ---------------------------------------------------------------- approval
+        def approval():
+            if collect_all:
+                return "skipped: collect-all is diagnostic and is never approved"
+            cc = S.read_json(S.specs(root) / "contract.json")
+            if S.approved(cc):
+                return "already approved"
+            ok = (approve or default_approve)(root, out)
+            if not ok:
+                raise RunStop("approval", [{"kind": "not approved", "rule": "the person didn't approve the made-up "
+                                            "model", "counts": {}}])
+            return "approved"
+        stage("approval", approval)
+        if not collect_all:
+            c = S.read_json(S.specs(root) / "contract.json")
+
+        # ---------------------------------------------------------------- write
+        def write():
+            from . import synthgen as G
+            folder = (root / DIAGNOSTIC / f"{name}.SemanticModel") if collect_all else root / f"{name}.SemanticModel"
+            g = dict(ctx["plan"].g, plannedMeasures={}, prepared=[])
+            G.write_model(ctx["cm"], g, ctx["vals"], folder, S.content_hash(c))
+            if collect_all:
+                mt = folder / "definition" / "model.tmdl"
+                mt.write_text(mt.read_text(encoding="utf-8") + f"\nannotation {DIAG_MARK} = diagnostic only: never "
+                              "approved, not a usable model\n", encoding="utf-8")
+                (folder / "DIAGNOSTIC-ONLY.txt").write_text(
+                    "Written by pbik synth run --collect-all. Diagnostic only: never approved, not a usable model. "
+                    "Stand-in tables (one row) replace every table that failed.\n", encoding="utf-8")
+            ctx["folder"], ctx["g"] = folder, g
+            return f"{len(list((folder / 'definition' / 'tables').glob('*.tmdl')))} table file(s)"
+        if "vals" in ctx:
+            stage("write", write)
+
+        # ---------------------------------------------------------------- mirror check
+        def mirror():
+            from . import synthmirror as MI
+            errs, notes = MI.check(root, ctx["folder"], c, ctx["g"])
+            stand = set(ctx.get("stand_ins") or {})
+            errs = [e for e in errs if not any(f"{t}" in e for t in stand) and DIAG_MARK not in e]
+            if errs:
+                raise RunStop("mirror check", [{"kind": "mirror difference", "rule": "the made-up model must copy "
+                                                "every property of the script", "counts": {"differences": len(errs)},
+                                                "where": "; ".join(errs[:20])}])
+            return f"every property copied ({len(notes)} note(s))"
+        if "folder" in ctx:
+            stage("mirror check", mirror)
+
+        # ---------------------------------------------------------------- report and bind map
+        def report():
+            if not layout:
+                return "skipped: no layout given"
+            from . import build as B, newreport as NR
+            if collect_all:
+                return "skipped: collect-all writes no report"
+            rep = root / f"{name}.Report"
+            NR.ensure(rep, quiet=True)
+            B.build(str(rep), str(layout))
+            ctx["report"] = rep
+            return f"{len(lay.get('visuals') or [])} visual(s)"
+        stage("report", report)
+
+        def bind_map():
+            if "report" not in ctx:
+                return "skipped: no report"
+            from . import bind as BD
+            m = BD.map_draft(str(ctx["report"]), str(root), out=lambda *a: None)
+            if m.get("unmatched"):
+                raise RunStop("bind map", [{"kind": "name not found", "rule": "every name the report uses must be in "
+                                            "the model", "counts": {"names": len(m["unmatched"])},
+                                            "where": "; ".join(m["unmatched"][:20])}])
+            return "every name the report uses is in the model"
+        stage("bind map", bind_map)
+
+        # ---------------------------------------------------------------- open and known-number check
+        def open_():
+            if collect_all or not open_desktop or "report" not in ctx:
+                return "skipped" + (": collect-all opens nothing" if collect_all else "")
+            secs = (desktop or DesktopCheck()).open(root, ctx["report"].with_suffix(".pbip"))
+            ctx["open_s"] = secs
+            if secs is None:
+                raise RunStop("open", [{"kind": "not opened", "rule": "Desktop didn't open the report",
+                                        "counts": {}}])
+            if secs > FIRST_OPEN_LIMIT_S:
+                raise RunStop("open", [{"kind": "slow first open", "rule": f"the first open must take {FIRST_OPEN_LIMIT_S} "
+                                        "seconds or less", "counts": {"seconds": round(secs)}}])
+            return f"opened in {secs:.0f} s"
+        stage("open", open_)
+
+        def known():
+            if "open_s" not in ctx:
+                return "skipped: nothing open"
+            chk = (desktop or DesktopCheck()).verify(root, ctx["cm"], ctx["plan"], lay)
+            ctx["desktop"] = chk
+            bad = [p for p in chk["problems"]]
+            if bad:
+                raise RunStop("known-number check", bad)
+            return chk["line"]
+        stage("known-number check", known)
+        res["ok"] = not res["problems"] and not collect_all
+    except RunStop as e:
+        res["stopped"] = e.stage
+    res["seconds"] = round(time.time() - started, 1)
+    res["summary"] = SP.summary(ctx["plan"]) if "plan" in ctx else None
+    res["precheck"] = ctx.get("precheck")
+    res["invariants"] = ctx.get("inv")
+    res["desktop"] = ctx.get("desktop")
+    res["fixed"] = sorted(((t, n) for t, n in (ctx["plan"].rows.items() if "plan" in ctx else [])
+                           if ctx["plan"].fixed.get(t) and ctx["plan"].kinds.get(t) != SP.MEASURES), key=lambda x: -x[1])
+    if res["problems"]:
+        res["stopLines"] = ST.write(root, res["problems"], ctx.get("cm") or c if ctx.get("c") else None, str(source),
+                                    stage=res.get("stopped") or "all stages", diagnostic=collect_all)
+        _save_stop(root, res, collect_all)
+    _write_log(root, res, now)
+    res["lines"] += summary_lines(res)
+    return res
+
+
+def _dedupe(stops):
+    seen, out = set(), []
+    for s in stops:
+        k = (s.kind, s.where)
+        if k not in seen:
+            seen.add(k)
+            out.append(s)
+    return out
+
+
+def _save_state(root, c, ctx, diagnostic):
+    inv = ctx["inv"]
+    plan = ctx["plan"]
+    fixed = [(t, n) for t, n in plan.rows.items() if plan.fixed.get(t) and plan.kinds.get(t) != SP.MEASURES]
+    lines = [f"{len(fixed)} table(s) fixed by the script (never shrunk): " +
+             "; ".join(f"{t} {n:,} rows" for t, n in sorted(fixed, key=lambda x: -x[1])[:12])] if fixed else []
+    lines += IV.lines(inv)
+    st = {"contractHash": S.content_hash(c), "violations": [f"{v['kind']}: {v['where']}" for v in inv["violations"]],
+          "violationKinds": IV.by_kind(inv), "windowLines": lines, "diagnostic": diagnostic,
+          "summary": SP.summary(plan), "at": dt.datetime.now().isoformat(timespec="seconds")}
+    f = state_file(root)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")
+
+
+def _save_stop(root, res, diagnostic):
+    """A run that stopped blocks the gate too (whatever stage it stopped at): the state lists every problem kind
+    against the contract on disk, so the approval window opens with no Yes."""
+    cf = S.specs(root) / "contract.json"
+    if not cf.exists():
+        return
+    c = S.read_json(cf)
+    f = state_file(root)
+    st = S.read_json(f) if f.exists() else {}
+    if st.get("contractHash") != S.content_hash(c):
+        st = {"windowLines": [], "violationKinds": {}}
+    kinds = _kinds(res["problems"])
+    st.update(contractHash=S.content_hash(c), diagnostic=diagnostic or bool(st.get("diagnostic")),
+              violations=list(dict.fromkeys(list(st.get("violations") or []) +
+                                            [f"{k}: {n} problem(s)" for k, n in kinds.items()])),
+              violationKinds=dict(st.get("violationKinds") or {}, **kinds),
+              stopped=res.get("stopped") or "all stages", at=dt.datetime.now().isoformat(timespec="seconds"))
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")
+
+
+def _write_log(root, res, now):
+    """Stage times and results, counts, versions: no names."""
+    f = pathlib.Path(root) / LOG
+    f.parent.mkdir(parents=True, exist_ok=True)
+    doc = {"at": dt.datetime.now().isoformat(timespec="seconds"), "versions": now, "diagnostic": res["diagnostic"],
+           "ok": res["ok"], "stopped": res.get("stopped"), "seconds": res["seconds"],
+           "stages": [{"stage": s, "seconds": t, "result": r if s not in ("contract",) else "done"}
+                      for s, t, r in res["stages"]],
+           "problems": _kinds(res["problems"]), "summary": res.get("summary"),
+           "refusalsCaught": RF.caught(res["problems"]), "refusalCatalogue": len(RF.CATALOGUE)}
+    if res["diagnostic"]:
+        doc["note"] = "collect-all: diagnostic only, never approved, not a usable model"
+    f.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+
+
+def _kinds(problems):
+    out = {}
+    for p in problems:
+        k = p.kind if isinstance(p, SP.Stop) else p.get("kind")
+        out[k] = out.get(k, 0) + 1
+    return out
+
+
+def summary_lines(res):
+    out = []
+    if res["diagnostic"]:
+        out.append("Collect-all (diagnostic only: never approved, not a usable model).")
+    for s, t, r in res["stages"]:
+        out.append(f"  {s:<20} {t:>7.1f} s  {r}")
+    if res.get("summary"):
+        s = res["summary"]
+        out.append(f"Tables: {s['tables']} ({', '.join(f'{n} {k}' for k, n in s['byKind'].items())}); "
+                   f"{s['rows']:,} made-up rows, the largest table {s['largest']:,}; {s['fixedByScript']} fixed by the "
+                   f"script; {s['shrunk']} shrunk; {s['estimateBugs']} estimate bug(s).")
+    if res["problems"]:
+        k = _kinds(res["problems"])
+        out.append(f"{len(res['problems'])} problem(s): " + ", ".join(f"{n} {x}" for x, n in k.items()))
+        caught = RF.caught(res["problems"])
+        if caught:
+            out.append("Desktop would refuse these; caught before the model was written: "
+                       + ", ".join(f"{i} ({n})" for i, n in sorted(caught.items())) + ".")
+    elif res["ok"]:
+        out.append(f"Done in one run, {res['seconds']:.0f} s, no stops.")
+    out.append(f"Desktop refusal catalogue: {len(RF.CATALOGUE)} kinds, every one checked before writing.")
+    return out
+
+
+# ---------------------------------------------------------------- Desktop: open and check
+class DesktopCheck:
+    """Open the report in Desktop and check the made-up model in the engine itself (queries see the made-up model
+    only: it carries the synthetic mark)."""
+
+    def open(self, root, pbip):
+        from . import desktop as D
+        t0 = time.time()
+        code, _ = D.open_report(root, pbip)
+        if code != 0:
+            return None
+        try:
+            D.calculate(root, pbip)
+        except Exception:                                # noqa: BLE001  said by the checks that follow
+            pass
+        return time.time() - t0
+
+    def query(self, root, dax):
+        from . import slicerfit as SF
+        script = SF.find_run_dax(pathlib.Path(root), pathlib.Path(__file__))
+        f = SF.kit_temp() / "pbik_synthrun.dax"
+        f.write_text(dax, encoding="utf-8")
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-File",
+                            str(f), "-Root", str(root)], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=900)
+        f.unlink(missing_ok=True)
+        lines = [ln for ln in (r.stdout or "").splitlines() if ln.strip()]
+        if not lines or lines[0].startswith("ERROR"):
+            raise RuntimeError((lines[0] if lines else "no answer")[:300])
+        return [ln.split(SF.SEP) for ln in lines]
+
+    def verify(self, root, c, plan, layout):
+        return verify(self.query, root, c, plan, layout)
+
+
+def _q(t):
+    return "'" + t.replace("'", "''") + "'"
+
+
+def _chunks(xs, n):
+    for k in range(0, len(xs), n):
+        yield xs[k:k + n]
+
+
+def verify(query, root, c, plan, layout, chunk=60):
+    """In the open Desktop: every table's rows against the build, every relationship's keys found, every measure's
+    value at the grand total, every slicer changes a number. Problems are kinds and counts (names only in 'where')."""
+    problems = []
+    tables = [t for t in c["tables"] if plan.kinds.get(t) != SP.MEASURES]
+    got = {}
+    for part in _chunks(tables, chunk):
+        row = query(root, "EVALUATE ROW ( " + ", ".join(f'"c{k}", COUNTROWS ( {_q(t)} )' for k, t in enumerate(part))
+                    + " )")
+        got.update({t: _int(v) for t, v in zip(part, row[0])})
+    off = [t for t in tables if got.get(t) != plan.rows.get(t) and t not in plan.stand_ins]
+    over = [t for t in tables if (got.get(t) or 0) > SP.CEILING and not plan.fixed.get(t)]
+    if off:
+        problems.append({"kind": "rows differ in Desktop", "rule": "every table must have in Desktop the rows the "
+                         "build measured", "counts": {"tables": len(off)},
+                         "where": "; ".join(f"{t}: {got.get(t)} vs {plan.rows.get(t)}" for t in off[:20])})
+    if over:
+        problems.append({"kind": "over the ceiling in Desktop", "rule": f"no made-up table over {SP.CEILING:,} rows",
+                         "counts": {"tables": len(over)}, "where": "; ".join(over[:20])})
+    rels = SP.relations(c)
+    miss = []
+    for part in _chunks(rels, chunk):
+        exprs = []
+        for k, (ft, fc, tt, tc, r) in enumerate(part):
+            a = f"SELECTCOLUMNS ( FILTER ( {_q(ft)}, NOT ISBLANK ( {_q(ft)}[{fc}] ) ), \"k\", {_q(ft)}[{fc}] & \"\" )"
+            b = f"SELECTCOLUMNS ( {_q(tt)}, \"k\", {_q(tt)}[{tc}] & \"\" )"
+            exprs.append(f'"r{k}", COUNTROWS ( EXCEPT ( DISTINCT ( {a} ), DISTINCT ( {b} ) ) ) + 0')
+        row = query(root, "EVALUATE ROW ( " + ", ".join(exprs) + " )")
+        for (ft, fc, tt, tc, r), v in zip(part, row[0]):
+            if _int(v):
+                miss.append(f"{ft}[{fc}] -> {tt}[{tc}]: {v}")
+    if miss:
+        problems.append({"kind": "keys not found in Desktop", "rule": "every many-side key must be on the one side",
+                         "counts": {"relationships": len(miss)}, "where": "; ".join(miss[:20])})
+    measures = [(t, m) for t, tb in c["tables"].items() for m in (tb.get("measures") or {})]
+    blank, failed, valued = [], [], 0
+    for part in _chunks(measures, chunk):
+        exprs = [f'"m{k}", IFERROR ( IF ( ISBLANK ( [{m}] ), "#blank", "#value" ), "#error" )'
+                 for k, (t, m) in enumerate(part)]
+        try:
+            row = query(root, "EVALUATE ROW ( " + ", ".join(exprs) + " )")[0]
+        except RuntimeError:
+            row = []
+            for t, m in part:                           # one failing measure: ask them one at a time
+                try:
+                    row.append(query(root, f'EVALUATE ROW ( "m", IFERROR ( IF ( ISBLANK ( [{m}] ), "#blank", '
+                                           f'"#value" ), "#error" ) )')[0][0])
+                except RuntimeError:
+                    row.append("#error")
+        for (t, m), v in zip(part, row):
+            v = v.strip()
+            if v == "#value":
+                valued += 1
+            elif v == "#blank":
+                blank.append(m)
+            else:
+                failed.append(m)
+    if failed:
+        problems.append({"kind": "measures fail in Desktop", "rule": "every measure must return a value or be listed",
+                         "counts": {"measures": len(failed)}, "where": "; ".join(failed[:20])})
+    slicers = _slicer_checks(query, root, c, layout)
+    if slicers["flat"]:
+        problems.append({"kind": "slicer changes nothing", "rule": "picking a slicer value must change a number on "
+                         "its page (the made-up data is too flat for it)", "counts": {"slicers": len(slicers["flat"])},
+                         "where": "; ".join(slicers["flat"][:20])})
+    line = (f"Desktop: {len(tables)} table(s) match the build, {len(rels)} relationship(s) with every key found, "
+            f"{valued} measure(s) return a value, {len(blank)} blank with nothing picked (couldn't be checked that "
+            f"way), {len(failed)} fail; " + slicer_line(slicers))
+    return {"problems": problems, "line": line, "blank": blank, "failed": failed, "valued": valued,
+            "slicers": slicers, "rows": got}
+
+
+def _int(v):
+    try:
+        return int(float(str(v).strip() or 0))
+    except ValueError:
+        return None
+
+
+WHY_NO_DEP, WHY_FLAT, WHY_ERROR = "no measure on its page depends on it", "data too flat", "couldn't evaluate"
+
+
+def slicer_line(s):
+    """One line with counts and a reason for every slicer that changed nothing (v1.13.15, Phase 7)."""
+    moved = s["checked"] - sum(s["why"].values())
+    out = f"{s['checked']} slicer(s) checked: {moved} change a number"
+    if s["why"]:
+        out += "; " + ", ".join(f"{n} {w}" for w, n in s["why"].items())
+    return out + "."
+
+
+def _slicer_checks(query, root, c, layout):
+    """Each slicer on a page with measures: picks its first and last value and compares the page's measures that
+    depend on its field. Every slicer that changes nothing gets one reason: no measure on its page depends on it,
+    the data is too flat (a fault), or the engine couldn't evaluate it."""
+    out = {"checked": 0, "flat": [], "why": {}}
+    if not layout:
+        return out
+    from . import synthselect as SS, daxeval as DE
+    from .synth import split_field
+    m_ = DE.Model(c, {"slice": None}, {})
+    eng = DE.Engine(m_)
+    by_page = {}
+    for v in layout.get("visuals") or []:
+        by_page.setdefault(v.get("page"), []).append(v)
+
+    def why(w):
+        out["why"][w] = out["why"].get(w, 0) + 1
+
+    for page, vs in by_page.items():
+        measures = []
+        for v in vs:
+            if (v.get("type") or "") in SS.SLICERS:
+                continue
+            for refs in (v.get("bindings") or {}).values():
+                for ref in refs if isinstance(refs, list) else [refs]:
+                    if isinstance(ref, str) and ref.startswith("["):
+                        measures.append(ref)
+        measures = list(dict.fromkeys(measures))
+        if not measures:
+            continue
+        for v in vs:
+            if (v.get("type") or "") not in SS.SLICERS:
+                continue
+            for refs in (v.get("bindings") or {}).values():
+                for ref in refs if isinstance(refs, list) else [refs]:
+                    if not (isinstance(ref, str) and "[" in ref and not ref.startswith("[")):
+                        continue
+                    t, x = split_field(ref)
+                    col = f"{_q(t)}[{x}]"
+                    out["checked"] += 1
+                    dep = [mm for mm in measures if SS.depends(m_, eng, mm.strip()[1:-1], DE.key(t), x)]
+                    if not dep:
+                        why(WHY_NO_DEP)
+                        continue
+                    changed, asked = False, 0
+                    for order in ("ASC", "DESC"):
+                        exprs = []
+                        for k, mm in enumerate(dep):
+                            exprs.append(f'"a{k}", {mm} + 0')
+                            exprs.append(f'"b{k}", CALCULATE ( {mm}, TOPN ( 1, VALUES ( {col} ), {col}, {order} ) ) + 0')
+                        try:
+                            row = query(root, "EVALUATE ROW ( " + ", ".join(exprs) + " )")[0]
+                        except RuntimeError:
+                            continue
+                        asked += 1
+                        if any(a.strip() != b.strip() for a, b in zip(row[0::2], row[1::2])):
+                            changed = True
+                            break
+                    if changed:
+                        continue
+                    if not asked:
+                        why(WHY_ERROR)
+                    else:
+                        why(WHY_FLAT)
+                        out["flat"].append(f"{page}: {ref}")
+    return out

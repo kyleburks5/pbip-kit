@@ -123,7 +123,9 @@ REASONS = {("m-code", "synthesize"): "tables loaded by a query get made-up rows"
            ("entity", "synthesize"): "tables about people or accounts get made-up values only",
            ("entity", "drop"): "tables about people or accounts are left out",
            ("enter-data", "synthesize"): "typed-in tables get made-up values",
-           ("enter-data", "drop"): "typed-in tables are left out"}
+           ("enter-data", "drop"): "typed-in tables are left out",
+           ("enter-data", "copy as written"): "typed-in tables are copied as written (their rows are part of the "
+                                              "model's design; their size is fixed by the script)"}
 
 
 def _labels(rows):
@@ -182,9 +184,16 @@ def model_summary(c, root, examples=False):
         lines += block
     else:
         lines.append(f"{len(g['you'])} need you." if g["you"] else "Nothing needs you.")   # v1.13.1: no "0 ..."
+    try:                                         # v1.13.15: the one-run build's checks, said in the window
+        from . import synthrun as SR
+        run_ = SR.blocking(root, c)
+        if run_ is not None:
+            lines += run_["lines"]
+    except Exception:                            # noqa: BLE001  never stops the window
+        run_ = None
     try:                                         # v1.13.5: the measures were checked on the made-up rows first
         from . import synthcheck as SC
-        said = SC.summary_line(root, c)
+        said = SC.summary_line(root, c) if run_ is None else None
         if said:
             lines.append(said)
             lines += SC.problem_lines(read_json(SC.check_file(root)) or {})    # v1.13.6: never silent
@@ -219,10 +228,16 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
                                   to_class=to_class, to=to).items() if v}
     details, blocked = "", False
     if gate == "synth-approve":
+        from . import synthrun as SR             # v1.13.15: a one-run build already checked this contract
+        c_run = read_json(specs(root) / "contract.json")
+        run_ = SR.blocking(root, c_run) if c_run else None
         try:                                     # v1.13.5: check (and fix) the measures before the window opens
-            from . import synthcheck as SC
-            lay = specs(root) / "layout.json"
-            SC.run(root, lay if lay.exists() else None)
+            if run_ is None:
+                from . import synthcheck as SC
+                lay = specs(root) / "layout.json"
+                SC.run(root, lay if lay.exists() else None)
+            else:
+                details = "\n".join(run_["lines"])
         except Exception as e:                   # noqa: BLE001  said in the window's details, never a stop
             details = f"The measure check didn't run: {plain_failure(e)}"
         c_, text, h = _contract_summary(root)
