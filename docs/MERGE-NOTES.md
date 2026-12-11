@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.15
+# Merge notes: v1.5 to v1.13.18
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,67 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.18 (pbik 0.48.0): the v1.13.17 review's four points
+
+A general core change, proven on made-up fixtures (generic names, no real data), the new tests shown failing first on
+v1.13.17.
+
+**Changed**
+- Every hard error together again (as in v1.13.16): the rows step, the load check, the approval refusal, the approval
+  window and `synth run`'s stop report run every check, collect every problem and list them all, numbered, with
+  counts by kind: "3 problems (1 column with no type, 2 joins across types)". A column with no type hides nothing.
+  A one-row stand-in for a table that stopped no longer adds a floor problem of its own.
+- A made-up date table's columns are never filled by their position or their name. The approval window shows one
+  row per whole-number or text column of the date table, each with its own list: leave as is (the default), year,
+  month number, month name (text columns only), quarter, day of month. Nothing is filled unless the person picks it.
+  Where the script gives evidence (the query computes the column from the date, a label made from the date is sorted
+  by it, a text column is sorted by a column filled from the date) the row is shown as already decided, with the
+  reason. The picks are recorded in the contract (`dateChoices`) before the approval and kept on the next run;
+  `synth run` makes the rows again with them and checks every invariant again ("date picks" stage). The one box of
+  v1.13.16 and its "yes+fill" answer are gone.
+- The slice check leaves the date table's open columns as they are (it has no person to pick) and says so; a
+  measure left blank because it compares such a column with a year or month says which column, never "cause
+  couldn't be determined".
+- Default row counts said as they are: a fact gets 3,000 rows in total by default (not per year), within the 10,000
+  ceiling and the slicer floor; a lookup 24, a map 2 per key, a typed-in table its own rows; `rowsPerYear` or a
+  table's `rows` hint sets a fact's size.
+- Removed: the label list (tools/pbik/rules/labels.json) and the value helper's name code (pool_for, label_entry,
+  is_flag), the writer's name patterns (ID_RE, DATEID_RE, YEAR_RE, END_RE, START_RE, FACT_ROWS_PER_YEAR). A field
+  parameter's roles come from its source columns (`[ValueN]`), not from names. A test reads every value module and
+  fails on any match of a column name.
+- Generator version 22: a made-up model made by an older kit is made again on the next build.
+
+**Desktop check** (2.160.1233.0, `pbik synth run`, one run): the large model (111 tables, 39,587 rows), done in
+421 s with no stops, first open 57 s, 110 tables match the build, 404 relationships with every key found, 1,019
+measures valued, 0 fail, 43 slicers: 41 change a number, 2 have no measure on their page that depends on them. The
+person picked Year = year, Month Number = month number, Month = month name in the window: the Year slicer lists
+2020-2025, Month Number holds 1 to 12, Month the month names, and all 2,192 date rows agree with their date.
+
+**Older tests changed** (for a reviewer; each in tools/pbik/tests/)
+- test_v11314 `test_the_hard_error_is_listed_and_the_others_never_happen`: restored as
+  `test_three_errors_are_listed_together` at full strength (3 problems, counts by kind, every one numbered, no
+  "more"); its fixture (synth_11314/fixtures.py `three_errors`) has a second join across types and a column with no
+  type. The approve and window tests in the same class say "3 problems".
+- test_v11314 `test_nothing_is_written`: it only refused because nothing was approved; it now also checks the rows
+  step itself refuses with all three.
+- test_v11316 date-value tests (the one grouped box, filled in script order): retired with the box; every case is
+  tested again in test_v11318 `DateChoicesPickedOnly`.
+- test_v1135 `made_up`: the fixture's approval picks Year = year and Month Number = month number, as a person
+  would; `test_years_and_date_ids` checks Month follows as month names, and its two lines on DATEID_RE (removed) are
+  gone. `test_option_tables_get_real_labels`: the three checks of the removed label list are gone.
+- test_v1139 `test_default_rows_per_year`: renamed `test_rows_per_year_sets_the_fact_size`; the default itself is
+  checked in test_v11318 `DefaultRows` without the test setting it.
+- test_v1136 `test_three_forms_same_slice_and_results`: "Selected Year Paid" is blank in the slice check (Date[Year]
+  left as is); the other 12 measures still have values.
+- test_walkthrough `test_the_window_script`: checks the window's date rows (each starts at "leave as is") instead of
+  the one box.
+
+**Test runner**: the new v1.13.18 suite is in the runner.
+
+**At work after the import**: run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: 36 suites and the regression suite (5 of 5 golden builds unchanged); 2 skipped, each named in the log.
 
 ## v1.13.17 (pbik 0.47.0): one route for made-up models
 
