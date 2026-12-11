@@ -11,10 +11,12 @@ open Desktop: every table's rows, every key found, every measure's value, every 
 at the end with the time of every stage.
 
 It stops with a stop report (synthstop.py) on the first thing it can't do and never works around anything.
---collect-all runs every stage anyway, recording each problem and using a labelled stand-in (same columns and types,
-one row) for any table that failed; it ends with one name-free list of every problem with counts by kind. It is
-diagnostic only: it is never approved, its model is written apart (.pbik/diagnostic/) with a mark saying so, and
-nothing is opened.
+--collect-all runs every stage anyway (v1.13.19: every one, to the slicer checks), recording each problem and using a
+labelled stand-in for what failed: a table the kit can't make or that failed gets one row of the same columns and
+types; a column with no type a text type, marked. It ends with one name-free list of every problem with counts by
+kind, and says which stages ran and which were skipped, and why. It is diagnostic only: it is never approved (the
+approval stage runs the window's own checks and approves nothing), its model and report are written apart
+(.pbik/diagnostic/) with a mark saying so, and the Desktop window it opens on them is closed again after the checks.
 
 The run log (design/reviews/synth-run-log.json) keeps each stage's time and result, and no names. The contract
 records the kit and Desktop versions it was made with; a machine with other versions is warned about.
@@ -35,7 +37,7 @@ FIRST_OPEN_LIMIT_S = 60
 DIAGNOSTIC_CLEAN = "diagnostic clean (not usable, cannot be approved)"   # v1.13.16: never "ok"
 DIAGNOSTIC_EXIT = 5
 AUTO = {"m-code": "synthesize", "connection": "synthesize", "entity": "synthesize", "rls": "not reproduced",
-        "enter-data": S.COPY_ROWS}
+        "enter-data": S.COPY_ROWS, "refresh-policy": "not copied"}
 STAGES = ("precheck", "contract", "build", "invariants", "approval", "write", "mirror check", "report", "bind map",
           "open", "known-number check")
 
@@ -172,6 +174,19 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             if not collect_all:
                 raise RunStop(nm, [e])
             return None
+        except Exception as e:                           # noqa: BLE001  v1.13.19: collect-all carries on, said
+            if not collect_all:
+                raise
+            res["stages"].append((nm, round(time.time() - t0, 2), "stopped"))
+            res["problems"].append({"kind": "stage didn't finish", "rule": f"the {nm} stage didn't finish ("
+                                    + (str(e).splitlines()[0][:200] if str(e) else type(e).__name__) + ")",
+                                    "stage": nm, "counts": {}})
+            return None
+
+    def skip(nm, why):
+        res["stages"].append((nm, 0.0, f"skipped: {why}"))
+
+    diag = root / DIAGNOSTIC
 
     try:
         # ---------------------------------------------------------------- precheck
@@ -187,7 +202,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         # ---------------------------------------------------------------- contract
         def contract():
             before = S.read_json(S.specs(root) / "contract.json") or {}
-            c, _ = S.contract(str(source), str(root), notes=lambda *a: None)
+            c, _ = S.contract(str(source), str(root), notes=lambda *a: None, layout=lay or {})
             c = _resolve_flags(root)
             if before.get("approval") and not c.get("approval"):   # the same model again: the approval holds
                 c["approval"] = before["approval"]                  # (it names the content it approved, so any
@@ -207,9 +222,12 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         def build():
             cm = json.loads(json.dumps(c))
             collect = [] if collect_all else None
+            if collect_all:                              # v1.13.19: a column with no type gets a labelled stand-in
+                ctx["stand_in_cols"] = SP.stand_in_types(cm)   # type (its problem is the precheck's own)
             vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine, collect=collect)
-            if collect:
-                res["problems"] += [dict(ST._plain(p), stage="build") for p in _dedupe(collect)]
+            if collect_all:
+                res["problems"] += [dict(ST._plain(p), stage="build") for p in _dedupe(collect)
+                                    if p.kind != "unsupported table source"]    # the precheck's own problem
                 ctx["stand_ins"] = plan.stand_ins
             ctx.update(cm=cm, vals=vals, plan=plan)
             s = SP.summary(plan)
@@ -230,37 +248,50 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             return f"{inv['counts']['relationships']} relationship(s), {inv['counts']['keys checked']:,} key(s): all hold"
         if "plan" in ctx:
             stage("invariants", invariants)
+        else:
+            skip("invariants", "the build made no rows to check")
 
         # ---------------------------------------------------------------- approval
         def approval():
-            if collect_all:
-                return "skipped: collect-all is diagnostic and is never approved"
             cc = S.read_json(S.specs(root) / "contract.json")
+            if collect_all:                              # v1.13.19: the window's own checks run; nothing approved
+                seen = {f"{_kind_of(p)}: {_where_of(p)}" for p in res["problems"]}   # (each problem listed once)
+                found = [p for p in window_problems(root, cc) if p["where"] not in seen]
+                if found:
+                    raise RunStop("approval", found)
+                return "the window's checks ran and found nothing; never approved (collect-all is diagnostic)"
             if S.approved(cc):
                 return "already approved"
             ok = (approve or default_approve)(root, out)
-            if not ok:
-                raise RunStop("approval", [{"kind": "not approved", "rule": "the person didn't approve the made-up "
-                                            "model", "counts": {}}])
+            if not ok:                                   # v1.13.19: the problems the window found, each listed, so
+                found = window_problems(root, cc)        # the stop report has the window's count
+                raise RunStop("approval", found or [{"kind": "not approved", "rule": "the person didn't approve "
+                                                     "the made-up model", "counts": {}}])
             return "approved"
         stage("approval", approval)
         def date_picks():                                # v1.13.18: the person's picks: the rows made again with
             c = S.read_json(S.specs(root) / "contract.json")   # them and every invariant checked again
             got = SD.picks(c)
             if not got:
-                return "none picked"
+                return "none picked" + (": collect-all asks nobody, every column beside a date is left as is"
+                                        if collect_all else "")
             if got != SD.picks(ctx.get("cm") or {}):
                 cm = json.loads(json.dumps(c))
-                vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine)
+                if collect_all:
+                    SP.stand_in_types(cm)
+                vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine,
+                                      collect=[] if collect_all else None)
                 inv = IV.check(cm, vals, plan)
                 if inv["violations"]:
                     raise RunStop("date picks", [dict(v, counts={"count": v["count"]}) for v in inv["violations"]])
                 ctx.update(cm=cm, vals=vals, plan=plan, inv=inv)
-            res["lines"].append("The date table's columns were filled as you picked: "
-                                + "; ".join(f"{f} {SD.PART_WORDS[p]}" for f, p in got.items()) + ".")
+            res["lines"].append("The columns beside dates were filled as you picked: "
+                                + "; ".join(f"{f} {SD.words_of(p)}" for f, p in got.items()) + ".")
             return "done"
-        if not collect_all:
+        if "plan" in ctx:
             stage("date picks", date_picks)
+        else:
+            skip("date picks", "the build made no rows to fill")
 
         # ---------------------------------------------------------------- write
         def write():
@@ -279,12 +310,14 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             return f"{len(list((folder / 'definition' / 'tables').glob('*.tmdl')))} table file(s)"
         if "vals" in ctx:
             stage("write", write)
+        else:
+            skip("write", "the build made no rows to write")
 
         # ---------------------------------------------------------------- mirror check
         def mirror():
             from . import synthmirror as MI
             errs, notes = MI.check(root, ctx["folder"], c, ctx["g"])
-            stand = set(ctx.get("stand_ins") or {})
+            stand = set(ctx.get("stand_ins") or {}) | {f"{t}[{x}]" for t, x in ctx.get("stand_in_cols") or []}
             errs = [e for e in errs if not any(f"{t}" in e for t in stand) and DIAG_MARK not in e]
             if errs:
                 raise RunStop("mirror check", [{"kind": "mirror difference", "rule": "the made-up model must copy "
@@ -293,41 +326,77 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             return f"every property copied ({len(notes)} note(s))"
         if "folder" in ctx:
             stage("mirror check", mirror)
+        else:
+            skip("mirror check", "no model was written")
 
         # ---------------------------------------------------------------- report and bind map
         def report():
-            if not layout:
-                return "skipped: no layout given"
             from . import build as B, newreport as NR
-            if collect_all:
-                return "skipped: collect-all writes no report"
-            rep = root / f"{name}.Report"
+            if collect_all:                              # v1.13.19: built too, beside the diagnostic model
+                base = diag
+                (S.specs(base)).mkdir(parents=True, exist_ok=True)
+                S.write_json(S.specs(base) / "contract.json", c)
+                lp = S.specs(base) / "layout.json"
+                S.write_json(lp, lay)
+            else:
+                base, lp = root, layout
+            rep = base / f"{name}.Report"
             NR.ensure(rep, quiet=True)
-            B.build(str(rep), str(layout), map_path=str(S.specs(root) / "visual-map.json"))
-            ctx["report"] = rep
-            return f"{len(lay.get('visuals') or [])} visual(s)"
-        stage("report", report)
+            import contextlib, io
+            left, said = [], []
+            while True:
+                buf = io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(buf):
+                        B.build(str(rep), str(lp), map_path=str(S.specs(base) / "visual-map.json"))
+                    break
+                except SystemExit:
+                    errs = [x[len("error: "):] for x in buf.getvalue().splitlines() if x.startswith("error: ")]
+                    bad = {e.split(":", 1)[0] for e in errs}
+                    if not collect_all or not errs or not bad - set(left):
+                        raise
+                    left += sorted(bad - set(left))    # v1.13.19: collect-all leaves out the visuals the build
+                    said += errs                       # refused (each listed) and builds the rest, so every
+                    keep = dict(lay)                   # later stage still runs
+                    keep["visuals"] = [v for v in lay.get("visuals") or [] if v.get("id") not in left]
+                    S.write_json(lp, keep)
+            ctx["report"], ctx["base"] = rep, base
+            n = len(lay.get("visuals") or []) - len(left)
+            if said:
+                ctx["report_problems"] = [{"kind": "name not found" if "not a " in e or "not in" in e
+                                           else "visual not built", "rule": "every name the report uses must be "
+                                           "in the model", "counts": {"visuals": 1}, "where": e} for e in said]
+                raise RunStop("report", ctx["report_problems"])
+            return f"{n} visual(s)"
+        if not layout:
+            skip("report", "no layout given")
+        elif "folder" not in ctx:
+            skip("report", "no model was written")
+        else:
+            stage("report", report)
 
         def bind_map():
-            if "report" not in ctx:
-                return "skipped: no report"
             from . import bind as BD
-            m = BD.map_draft(str(ctx["report"]), str(root), out=lambda *a: None)
+            m = BD.map_draft(str(ctx["report"]), str(ctx["base"]), out=lambda *a: None)
             if m.get("unmatched"):
                 raise RunStop("bind map", [{"kind": "name not found", "rule": "every name the report uses must be in "
                                             "the model", "counts": {"names": len(m["unmatched"])},
                                             "where": "; ".join(m["unmatched"][:20])}])
             return "every name the report uses is in the model"
-        stage("bind map", bind_map)
+        if "report" in ctx:
+            stage("bind map", bind_map)
+        else:
+            skip("bind map", "no report was built")
 
         # ---------------------------------------------------------------- open and known-number check
         def open_():
-            if collect_all or not open_desktop or "report" not in ctx:
-                return "skipped" + (": collect-all opens nothing" if collect_all else "")
             dk = desktop or DesktopCheck()
+            if collect_all:                              # v1.13.19: the diagnostic copy, opened apart; the checks'
+                dk.query_root = root                     # queries run under this project's rules
+            ctx["dk"] = dk
             t0 = time.monotonic()
             try:                                         # v1.13.15: never wait on a refused or quiet Desktop
-                secs = dk.open(root, ctx["report"].with_suffix(".pbip"))
+                secs = dk.open(ctx["base"], ctx["report"].with_suffix(".pbip"))
                 ctx["open_s"] = secs
                 if secs is None:
                     raise RunStop("open", [{"kind": "not opened", "rule": "Desktop didn't open the report",
@@ -348,15 +417,16 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             ctx["loaded"] = True
             warn = f" (warning: over the {FIRST_OPEN_LIMIT_S} s target)" if secs > FIRST_OPEN_LIMIT_S else ""
             return f"opened in {secs:.0f} s{warn}, the model loaded"
-        stage("open", open_)
+        if not open_desktop:
+            skip("open", "the run was asked not to open Desktop")
+        elif "report" not in ctx:
+            skip("open", "no report was built")
+        else:
+            stage("open", open_)
 
         def known():
-            if "open_s" not in ctx:
-                return "skipped: nothing open"
-            if not ctx.get("loaded"):
-                return "skipped: the model didn't load"
             try:
-                chk = (desktop or DesktopCheck()).verify(root, ctx["cm"], ctx["plan"], lay)
+                chk = ctx["dk"].verify(root, ctx["cm"], ctx["plan"], lay)
             except DesktopQuiet as e:
                 raise RunStop("known-number check", [{"kind": "Desktop not answering", "rule": "a check query got no "
                                                       f"answer within {e.seconds} seconds; nothing waits on it",
@@ -367,7 +437,16 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             if bad:
                 raise RunStop("known-number check", bad)
             return chk["line"]
-        stage("known-number check", known)
+        if ctx.get("loaded"):
+            stage("known-number check", known)
+        else:
+            skip("known-number check", "nothing open" if "open_s" not in ctx else "the model didn't load")
+        if collect_all and "open_s" in ctx:              # v1.13.19: the diagnostic window is closed again
+            why = close_diagnostic(ctx["base"], ctx["report"])
+            res["lines"].append("The diagnostic Desktop window was closed (nothing in it is kept)." if why is None
+                                else "The diagnostic Desktop window is closed already." if why == NOTHING_OPEN
+                                else f"The diagnostic Desktop window is still open ({why}): close it without "
+                                     "saving before the next run.")
         res["ok"] = not res["problems"] and not collect_all
     except RunStop as e:
         res["stopped"] = e.stage
@@ -386,6 +465,57 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
     _write_log(root, res, now)
     res["lines"] += summary_lines(res)
     return res
+
+
+def window_problems(root, c):
+    """v1.13.19: what the approval window found (its load check), one problem per line it lists, with the window's
+    counts by kind, so the stop report says the same count as the window."""
+    from . import synthcheck as SC, synthload as SL
+    try:
+        load = SC.load_errors(root, c)
+    except Exception:                                    # noqa: BLE001  the approval's own refusal still holds
+        return []
+    errs = [e for e in load.get("errors") or [] if "collect-all is diagnostic only" not in e]
+    kinds = dict(load.get("kinds") or {})
+    seq = [k for k, n in kinds.items() for _ in range(n)]
+    if len(seq) != len(errs):
+        seq = ["would not load"] * len(errs)
+    return [{"kind": SL.KIND_WORDS.get(k, (k, k))[0], "rule": "the approval window found it: the made-up model would "
+             "not load in Desktop", "where": e, "counts": {}} for k, e in zip(seq, errs)]
+
+
+def _kind_of(p):
+    return p.kind if isinstance(p, SP.Stop) else p.get("kind")
+
+
+def _where_of(p):
+    return getattr(p, "where", "") if isinstance(p, SP.Stop) else p.get("where", "")
+
+
+NOTHING_OPEN = "no Desktop window is open any more"
+
+
+def close_diagnostic(base, report, pids=None, kill=None):
+    """v1.13.19: close the Desktop window collect-all opened on its diagnostic copy: only when it is the one window
+    open, it is the window this run opened (its process on record), and the diagnostic report's files are as written
+    (nothing saved). Returns None after closing, else the plain reason it didn't."""
+    from . import desktop as D
+    rec = S.read_json(D.record_file(base)) or {}
+    pids = D.desktop_pids() if pids is None else pids
+    if not pids:
+        return NOTHING_OPEN
+    if len(pids) != 1:
+        return "more than one Power BI Desktop window is open"
+    if not rec.get("pid") or rec["pid"] != pids[0]:
+        return "the open Desktop window isn't the one this run opened"
+    if rec.get("files") and D.files_hash(report) != rec["files"]:
+        return "the diagnostic report's files changed (a save?)"
+    if kill:
+        kill(pids[0])
+    else:
+        subprocess.run(["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {pids[0]}"], capture_output=True)
+    D.record_file(base).unlink(missing_ok=True)
+    return None
 
 
 def _dedupe(stops):
@@ -471,12 +601,28 @@ def result_word(res):
     return "done" if res["ok"] else "stopped"
 
 
+def stages_line(res):
+    """v1.13.19: which stages ran and which were skipped, and why."""
+    ran = [s for s, _, r in res["stages"] if not str(r).startswith("skipped")]
+    skipped = [(s, str(r)[len("skipped: "):]) for s, _, r in res["stages"] if str(r).startswith("skipped")]
+    stopped = [s for s, _, r in res["stages"] if r == "stopped"]
+    line = f"Stages: {len(ran)} of {len(res['stages'])} ran"
+    if stopped:
+        line += f" ({len(stopped)} found problems: {', '.join(stopped)})"
+    if skipped:
+        line += "; skipped: " + "; ".join(f"{s} ({why})" for s, why in skipped)
+    else:
+        line += ", none skipped"
+    return line + "."
+
+
 def summary_lines(res):
     out = []
     if res["diagnostic"]:
         out.append("Collect-all (diagnostic only: never approved, not a usable model).")
     for s, t, r in res["stages"]:
         out.append(f"  {s:<20} {t:>7.1f} s  {r}")
+    out.append(stages_line(res))
     if res.get("summary"):
         s = res["summary"]
         out.append(f"Tables: {s['tables']} ({', '.join(f'{n} {k}' for k, n in s['byKind'].items())}); "
@@ -539,7 +685,9 @@ class DesktopQuiet(Exception):
 
 class DesktopCheck:
     """Open the report in Desktop and check the made-up model in the engine itself (queries see the made-up model
-    only: it carries the synthetic mark)."""
+    only: it carries the synthetic mark). `query_root` (v1.13.19): the project whose rules the queries run under
+    (collect-all opens its diagnostic copy from another folder)."""
+    query_root = None
 
     def open(self, root, pbip, clock=time.monotonic, pause=time.sleep):
         """Open the report and wait, at most OPEN_TIMEOUT_S, for the model to answer a one-line query. Desktop's own
@@ -595,6 +743,7 @@ class DesktopCheck:
     def query(self, root, dax, timeout=None):
         from . import slicerfit as SF
         script = SF.find_run_dax(pathlib.Path(root), pathlib.Path(__file__))
+        root = self.query_root or root
         f = SF.kit_temp() / "pbik_synthrun.dax"
         f.write_text(dax, encoding="utf-8")
         try:

@@ -137,8 +137,10 @@ class RulesNoUnifyNoGuess(Tmp):
         self.assertIn("Fact Table[Order Date]", str(e.exception))
 
     def test_a_type_that_cant_be_found_stops_and_names_the_column(self):
+        # v1.13.19: SELECTEDVALUE ( [Date] ) now takes the date column's type; a number on one branch and text on
+        # the other is a type that truly can't be worked out
         text = FX.SHAPES["chained"]()[0].replace('"Quarter", "Q" & QUARTER ( [Date] ),',
-                                                 '"Quarter", SELECTEDVALUE ( [Date] ),')
+                                                 '"Quarter", IF ( MONTH ( [Date] ) > 6, 1, "low" ),')
         with self.assertRaises(S.ContractError) as e:      # v1.13.17: stopped at approval, by name (the one-run
             self.project("chained", text=text)              # pipeline checks every type before building)
         self.assertIn("Date Template[Quarter]", str(e.exception))
@@ -146,7 +148,7 @@ class RulesNoUnifyNoGuess(Tmp):
 
     def test_never_text_by_default(self):
         text = FX.SHAPES["chained"]()[0].replace('"Quarter", "Q" & QUARTER ( [Date] ),',
-                                                 '"Quarter", SELECTEDVALUE ( [Date] ),')
+                                                 '"Quarter", IF ( MONTH ( [Date] ) > 6, 1, "low" ),')
         with self.assertRaises(S.ContractError):
             self.project("chained", text=text)
         c = S.load_contract(self.root, need_approval=False)

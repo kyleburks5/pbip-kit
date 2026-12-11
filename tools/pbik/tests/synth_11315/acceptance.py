@@ -8,6 +8,8 @@ real names, IDs, values or sources).
   query table, typed-in lists, 20 slicer pages) plus DAX tables of many forms (a named-step join, ADDCOLUMNS, UNION,
   CROSSJOIN, TOPN, DISTINCT, NATURALINNERJOIN, EXCEPT, FILTER, ROW, a fixed CALENDAR), a calculation group and a
   field parameter, with a page that slices by them;
+- large() also has the v1.13.19 work shapes (work_shapes: 16 incremental-refresh facts, three formula tables with
+  untyped columns, a month table and a reporting-period table not marked as date tables, a year slicer);
 - star(): a small star (one fact, four lookups, a typed-in list);
 - snowflake(): a wide snowflake (lookup chains three deep, two wide facts of 40+ columns, shared lookups).
 """
@@ -105,6 +107,55 @@ def large():
     lay["visuals"] += vs
     lay["pages"]["P22"] = {"displayName": "Calculated forms"}
     lay["pages"]["P23"] = {"displayName": "Year check"}
+    return work_shapes(text, lay)
+
+
+def work_shapes(text, lay):
+    """v1.13.19: the shapes a work collect-all found, added to the large model (synth_11319/shapes.py): 16
+    incremental-refresh facts, a field parameter, a summarised table, a display-rows table, a month table with an
+    untyped calculated column (year x 100 + the month of its month end) and a reporting-period table (neither marked
+    as a date table; read and unread ID columns), and a page with a year slicer on the month table's year."""
+    sh = _load("shapes19", HERE.parent / "synth_11319" / "shapes.py")
+    s = Script()
+    head = len(s.L)
+    sh.add_months(s)
+    s.table("Area", [("Area Key", "int64", []), ("Area Name", "string", [])])
+    s.table("Month Facts", [("Month End", "dateTime", []), ("Month Start", "dateTime", []), ("Area Key", "int64", []),
+                            ("Period Key", "int64", []), ("Amount", "decimal", [])],
+            measures=[("Month Amount", "SUM ( 'Month Facts'[Amount] )"),
+                      ("Year Amount", "CALCULATE ( [Month Amount], 'Month List'[Year] = MAX ( 'Month List'[Year] ) )")])
+    ledgers = sh.add_refresh(s, 16)
+    sh.add_param(s, ["Activity A Amount", "Activity A Quantity", "Activity C Amount", "Month Amount", "Year Amount"])
+    sh.add_summary(s)
+    sh.add_display(s)
+    s.rel("Month Facts", "Month End", "Month List", "Month End")
+    s.rel("Month Facts", "Month Start", "Month List", "Month Start", "isActive: false")
+    s.rel("Month Facts", "Area Key", "Area", "Area Key")
+    s.rel("Month Facts", "Period Key", "Reporting Period", "Period Key")
+    for nm in ledgers:
+        s.rel(nm, "Month End", "Month List", "Month End")
+        s.rel(nm, "Area Key", "Area", "Area Key")
+    body = s.L[head:]
+    cut = next(i for i, ln in enumerate(body) if ln.strip().startswith("relationship "))
+    tables = "\n".join(body[:cut])
+    rels = "\n".join(body[cut:]).replace("00000000-0000-4000-8000-", "00000000-0000-4000-a000-")
+    params = "\n".join("\t\t\t" + x for x in sh.RANGE_PARAMS)
+    i = text.index("\n\t\t\ttable ")
+    text = text[:i] + "\n" + params + text[i:]
+    i = text.index("\n\t\t\trelationship ")
+    text = text[:i] + "\n" + tables + "\n" + text[i:]
+    text = text.rstrip("\n") + "\n" + rels + "\n"
+    vs = [_visual("P24-V01", "P24", "slicer", {"Values": ["'Month List'[Year]"]}, 1),
+          _visual("P24-V02", "P24", "cardVisual", {"Data": ["[Ledger 01 Amount]"]}, 2),
+          _visual("P24-V03", "P24", "cardVisual", {"Data": ["[Year Amount]"]}, 3),
+          _visual("P24-V04", "P24", "cardVisual", {"Data": ["[Months In Year]"]}, 4),
+          _visual("P24-V05", "P24", "cardVisual", {"Data": ["[Summary A]"]}, 5),
+          _visual("P24-V06", "P24", "cardVisual", {"Data": ["[Display Count]"]}, 6),
+          _visual("P24-V07", "P24", "advancedSlicerVisual", {"Values": ["'Pick Measure'[Pick Measure]"]}, 7),
+          _visual("P24-V08", "P24", "tableEx", {"Values": ["'Display Rows'[Metric]", "'Group Dim'[Group Name]",
+                                                           "[Summary B]", "[Ledger 02 Amount]"]}, 8)]
+    lay["visuals"] += vs
+    lay["pages"]["P24"] = {"displayName": "Work shapes"}
     return text, lay
 
 

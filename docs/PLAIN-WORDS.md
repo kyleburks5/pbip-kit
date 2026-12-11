@@ -77,6 +77,7 @@ the approved picture: ...". The picture's numbers are examples; never compare th
 | `connection` | "a link to a data source; it isn't copied" | synthesize: replaced by made-up data; drop: left out |
 | `rls` | "a row-level security role; it isn't copied" | not reproduced: the synthetic model has no roles |
 | `entity` | "a table about accounts, members or other people or organisations" | synthesize: made-up values only (never its real rows); drop: left out |
+| `refresh-policy` | "an incremental-refresh policy; it isn't copied" | not copied: the table gets made-up rows like any query table, in one plain partition (the window says "refresh policy not copied" with a count) |
 
 ## Gates (the approval window; the Command Palette tasks of the same names are an optional extra)
 

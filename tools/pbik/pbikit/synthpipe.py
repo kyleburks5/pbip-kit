@@ -85,8 +85,9 @@ def reads_any_table(c, t):
     return bool(tables_read(c, expr) - {t}) or bool(re.search(r"\bCALENDARAUTO\s*\(", expr, re.I))
 
 
-def classify(c):
-    """{table: kind} from how the script defines each table. Raises Stop for a source the kit can't make."""
+def classify(c, collect=None):
+    """{table: kind} from how the script defines each table. Raises Stop for a source the kit can't make; with
+    `collect` (collect-all) records it and makes the table a query table that gets a stand-in (v1.13.19)."""
     out = {}
     for t, tb in c["tables"].items():
         src = tb.get("source")
@@ -101,9 +102,29 @@ def classify(c):
         elif src == "m":
             out[t] = QUERY
         else:
-            raise Stop("unsupported table source", "a table loaded in a way the kit doesn't make (only queries, "
-                       "typed-in rows, DAX tables and calculation groups are made)", t,
-                       {"tables": [{"kind": f"source {src or 'none'}"}]})
+            s_ = Stop("unsupported table source", "a table loaded in a way the kit doesn't make (only queries, "
+                      "typed-in rows, DAX tables and calculation groups are made)", t,
+                      {"tables": [{"kind": f"source {src or 'none'}"}]})
+            if collect is None:
+                raise s_
+            collect.append(s_)
+            out[t] = QUERY
+            tb["standIn"] = s_.kind
+    return out
+
+
+STAND_IN_TYPE = "string"
+
+
+def stand_in_types(c):
+    """v1.13.19 (collect-all only): every column whose type isn't known gets a labelled stand-in type (text), so every
+    later stage still runs; [(table, column)] given one. Never used for a model a person approves."""
+    out = []
+    for t, tb in c["tables"].items():
+        for x, col in tb["columns"].items():
+            if col.get("type") not in KNOWN_TYPES:
+                col["type"], col["standInType"] = STAND_IN_TYPE, "no type stated or worked out"
+                out.append((t, x))
     return out
 
 
@@ -273,12 +294,14 @@ def key_values(typ, n, dates, domain=()):
     lead = list(dict.fromkeys(v for v in domain if v is not None))[:n]
     out, k = list(lead), 1
     seen = set(map(_jk, lead))
+    step = max(1, len(dates) // max(1, n)) if dates else 1   # v1.13.19: date keys spread over the whole range
     while len(out) < n:
         if typ == "dateTime":
-            if k - 1 >= len(dates):
+            i = (k - 1) * step if (k - 1) * step < len(dates) else k - 1
+            if i >= len(dates):
                 raise Stop("key domain too small", "a date key needs more distinct days than the date range has",
                            counts={"keys needed": n, "days": len(dates)})
-            v = dates[k - 1]
+            v = dates[i]
         elif typ == "string":
             v = f"K{k:05d}"
         elif typ == "int64":
@@ -562,8 +585,7 @@ def make_table(c, g, t, kinds, vals, n, lits, dates, seed):
                 fresh = key_values(col.get("type"), len(by), dates, lits.get((t, x), ()))   # so one label each
                 by = {a: fresh[i] for i, a in enumerate(by)}
             out[x] = [by[_jk(a)] for a in out[sb]]       # a label follows its sort key
-    if dkey:
-        _fill_date_parts(c, t, cols, out)
+    _fill_date_parts(c, t, cols, out)                   # v1.13.19: any table with a date column, as picked
     return out
 
 
@@ -742,8 +764,11 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
     plan = Plan()
     engine = engine or LocalEngine()
     plan.engine = engine.name
-    kinds = classify(c)
+    kinds = classify(c, collect)
     plan.kinds = kinds
+    for t, tb in c["tables"].items():                 # v1.13.19: collect-all's stand-ins for a source it can't make
+        if tb.get("standIn"):
+            plan.stand_ins[t] = tb["standIn"]
     g = {"slice": whole_slice(c), "seed": seed, "dateRange": date_range or default_range(c, today),
          "plannedMeasures": {}, "hints": dict(hints or {})}
     dates = date_list(g)
@@ -820,7 +845,11 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
             if lk and lk in vals and not (hints or {}).get(t, {}).get("rows") and t not in (override or {}):
                 target[t] = MAP_ROWS_PER_KEY * max((len(x) for x in vals[lk].values()), default=1)
             try:
+                if t in plan.stand_ins and c["tables"][t].get("standIn"):
+                    raise _AlreadyStandIn()
                 made = _make_one(c, g, t, kinds, vals, target, lits, dates, seed, engine, plan, source)
+            except _AlreadyStandIn:
+                made = stand_in(c, t, dates)
             except Stop as s:
                 if collect is None:
                     raise
@@ -908,6 +937,10 @@ def _make_one(c, g, t, kinds, vals, target, lits, dates, seed, engine, plan, sou
     if est is not None and est < n:                  # Phase 3: an estimate under the engine's size is a bug
         plan.estimate_bugs.append({"form": form_of(c["tables"][t].get("expression")), "estimate": est, "built": n})
     return built
+
+
+class _AlreadyStandIn(Exception):
+    """A table collect-all already stood in for (its problem is recorded once)."""
 
 
 def stand_in(c, t, dates):

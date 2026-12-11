@@ -18,6 +18,7 @@ by a table or column name; nothing is guessed (a stop report instead).
 | Kind | State | How |
 |---|---|---|
 | Loaded by a query (M) | supported and proven | made-up rows: dimensions first (24 rows), facts after (3,000), every foreign key drawn from its one side's real keys |
+| Loaded by a query with an incremental-refresh policy (v1.13.19) | supported, kit-tested | an ordinary query-loaded table: made-up rows within the ceiling in one plain partition; the policy and its range partitions are never copied (the window says "refresh policy not copied" with a count); the RangeStart / RangeEnd expressions are left out |
 | Typed in (Enter data) | supported and proven | rows copied as written, converted to each column's type; size fixed by the script |
 | DAX table | supported and proven | built in the engine from the made-up tables; shrunk (inputs only) when over the ceiling, unless the script fixes its size |
 | Measures only | supported and proven | measures copied; no rows |
@@ -47,7 +48,8 @@ by a table or column name; nothing is guessed (a stop report instead).
 | A made-up date table's whole-number columns (v1.13.16) | supported, kit-tested: filled from the date only on the script's evidence (the table's query computes the column with Date.Year / Date.Month / Date.QuarterOfYear / Date.Day, or a label computed from the date with a one-part format string is sorted by it); with no evidence, one grouped choice in the approval window, unticked (plain numbers) by default, recorded in the contract; never by name. Desktop check: see the v1.13.16 release row |
 | Field-parameter columns | supported and proven |
 | Group-by columns (relatedColumnDetails) | copied, untested |
-| A column whose type the script doesn't state | unsupported |
+| A column whose type the script doesn't state (v1.13.19) | supported, kit-tested: it takes the type of the column or value it comes from, worked out from the formula before the first check (a table constructor's values, SELECTCOLUMNS / ADDCOLUMNS / SUMMARIZECOLUMNS expressions, a UNION's first branch widened by the others, DATATABLE's stated types, a calculated column's arithmetic); a type that truly can't be worked out still stops, named |
+| Whole-number or text columns beside a date on any table (v1.13.19) | supported, kit-tested: on any table with a date column, not only a marked date table, each such column something reads (a measure, a DAX table, a sort-by, a relationship, a visual) is one row in the approval window: leave as is (default), or a part of a date column the person picks (year, month number, quarter, day of month, year-month number yyyymm, date as number yyyymmdd; month name for text); a calculated column that combines it with a date part is shown as a hint, never picked for the person; unread columns are left as is and counted |
 
 ## Relationships
 
@@ -133,3 +135,15 @@ only open-time figures are the run's own clock above.
 - (Fixed in v1.13.17.) The older one-step route (`pbik synth make`) picked a date table's year, month and day
   columns by their names. It now refuses and points to `pbik synth run`; `pbik build`, go-live prep and model packs
   write through the same pipeline, so no route fills a column by its name.
+
+## v1.13.19: what a work collect-all found
+- Collect-all reaches every stage: the mirror check, the bind map, the report build (in the diagnostic folder, a
+  visual the build refuses is left out and listed), Desktop open and the slicer checks. A column with no type gets a
+  labelled stand-in type (text) so the later stages run; the summary says how many stages ran and why any were
+  skipped. When the run opened the diagnostic Desktop window and nothing changed it, the run closes it.
+- When the approval window finds a problem in the rows step, the stop report lists the same problem with the same
+  count.
+- The name-free twin's check compares whole names as names and numbers and texts in their own positions (function
+  calls are not names), and its labels never reuse a number the script itself writes: a generic label with the
+  digits of a literal, or a column named like a DAX function, is no longer a false alarm; a real leaked name, number
+  or text is still caught.

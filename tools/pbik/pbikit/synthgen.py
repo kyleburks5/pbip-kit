@@ -1011,11 +1011,13 @@ def refusal(errors, kinds=None):
 
 
 PLAN_MARK = "PBIK_SynthPlan"
-GEN_VERSION = 22                                  # raise when the made-up rows change (17: v1.13.9, 18: v1.13.11,
+GEN_VERSION = 23                                  # raise when the made-up rows change (17: v1.13.9, 18: v1.13.11,
                                                   # 19: v1.13.12, every property copied; 20: v1.13.14, keys copied
                                                   # before date rules, map tables two rows per key; 21: v1.13.17,
                                                   # every route's rows from the one-run pipeline, never by name;
-                                                  # 22: v1.13.18, date-table columns only by evidence or the pick)
+                                                  # 22: v1.13.18, date-table columns only by evidence or the pick;
+                                                  # 23: v1.13.19, date keys spread over the dates, columns
+                                                  # beside dates on any table filled only as picked)
 
 
 PLAN_KEYS = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "contractHash", "prepared",

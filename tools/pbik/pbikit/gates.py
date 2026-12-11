@@ -119,6 +119,7 @@ REASONS = {("m-code", "synthesize"): "tables loaded by a query get made-up rows"
            ("m-code", "drop"): "tables loaded by a query are left out",
            ("connection", "synthesize"): "links to data sources aren't copied",
            ("connection", "drop"): "links to data sources aren't copied",
+           ("refresh-policy", "not copied"): "refresh policy not copied",   # v1.13.19
            ("rls", "not reproduced"): "security roles aren't copied",
            ("entity", "synthesize"): "tables about people or accounts get made-up values only",
            ("entity", "drop"): "tables about people or accounts are left out",
@@ -126,6 +127,13 @@ REASONS = {("m-code", "synthesize"): "tables loaded by a query get made-up rows"
            ("enter-data", "drop"): "typed-in tables are left out",
            ("enter-data", "copy as written"): "typed-in tables are copied as written (their rows are part of the "
                                               "model's design; their size is fixed by the script)"}
+
+
+def _handled(k, n):
+    """One kind of flag handled automatically, with its count (v1.13.19: every kind listed, none cut)."""
+    if k == REASONS[("refresh-policy", "not copied")]:
+        return f"{k}: {n} table" + ("" if n == 1 else "s")
+    return f"{n} {k}" if n > 1 else f"1: {k}"
 
 
 def _labels(rows):
@@ -164,7 +172,7 @@ def model_summary(c, root, examples=False):
         k = REASONS.get((f["kind"], f.get("resolution")), f"{R.PLAIN.get(f['kind'], f['kind'])}: {f.get('resolution')}")
         why[k] = why.get(k, 0) + 1
     lines.append(f"{len(g['rules'])} handled automatically" + (": " + "; ".join(
-        f"{n} {k}" if n > 1 else f"1: {k}" for k, n in sorted(why.items(), key=lambda x: -x[1])[:4]) if why else "")
+        _handled(k, n) for k, n in sorted(why.items(), key=lambda x: -x[1])) if why else "")
         + ".")
     if g["keep"]:
         ex = []
@@ -483,6 +491,9 @@ if ($rowsFile -and -not $blocked) {
       $cb = New-Object Windows.Forms.ComboBox; $cb.DropDownStyle = 'DropDownList'; $cb.SetBounds(340, 4 + 30 * $i, 360, 24)
       $cb.AccessibleName = $p[2]; $vals = @()
       foreach ($o in ($p[3] -split ';')) { $kv = $o -split '=', 2; $vals += $kv[0]; [void]$cb.Items.Add($kv[1]) }
+      # v1.13.19: the mouse wheel never changes a pick (scrolling the rows with the pointer over a list did)
+      $cb.Add_MouseWheel({ param($s, $e) ([ComponentModel.HandledMouseEventArgs]$e).Handled = $true
+        $panel.AutoScrollPosition = New-Object Drawing.Point(0, [Math]::Max(0, -$panel.AutoScrollPosition.Y - [Math]::Sign($e.Delta) * 30)) })
       $cb.SelectedIndex = 0; $combos += ,@($p[1], $cb, $vals); $panel.Controls.AddRange(@($lab, $cb))
     } else {
       $lab.Text = $p[2]; $lab.SetBounds(6, 6 + 30 * $i, 700, 24); $panel.Controls.Add($lab)
@@ -543,8 +554,11 @@ def rows_text(choices):
         if r["decided"]:
             out.append("\t".join(["decided", clean(r["field"]), clean(f"{r['label']} - {r['reason']}")]))
         else:
-            out.append("\t".join(["open", clean(r["field"]), clean(r["label"]),
-                                  ";".join(f"{v}={w}" for v, w in r["options"])]))
+            out.append("\t".join(["open", clean(r["field"]), clean(r["label"]),   # v1.13.19: the option's
+                                  ";".join(f"{k}={clean(w).replace(';', ',')}"    # number, so a column name with
+                                           for k, (v, w) in enumerate(r["options"]))]))   # ; or = can't break it
+            if r.get("hint"):                            # v1.13.19: the formula's hint on its own line (full width)
+                out.append("\t".join(["note", clean(r["field"]), "    " + clean(r["hint"]["words"])]))
     return "\n".join(out)
 
 
@@ -571,9 +585,17 @@ def windows_dialog(title, text, code=False, details="", blocked=False, choices=N
             for ln in (got.read_text(encoding="utf-8").splitlines() if got.exists() else []):
                 if "\t" in ln:
                     f, v = ln.split("\t", 1)
-                    picked[f] = v.strip()
+                    picked[f] = _option_value(choices, f, v.strip())
             return ans, picked
     return ans
+
+
+def _option_value(choices, field, v):
+    """The window returns an option's number (v1.13.19): its value ("year", "year@Month End")."""
+    row = next((r for r in choices or [] if r["field"] == field and not r["decided"]), None)
+    if row and v.isdigit() and int(v) < len(row["options"]):
+        return row["options"][int(v)][0]
+    return v
 
 
 def _answer(x):
@@ -714,8 +736,8 @@ def run(gate, root=".", dialog=None, out=print, person=None):
         from . import synthdates as SD
         cc_ = read_json(specs(root) / "contract.json") or {}
         choices = SD.window_rows(cc_) or None
-        if choices:
-            doc = dict(doc, summary=doc["summary"] + "\n\nDate table columns (left as is unless you pick):\n"
+        if choices or SD.unread(cc_):
+            doc = dict(doc, summary=doc["summary"] + "\n\nColumns beside dates (left as is unless you pick):\n"
                        + "\n".join("  " + x for x in SD.lines(cc_)))
     _lock(gate, True)
     try:
@@ -727,11 +749,14 @@ def run(gate, root=".", dialog=None, out=print, person=None):
             if isinstance(raw, tuple):                   # (answer, {"Table[Column]": part}) from the date rows
                 raw, picked = raw[0], dict(raw[1] or {})
             ans = _answer(raw)
-        except TypeError:                                       # an older stub: (title, text[, code])
-            try:
-                ans = _answer(d(doc["task"], whole, code=code))
+        except TypeError:                                       # an older stub: no date rows (v1.13.19: the
+            try:                                                # details still go), or (title, text[, code])
+                ans = _answer(d(doc["task"], doc["summary"], code=code, details=extra))
             except TypeError:
-                ans = _answer(d(doc["task"], whole))
+                try:
+                    ans = _answer(d(doc["task"], whole, code=code))
+                except TypeError:
+                    ans = _answer(d(doc["task"], whole))
     finally:
         _lock(gate, False)
     STP.interaction(root, f"window: {doc['task']}", source="window")       # every window answer counts (fix 17)
@@ -820,6 +845,15 @@ APPLY_LIMIT = 60          # seconds from Yes to "done" or "failed" (v1.7 live wa
 FINAL = ("approved", "declined", "failed")
 
 
+def _read_result(f):
+    """The window's result file, or None while it is being written (v1.13.19: an empty or half-written file was
+    read as the window wrote it and the run stopped with a JSON error); the next look reads it whole."""
+    try:
+        return read_json(f)
+    except (ValueError, OSError):
+        return None
+
+
 def wait(gate, root=".", timeout=30 * 60, poll=1.0, out=None, alive=None, clock=None, sleep=None):
     """Wait for the person's answer and, after a Yes, for the step to finish and be checked. Returns the result doc:
     "approved", "declined", "failed", or "not answered" (timeout). Never silent: a "Still waiting" line every minute
@@ -831,7 +865,7 @@ def wait(gate, root=".", timeout=30 * 60, poll=1.0, out=None, alive=None, clock=
     end, said, applying_since, gone_since = start + timeout, 0, None, None
     pid = (read_json(gate_dir(root) / f"{gate}.window.json") or {}).get("pid")
     while clock() < end:
-        doc = read_json(res)
+        doc = _read_result(res)
         if doc and doc.get("result") in FINAL:
             return doc
         now = clock()
@@ -843,7 +877,7 @@ def wait(gate, root=".", timeout=30 * 60, poll=1.0, out=None, alive=None, clock=
         if pid and not alive(pid):
             gone_since = gone_since if gone_since is not None else now
             if now - gone_since >= 3:                     # a last look for a result written as the window closed
-                doc = read_json(res)
+                doc = _read_result(res)
                 if doc and doc.get("result") in FINAL:
                     return doc
                 why = window_error(root, gate)

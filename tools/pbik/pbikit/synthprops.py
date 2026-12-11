@@ -62,7 +62,7 @@ KNOWN = {
 }
 
 # Objects inside another that the kit writes itself (their own properties are copied one level down).
-CHILD_OBJECTS = {"table": {"column", "measure", "hierarchy", "partition"}, "hierarchy": {"level"},
+CHILD_OBJECTS = {"table": {"column", "measure", "hierarchy", "partition", "refreshPolicy"}, "hierarchy": {"level"},
                  "model": {"table", "relationship", "role", "perspective", "cultureInfo", "expression", "function",
                            "dataSource", "queryGroup", "ref"},
                  "database": {"model"}}

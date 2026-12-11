@@ -11,7 +11,8 @@ from . import dataclass_ as DC, names as N, tmdl
 SPECS = pathlib.Path("design") / "specs"
 COPY_ROWS = "copy as written"           # v1.13.15: the one-run rule for typed-in rows (synthrun.AUTO)
 RESOLUTIONS = {"enter-data": ["synthesize", "drop", COPY_ROWS], "m-code": ["synthesize", "drop"],
-               "connection": ["synthesize", "drop"], "rls": ["not reproduced"], "entity": ["synthesize", "drop"]}
+               "connection": ["synthesize", "drop"], "rls": ["not reproduced"], "entity": ["synthesize", "drop"],
+               "refresh-policy": ["not copied"]}           # v1.13.19: incremental refresh, never copied
 ENTITY_RE = re.compile(r"\b(account|member|customer|client|patient|employee|person|people|user|staff|student|"
                        r"contact|vendor|supplier|guest|subscriber)s?\b", re.I)
 CONNECTORS = re.compile(r"\b(Sql\.Databases?|Oracle\.Database|Odbc\.\w+|OleDb\.\w+|AnalysisServices\.\w+|"
@@ -131,6 +132,9 @@ def _from_tmsl(d):
             col.group_by = next((g for g in (c.get("relatedColumnDetails") or {}).get("groupByColumns") or []
                                  for g in [g.get("groupingColumn") if isinstance(g, dict) else g] if g), None)
             tb.columns[c["name"]] = col
+        if t.get("refreshPolicy"):                        # v1.13.19: read (never copied)
+            rp = t["refreshPolicy"]
+            tb.refresh_policy = {k: (expr(v) if isinstance(v, (list, str)) else str(v)) for k, v in rp.items()}
         if t.get("calculationGroup"):                     # v1.13.7: copied as is
             cg = t["calculationGroup"]
             tb.calc_group = {"precedence": cg.get("precedence", 0), "items": [
@@ -214,6 +218,31 @@ def read_model(source):
     return out
 
 
+def refresh_policy(t):
+    """v1.13.19: {"said": the policy in words, "source": its query text (date evidence only, never copied)} for a
+    table with an incremental-refresh policy or range partitions (a published model's), else None. The policy is
+    never copied: the made-up model loads the table as an ordinary query table with one plain partition."""
+    rp = getattr(t, "refresh_policy", None)
+    kinds = [(p[0] or "").lower() for p in t.partitions]
+    if rp is None and "policyrange" not in kinds:
+        return None
+    rp = rp or {}
+    m_part = next((p for p in t.partitions if (p[0] or "").lower() == "m" and p[1]), None)
+    src = rp.get("sourceExpression") or (m_part[1] if m_part else "")
+    words = []
+    if rp.get("rollingWindowPeriods"):
+        words.append(f"keeps {rp['rollingWindowPeriods']} {rp.get('rollingWindowGranularity', '')}(s)".replace(" (s)", ""))
+    if rp.get("incrementalPeriods"):
+        words.append(f"refreshes the last {rp['incrementalPeriods']} {rp.get('incrementalGranularity', '')}(s)")
+    if rp.get("pollingExpression"):
+        words.append("detects changes")
+    n = kinds.count("policyrange")
+    if n:
+        words.append(f"{n} range partition(s)")
+    said = (str(rp.get("policyType") or "basic") + " policy" + (": " + ", ".join(words) if words else ""))
+    return {"said": said, "source": src}
+
+
 TOP_DECL = re.compile(r"^(table|relationship|role)\s")
 
 
@@ -261,6 +290,10 @@ def _col_type(model, table, name):
 def expr_type(model, expr, home=None):
     """v1.13.5: the data type a DAX expression returns, read from its form (a column it copies, the function it
     starts with, its literals), or None. For columns a script states no type for (DAX tables, calculated columns)."""
+    from . import synthtypes as TY                   # v1.13.19: the formula's own structure first
+    typ = TY.scalar_type(model, expr, home)
+    if typ:
+        return typ
     code, strings = tmdl.strip_dax(expr or "")
     e = code.strip()
     while e.startswith("(") and e.endswith(")"):
@@ -422,6 +455,10 @@ def table_column_type(model, t, col):
     """v1.13.5: the type of a DAX table's column when the script doesn't state it, from where the column comes from:
     the model column it copies (VALUES ( T[C] ), SELECTCOLUMNS ( T, "C", T[C] )), DATATABLE's declared type,
     GENERATESERIES / CALENDAR, or the expression that makes it."""
+    from . import synthtypes as TY                   # v1.13.19: the formula's own structure first: the type of the
+    typ = TY.output_type(model, t, col)              # column or value each output column comes from
+    if typ:
+        return typ
     expr = t.partitions[0][1] if t.partitions else ""
     src = (col.source_column or col.name).strip()
     m = re.fullmatch(r"('(?:[^']|'')+'|[\w.]+)\s*\[([^\]]+)\]", src)
@@ -596,8 +633,10 @@ def input_notes(source, root=None):
     return out
 
 
-def build_contract(source, root=None, notes=None):
-    """`notes`: a callable told what was left out (data caches ignored, the restricted warning)."""
+def build_contract(source, root=None, notes=None, visual_reads=None):
+    """`notes`: a callable told what was left out (data caches ignored, the restricted warning); `visual_reads`
+    (v1.13.19):
+    [(table, column)] the layout's visuals name, so a column a visual reads counts as read."""
     for x in input_notes(source, root):
         (notes or (lambda *a: None))(x)
     model, roles, params, name = read_model(source)
@@ -621,6 +660,9 @@ def build_contract(source, root=None, notes=None):
         if t.name in auto:
             continue
         part = t.partitions[0] if t.partitions else ["", "", 0]
+        policy = refresh_policy(t)                     # v1.13.19: an incremental-refresh fact is a query-loaded
+        if policy is not None:                         # table: one plain partition, the policy never copied
+            part = ["m", policy["source"], 0]
         kind, srcx = (part[0] or "").lower(), part[1] or ""
         entry = {"columns": {}, "measures": {}}
         tnode = pm.tables.get(t.name)
@@ -697,9 +739,13 @@ def build_contract(source, root=None, notes=None):
         if getattr(t, "calc_group", None) is not None:  # v1.13.7: a calculation group, copied as is
             entry["source"] = "calculationGroup"
             entry["calculationGroup"] = t.calc_group
+        if policy is not None:
+            entry["refreshPolicy"] = policy["said"]    # what it was, in words (the policy itself is never copied)
         tables[t.name] = entry
         if not entry["columns"]:
             continue                                   # a measures-only table: nothing to synthesize
+        if policy is not None:
+            flag("refresh-policy", t.name, "incremental refresh (" + policy["said"] + "); not copied")
         if rows is not None:
             flag("enter-data", t.name, f"{len(rows)} row(s) typed into the model (Enter data)")
             flags[-1]["rows"] = len(rows)
@@ -742,7 +788,7 @@ def build_contract(source, root=None, notes=None):
         out["autoDateTime"] = {"enabled": str(model.annotations.get("__PBI_TimeIntelligenceEnabled", "")).strip()
                                == "1", "tablesLeftOut": len(auto), "columns": auto_cols}
     from . import synthdates as SD                     # v1.13.16: date-table values by evidence or one choice
-    SD.annotate(out, m_texts)
+    SD.annotate(out, m_texts, visual_reads)
     if src.is_dir():                                   # DAX functions (UDF study G-04): names and the kit's mark
         from . import udf as U
         fns = U.model_functions(model.folder)
@@ -777,11 +823,15 @@ def apply_rules(contract):
     return filled
 
 
-def contract(source, root=".", out=None, library=True, notes=None):
+def contract(source, root=".", out=None, library=True, notes=None, layout=None):
     """Write design/specs/contract.json from a model; rules (and resolutions they cover) carry over, then the kit's
-    rule library (tools/pbik/rules/library.json) resolves what is still open (library=False: not)."""
+    rule library (tools/pbik/rules/library.json) resolves what is still open (library=False: not). `layout` (a dict;
+    default the project's design/specs/layout.json): the columns its visuals read count as read (v1.13.19)."""
     out = pathlib.Path(out) if out else specs(root) / "contract.json"
-    c = build_contract(source, root, notes)
+    if layout is None:
+        layout = read_json(specs(root) / "layout.json")
+    used = [(t, x) for t, x in layout_refs(layout)] if isinstance(layout, dict) else None
+    c = build_contract(source, root, notes, used)
     old = read_json(out)
     if old:
         c["rules"] = old.get("rules", [])

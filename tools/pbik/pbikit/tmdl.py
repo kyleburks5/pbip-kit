@@ -59,6 +59,7 @@ class Table:
         self.description = None
         self.data_category = None       # v1.13.5: Time marks a date table
         self.calc_group = None          # v1.13.7: {precedence, items: [{name, expression, ordinal, formatString}]}
+        self.refresh_policy = None      # v1.13.19: an incremental-refresh policy {property: value} (never copied)
         self.hidden = False             # v1.13.11: isHidden, showAsVariationsOnly, annotations, hierarchies
         self.variations_only = False
         self.annotations = {}
@@ -178,6 +179,10 @@ def _parse(model, f):
             continue
         desc, doc = (" ".join(doc) or None), []
         word, _, rest = line.partition(" ")
+        if table and lv == 1 and line == "refreshPolicy":             # v1.13.19: read (never copied): its
+            table.refresh_policy = {}                                  # properties and source text
+            obj = ("refreshPolicy",)
+            continue
         if table and lv == 1 and line == "calculationGroup":          # v1.13.7: copied as is
             table.calc_group = {"precedence": 0, "items": []}
             obj = ("calculationGroup",)
@@ -273,12 +278,18 @@ def _parse(model, f):
                 while k < len(lines) and (not lines[k].strip() or level(lines[k]) >= lv + 1):
                     body.append(lines[k]); k += 1
             text = "\n".join(body).strip()
+            if isinstance(obj, tuple) and obj[0] == "refreshPolicy" and table is not None:
+                table.refresh_policy[key] = text
+                continue
             if key == "source" and isinstance(obj, tuple) and table and table.partitions:
                 table.partitions[-1][1] = text
             elif key == "formatStringDefinition" and isinstance(obj, Measure):
                 obj.format_string_definition = True
             elif key == "formatStringDefinition" and isinstance(obj, tuple) and obj[0] == "calculationItem":
                 obj[1]["formatString"] = text
+            continue
+        if isinstance(obj, tuple) and obj[0] == "refreshPolicy" and table is not None:
+            table.refresh_policy[key] = val
             continue
         if isinstance(obj, tuple) and obj[0] == "level" and key == "column":
             table.hierarchies[obj[1]][-1][1] = unquote(val)

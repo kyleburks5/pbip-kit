@@ -132,7 +132,8 @@ def days_model(cols=(("Alpha", "int64"), ("Beta", "int64")), label=None, source=
         spec.append(label)
     s.table("Days", spec, source=source, lines=["dataCategory: Time"])
     s.table("Fact Lines", [("Order Date", "dateTime", []), ("Amount", "decimal", [])],
-            measures=[("Total", "SUM ( 'Fact Lines'[Amount] )")])
+            measures=[("Total", "SUM ( 'Fact Lines'[Amount] )")]       # v1.13.19: only a column something reads
+            + [(f"Count {i}", f"DISTINCTCOUNT ( Days[{x}] )") for i, (x, _) in enumerate(cols)])  # is asked
     s.rel("Fact Lines", "Order Date", "Days", "Date")
     lay = _layout([("cardVisual", {"Data": ["[Total]"]}), ("slicer", {"Values": [f"'Days'[{cols[0][0]}]"]})])
     return s.text(), lay
@@ -175,9 +176,10 @@ class DateChoicesPickedOnly(unittest.TestCase):
         for r in rows.values():
             self.assertEqual(r["choice"], "leave")
             self.assertFalse(r.get("decided"))
-        self.assertEqual(rows[("Days", "Alpha")]["options"], ["leave", "year", "month", "quarter", "day"])
+        self.assertEqual(rows[("Days", "Alpha")]["options"],          # v1.13.19: and yyyymm, yyyymmdd
+                         ["leave", "year", "month", "quarter", "day", "yyyymm", "yyyymmdd"])
         self.assertEqual(rows[("Days", "Gamma")]["options"],
-                         ["leave", "year", "month", "monthName", "quarter", "day"])
+                         ["leave", "year", "month", "monthName", "quarter", "day", "yyyymm", "yyyymmdd"])
         for col in ("Alpha", "Beta", "Gamma"):
             self.assertIsNone(date_part_of(v, col), col)
         self.assertNotIn("datePlaceholders", c)                            # the single box is gone

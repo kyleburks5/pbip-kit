@@ -128,7 +128,8 @@ def check(c, vals, plan):
             if v is None or (kind == SP.CALC and n and len(v) != n):
                 bad("DAX table columns" if kind == SP.CALC else "column types", f"{t}[{x}]: not built")
                 continue
-            wrong = sum(1 for y in v if y is not None and not SL.fits(y, col.get("type")))
+            wrong = 0 if col.get("standInType") else sum(  # v1.13.19: a collect-all stand-in type is already
+                1 for y in v if y is not None and not SL.fits(y, col.get("type")))  # listed (unknown type)
             if wrong:
                 bad("DAX table columns" if kind == SP.CALC else "column types",
                     f"{t}[{x}]: {wrong} value(s) not {col.get('type')}", wrong)

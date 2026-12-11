@@ -45,26 +45,39 @@ class Names:
 
     def __init__(self, c):
         self.tables, self.brackets, self.other, self.text, self.nums = {}, {}, {}, {}, {}
-        for k, t in enumerate(c["tables"], 1):
-            self.tables[_k(t)] = f"Table {k:03d}"
-        n = 0
-        for t, tb in c["tables"].items():
-            for x in list(tb["columns"]) + list(tb.get("measures") or {}):
-                if _k(x) not in self.brackets:
-                    n += 1
-                    self.brackets[_k(x)] = f"Field {n:04d}"
         years = []
-        numbers = set()
+        numbers, texts = set(), set()
         for expr in self.all_dax(c):
             years += [int(m.group(1)) for m in re.finditer(r"\bDATE\s*\(\s*(\d{4})\s*,", expr or "", re.I)]
             for m in TOKEN.finditer(expr or ""):
                 if m.lastgroup == "num":
                     numbers.add(float(m.group()))
+                elif m.lastgroup == "str":
+                    texts.add(_k(m.group()[1:-1].replace('""', '"')))
+        self.avoid_nums, self.avoid_text = numbers, texts     # v1.13.19: a label never holds one of the script's
+        n = 0                                                  # own numbers or texts
+        for t in c["tables"]:
+            n = self._free(n, "Table {:03d}")
+            self.tables[_k(t)] = f"Table {n:03d}"
+        n = 0
+        for t, tb in c["tables"].items():
+            for x in list(tb["columns"]) + list(tb.get("measures") or {}):
+                if _k(x) not in self.brackets:
+                    n = self._free(n, "Field {:04d}")
+                    self.brackets[_k(x)] = f"Field {n:04d}"
         self.year_shift = -28 if years else 0          # 28 years: the same weekdays and leap days, always past
         big = sorted(x for x in numbers if abs(x) > 31 and not (1900 <= x <= 2100 and x == int(x)))
         for k, x in enumerate(big, 1):
             self.nums[x] = 100 * k if x == int(x) else round(100 * k + 0.5, 1)
         self.virtual = {}
+
+    def _free(self, n, pattern):
+        """The next label number after n whose digits are none of the script's numbers and whose label is none of its
+        texts (v1.13.19: so a label can never be taken for an original literal)."""
+        n += 1
+        while float(n) in self.avoid_nums or _k(pattern.format(n)) in self.avoid_text:
+            n += 1
+        return n
 
     @staticmethod
     def all_dax(c):
@@ -77,26 +90,35 @@ class Names:
             for i in ((tb.get("calculationGroup") or {}).get("items") or []):
                 yield i.get("expression")
 
+    def _next(self, used, pattern):
+        n = 0
+        taken = set(used)
+        while True:
+            n = self._free(n, pattern)
+            if pattern.format(n) not in taken:
+                return pattern.format(n)
+
     def table(self, t):
         if _k(t) not in self.tables:
-            self.tables[_k(t)] = f"Table {len(self.tables) + 1:03d}"
+            self.tables[_k(t)] = self._next(self.tables.values(), "Table {:03d}")
         return self.tables[_k(t)]
 
     def bracket(self, x):
         if _k(x) not in self.brackets:
-            self.virtual.setdefault(_k(x), f"Name {len(self.virtual) + 1:03d}")
+            if _k(x) not in self.virtual:
+                self.virtual[_k(x)] = self._next(self.virtual.values(), "Name {:03d}")
             return self.virtual[_k(x)]
         return self.brackets[_k(x)]
 
     def obj(self, kind, x):
         key = (kind, _k(x))
         if key not in self.other:
-            self.other[key] = f"{kind} {sum(1 for k in self.other if k[0] == kind) + 1:02d}"
+            self.other[key] = self._next([v for k, v in self.other.items() if k[0] == kind], kind + " {:02d}")
         return self.other[key]
 
     def literal(self, v):
         if _k(v) not in self.text:
-            self.text[_k(v)] = f"Text {len(self.text) + 1:02d}"
+            self.text[_k(v)] = self._next(self.text.values(), "Text {:02d}")
         return self.text[_k(v)]
 
     def number(self, x, year=False):
@@ -375,24 +397,125 @@ TMDL_WORDS = {"table", "column", "measure", "partition", "relationship", "hierar
               "item", "folder", "twin", "made", "up", "let", "in", "type", "true", "false"}
 
 
+NAME_PROPS = {"sourcecolumn", "sortbycolumn", "column", "groupbycolumn", "fromcolumn", "tocolumn", "displayfolder"}
+DECLS = {"table", "column", "measure", "hierarchy", "level", "calculationitem", "partition", "expression", "role",
+         "perspective"}
+
+
+def _ref_names(val):
+    """The names in a property value that names objects: Table[Column], [Column], 'T'.'C', T.C, or a plain name."""
+    from . import tmdl
+    v = val.strip()
+    m = re.fullmatch(r"(.*?)\[([^\]]+)\]", v)
+    if m:
+        return [x for x in (tmdl.unquote(m.group(1).strip()) if m.group(1).strip() else None, m.group(2)) if x]
+    t, x = tmdl.split_ref(v)
+    if t and not re.fullmatch(r"[\d.]+", v):
+        return [t, x]
+    return [tmdl.unquote(v)]
+
+
+def _typed_rows(m_text):
+    """The values of a typed-in table's rows in an M source (decoded), or []."""
+    m = re.search(r'Binary\.FromText\(\s*"([A-Za-z0-9+/=]+)"', m_text or "")
+    if not m:
+        return []
+    try:
+        raw = zlib.decompress(base64.b64decode(m.group(1)), -15)
+        return [v for r in json.loads(raw.decode("utf-8")) for v in r]
+    except (ValueError, zlib.error):
+        return []
+
+
+def read_twin(twin_text):
+    """What the twin holds, each in its own position (v1.13.19): {"names": object names (declarations, properties
+    that name objects, DAX table and column references, DAX identifiers that aren't function calls or keywords),
+    "texts": DAX text literals and typed-in values, "numbers": DAX number literals and typed-in numbers}. A label's
+    digits are part of a name, never a number; a function call is never a name."""
+    from . import tmdl
+    names, texts, numbers, dax_parts, free = set(), set(), set(), [], []
+    fence = False
+    for raw in twin_text.splitlines():
+        st = raw.strip()
+        if fence:
+            if st == "```":
+                fence = False
+            else:
+                dax_parts.append(st)
+            continue
+        if not st or st.startswith(("{", "}", '"')):
+            continue                                 # an extended property's JSON (version, kind)
+        if st.startswith("//"):                      # a comment or description: free text, read whole-word
+            free.append(st.lstrip("/ "))
+            continue
+        word, _, rest = st.partition(" ")
+        if word.lower() in DECLS and rest and ":" not in word:
+            name, expr = tmdl.split_decl(rest)
+            names.add(_k(name))
+            if expr is not None:
+                if expr.startswith("```"):
+                    fence = True
+                elif expr:
+                    dax_parts.append(expr)
+            continue
+        m = re.match(r"([A-Za-z]+)\s*(:|=)\s*(.*)$", st)
+        if not m:
+            free.append(st)
+            continue
+        key, sep, val = m.group(1).lower(), m.group(2), m.group(3)
+        if sep == "=":
+            if val.startswith("```"):
+                fence = True
+            elif re.match(r"let\b", val):
+                for v in _typed_rows(val):           # M: only typed-in rows carry values
+                    if v in (None, ""):
+                        continue
+                    if re.fullmatch(r"-?\d+(\.\d+)?", str(v)):
+                        numbers.add(float(v))
+                    else:
+                        texts.add(_k(v))
+            elif val:
+                dax_parts.append(val)
+        elif key in NAME_PROPS:
+            names.update(_k(x) for x in _ref_names(val))
+    for part in dax_parts:
+        free += [mm.group() for mm in TOKEN.finditer(part) if mm.lastgroup == "cmt"]
+        toks = [(mm.lastgroup, mm.group()) for mm in TOKEN.finditer(part) if mm.lastgroup not in ("ws", "cmt")]
+        for i, (kind, v) in enumerate(toks):
+            nxt = toks[i + 1][1] if i + 1 < len(toks) else ""
+            if kind == "tq":
+                names.add(_k(v[1:-1].replace("''", "'")))
+            elif kind == "br":
+                names.add(_k(v[1:-1]))
+            elif kind == "id" and nxt != "(" and v.upper() not in KEYWORDS:
+                names.add(_k(v))
+            elif kind == "str":
+                texts.add(_k(v[1:-1].replace('""', '"')))
+            elif kind == "num":
+                numbers.add(float(v))
+    return {"names": names, "texts": texts, "numbers": numbers, "free": "\n".join(free)}
+
+
 def verify(c, twin_text, source=None):
-    """{kind: count} of original names and literals found in the twin (empty when it is clean). Names are checked as
-    whole words (case ignored) wherever they appear; text literals inside the twin's strings; numbers as tokens."""
+    """{kind: count} of original names and literals found in the twin (empty when it is clean). v1.13.19: each is
+    compared in its own position, as a whole: an original name with the twin's names (and its text literals), an
+    original text with its text literals, an original number with its number literals; a comment or description line
+    is free text, where an original name counts as a whole word. A label's digits are never a
+    number and a DAX function call is never a name, so neither raises a false alarm."""
     orig = originals(c, source)
-    low = twin_text.lower()
+    got = read_twin(twin_text)
     leaks = {}
     for n in orig["name"]:
-        k = n.strip().lower()
+        k = _k(n)
         if len(k) < 3 or k in TMDL_WORDS or k.upper() in KEYWORDS:
             continue
-        if re.search(r"(?<![\w])" + re.escape(k) + r"(?![\w])", low):
+        if k in got["names"] or k in got["texts"] or re.search(   # a comment or description: whole words
+                r"(?<!\w)" + re.escape(n.strip()) + r"(?!\w)", got.get("free", ""), re.I):
             leaks["name"] = leaks.get("name", 0) + 1
-    strings = {m.group()[1:-1].lower() for m in TOKEN.finditer(twin_text) if m.lastgroup == "str"}
-    for s in orig["text"]:
-        if s.lower() in strings and s.lower() not in TMDL_WORDS:
+    for t in orig["text"]:
+        if _k(t) in got["texts"] and _k(t) not in TMDL_WORDS:
             leaks["text"] = leaks.get("text", 0) + 1
-    nums = {float(m.group()) for m in TOKEN.finditer(twin_text) if m.lastgroup == "num"}
     for x in orig["number"]:
-        if x in nums and x not in {100.0 * k for k in range(1, 1000)}:
+        if x in got["numbers"] and x not in {100.0 * k for k in range(1, 1000)}:
             leaks["number"] = leaks.get("number", 0) + 1
     return leaks

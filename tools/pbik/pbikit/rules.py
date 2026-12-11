@@ -5,7 +5,8 @@ PLAIN = {"enter-data": "a small table someone typed into the model",
          "m-code": "a table loaded by a query",
          "connection": "a link to a data source; it isn't copied",
          "rls": "a row-level security role; it isn't copied",
-         "entity": "a table about accounts, members or other people or organisations"}
+         "entity": "a table about accounts, members or other people or organisations",
+         "refresh-policy": "an incremental-refresh policy; it isn't copied"}
 
 
 def plain(f):
