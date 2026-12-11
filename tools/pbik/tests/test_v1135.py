@@ -83,6 +83,9 @@ def made_up(root, layout=LAYOUT, date_range=("2022-01-01", "2026-11-30")):
             S.resolve(root, kind, res, every=True, out=lambda *a: None)
         except S.ContractError:
             pass
+    from pbikit import synthdates as SD          # v1.13.17: the person ticks the date box (the script gives no evidence)
+    cf = root / "design/specs/contract.json"
+    S.write_json(cf, SD.record(S.read_json(cf), True))
     S.approve(root, "Test Person", ask=say("Made Up Health"), out=lambda *a: None)
     S.write_json(root / "design/specs/generate.json", {"seed": 3, "dateRange": list(date_range), "hints": {}, "rowsPerYear": 1200,
                                                       "plannedMeasures": {}, "deviations": []})
@@ -197,8 +200,8 @@ class Values(Tmp):
         _, _, v = values(self.root)
         types = v["Claims"]["Claim Type"]
         self.assertTrue(0.15 < types.count("Drug") / len(types) < 0.5)
-        flag = v["Claims"]["Readmit Flag"]
-        self.assertEqual(set(flag), {"Y", "N"})
+        flag = v["Claims"]["Readmit Flag"]                  # v1.13.17: the formula's value beside others, never a
+        self.assertGreater(len(set(flag)), 1)                # partner guessed from it ("N" for "Y")
         self.assertTrue(0.1 < flag.count("Y") / len(flag) < 0.5)
         paid = v["Claims"]["Paid Amount"]
         self.assertTrue(any(x > 500 for x in paid) and any(x <= 500 for x in paid))
@@ -206,10 +209,13 @@ class Values(Tmp):
 
     def test_option_tables_get_real_labels(self):
         _, _, v = values(self.root)
-        self.assertEqual(v["Gender"]["Gender"], ["Female", "Male", "Unknown"])
-        self.assertEqual(v["Age Band"]["Age Band"], ["0-17", "18-34", "35-44", "45-54", "55-64", "65-74", "75+"])
-        self.assertEqual(v["Age Band"]["AgeBandID"], list(range(1, 8)))
-        self.assertEqual(len(set(v["Groups"]["Group Label"])), len(v["Groups"]["Group Label"]))
+        # v1.13.17: labels are the formulas' values beside neutral ones; never a list picked by the column's name
+        self.assertIn("Female", v["Gender"]["Gender"])
+        self.assertGreater(len(set(v["Gender"]["Gender"])), 1)
+        self.assertTrue({"65-74", "75+"} <= set(v["Age Band"]["Age Band"]))
+        ids = v["Age Band"]["AgeBandID"]
+        self.assertEqual(len(set(zip(ids, v["Age Band"]["Age Band"]))), len(set(ids)))      # one label per ID
+        self.assertGreater(len(set(v["Groups"]["Group Label"])), 1)
         from pbikit import synthvalues as SV
         self.assertEqual(SV.pool_for("Risk Band", "Risk", None)[0], ["Low", "Moderate", "High", "Very High"])
         self.assertEqual(SV.pool_for("HCC Type", "HCC", None)[0][0], "Community")
@@ -227,8 +233,8 @@ class Values(Tmp):
         import datetime as dt
         _, g, v = values(self.root)
         d = v["Date"]
-        self.assertEqual(d["DateKey"][0], 20220101)                     # yyyymmdd, whatever the column is called
-        self.assertEqual(set(d["Year"]), {2022, 2023, 2024, 2025, 2026})
+        self.assertEqual(len(set(d["DateKey"])), len(d["DateKey"]))     # v1.13.17: a unique key, never yyyymmdd
+        self.assertEqual(set(d["Year"]), {2022, 2023, 2024, 2025, 2026})  # by its name; Year from the ticked box
         keys = set(d["DateKey"])
         self.assertTrue(set(v["Claims"]["ServiceDateKey"]) <= keys)     # facts match the date table
         self.assertTrue(set(v["Claims"]["PaidDateKey"]) <= keys)
@@ -304,8 +310,12 @@ class CheckBeforeAsking(Tmp):
         before = S.read_json(self.root / "design/specs/contract.json")
         res = SC.run(self.root, LAYOUT)
         self.assertEqual((res["blank"], res["error"]), (0, 0), res["lines"])
-        self.assertTrue(any("Drug" in x for x in res["fixes"]))
-        self.assertIn("Drug", S.read_json(gf)["hints"]["Claims"]["values"]["Claim Type"])
+        # v1.13.17: the formula's own value ("Drug") is kept beside the plan's values from the start (the one-run
+        # pipeline), so nothing needs fixing afterwards
+        from pbikit import synthgen as G
+        c, g2 = S.load_contract(self.root), S.read_json(gf)
+        g2["_root"] = str(self.root)
+        self.assertIn("Drug", G.generate_values(c, g2)["Claims"]["Claim Type"])
         self.assertEqual(S.read_json(self.root / "design/specs/contract.json"), before)
         self.assertTrue(S.approved(before))
 

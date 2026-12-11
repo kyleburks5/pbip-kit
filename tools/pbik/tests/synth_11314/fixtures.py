@@ -59,9 +59,13 @@ def _base(s, typed_map=True):
 def group_join(typed_map=True):
     s = Script()
     _base(s, typed_map)
-    s.table("Store Day Groups", [("Store Key", "int64", []), ("Order Date", "dateTime", []), ("Group Name", "string", [])],
+    s.table("Store Day Groups", [("Store Key", "int64", [], None, "Sales Table[Store Key]"),   # as Desktop writes a
+                                 ("Order Date", "dateTime", [], None, "Sales Table[Order Date]"),   # column taken as is
+                                 ("Group Name", "string", [])],
             calc=GROUP_JOIN_DAX)
-    s.table("Store Day Sales", [("Store Key", "int64", []), ("Order Date", "dateTime", []), ("Sales Amount", "decimal", [])],
+    s.table("Store Day Sales", [("Store Key", "int64", [], None, "Sales Table[Store Key]"),
+                                ("Order Date", "dateTime", [], None, "Sales Table[Order Date]"),
+                                ("Sales Amount", "decimal", [])],
             calc=GROUP_COLUMNS_DAX)
     lay = _layout([("cardVisual", {"Data": ["[Total Amount]"]}),
                    ("tableEx", {"Values": ["'Store Day Groups'[Group Name]", "'Store Day Groups'[Store Key]"]}),
@@ -72,7 +76,8 @@ def group_join(typed_map=True):
 def cross_join():
     s = Script()
     _base(s)
-    s.table("Every Pair", [("Order Date", "dateTime", []), ("Store Key", "int64", []), ("Group Name", "string", [])],
+    s.table("Every Pair", [("Order Date", "dateTime", []), ("Store Key", "int64", [], None, "Store Group Map[Store Key]"),
+                           ("Group Name", "string", [], None, "Store Group Map[Group Name]")],
             calc="CROSSJOIN ( SELECTCOLUMNS ( 'Sales Table', \"Order Date\", 'Sales Table'[Order Date] ), "
                  "'Store Group Map' )")
     lay = _layout([("cardVisual", {"Data": ["[Total Amount]"]}),

@@ -190,26 +190,24 @@ class WontLoad(Tmp):
         main.write_text(lay.read_text(encoding="utf-8"), encoding="utf-8")
         return main
 
-    # step I: one list of every hard error, with the counts, before anything is written
-    def test_three_errors_are_listed_together(self):
+    # step I: one list of every hard error, before anything is written. v1.13.17 (the one route): of the fixture's
+    # three, only the join across types is still an error; the DAX table over the cap is shrunk through its inputs
+    # (the pipeline's ceiling) and words are never put in a whole-number column
+    def test_the_hard_error_is_listed_and_the_others_never_happen(self):
         lay = self.contract_only("three_errors", self.HINT)
         res = SC.run(self.root, lay, engine=False)
         errs = res["load"]["errors"]
-        self.assertEqual(len(errs), 3, errs)
-        self.assertEqual(res["load"]["kinds"], {"size": 1, "across": 1, "type": 1})
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("Sales Table[Product Key]", errs[0])
+        self.assertIn("joined across types", errs[0])
         text = G.refusal(errs, res["load"]["kinds"])
-        self.assertIn("3 problems (", text)
-        for words in ("1 table over the size cap", "1 join across types", "1 value of the wrong type"):
-            self.assertIn(words, text)
-        for k, x in enumerate(errs, 1):
-            self.assertIn(f"{k}) {x}", text)
-        self.assertNotIn("more)", text)
+        self.assertIn(f"1) {errs[0]}", text)
 
     def test_nothing_is_written(self):
         lay = self.contract_only("three_errors", self.HINT)
-        res = SC.make(self.root, lay, "Out")
-        self.assertEqual(len(res["load"]["errors"]), 3)
-        self.assertFalse((self.root / "Out.SemanticModel").exists())
+        with self.assertRaises(S.ContractError):           # v1.13.17: `synth make` refuses; the writer refuses too
+            G.generate(self.root, "Out")
+        self.assertFalse((self.root / "Out.SemanticModel" / "definition" / "tables").exists())
 
     # step D: the approve step refuses in code
     def test_approve_refuses_when_the_model_wont_load(self):
@@ -218,7 +216,7 @@ class WontLoad(Tmp):
             S.approve(self.root, "Test Person", ask=lambda p: "x", out=lambda *a: None)
         msg = str(e.exception)
         self.assertIn("would not load in Desktop", msg)
-        self.assertIn("3 problems", msg)
+        self.assertIn("joined across types", msg)
         self.assertFalse(S.approved(S.read_json(self.root / "design/specs/contract.json")))
 
     def test_every_hard_error_blocks_not_only_two(self):
@@ -237,7 +235,7 @@ class WontLoad(Tmp):
         doc = GT.prepare("synth-approve", self.root)
         self.assertNotIn("Nothing needs you", doc["summary"])
         self.assertIn("can't be approved yet", doc["summary"])
-        self.assertIn("3 problems", doc["summary"])
+        self.assertIn("1 problem", doc["summary"])
         self.assertTrue(doc.get("blocked"))
         self.assertNotIn("Yes or No", GT.next_line(doc))
         self.assertIn("no Yes", GT.next_line(doc))

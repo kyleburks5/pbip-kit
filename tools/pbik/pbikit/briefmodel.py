@@ -72,6 +72,14 @@ def parse_relate(spec):
     return [x.strip() for x in m.groups()]
 
 
+DATE_FORMULAS = {   # v1.13.17: the kit's own date table: every part from the date, by formula (the engine works it out)
+    "Month Start": ("DATE ( YEAR ( 'Date'[Date] ), MONTH ( 'Date'[Date] ), 1 )", []),
+    "Month": ("FORMAT ( 'Date'[Date], \"mmm\" )", ["sortByColumn: 'Month No'"]),
+    "Month No": ("MONTH ( 'Date'[Date] )", []),
+    "Year": ("YEAR ( 'Date'[Date] )", []),
+}
+
+
 def tmdl(tables, measures, relates, date_table):
     """{relative path: text} for a small model definition."""
     files = {"definition.pbism": '{\n  "version": "4.2",\n  "settings": {}\n}\n',
@@ -92,13 +100,21 @@ def tmdl(tables, measures, relates, date_table):
         for mt, mn, dax in measures:
             if mt == t:
                 lines += [f"\tmeasure {_q(mn)} = {dax}", "\t\tformatString: #,0", ""]
+        made = DATE_FORMULAS if t == "Date" and date_table else {}
         for c, ty in cols:
+            if c in made:                         # v1.13.17: worked out from the date by its formula, never by name
+                lines += [f"\tcolumn {_q(c)} = {made[c][0]}", f"\t\tdataType: {ty}"]
+                if FORMATS.get(ty):
+                    lines.append(f"\t\tformatString: {FORMATS[ty]}")
+                lines += [f"\t\t{x}" for x in made[c][1]] + [""]
+                continue
             lines += [f"\tcolumn {_q(c)}", f"\t\tdataType: {ty}"]
             if t == "Date" and c == "Date":
                 lines.append("\t\tisKey")
             if FORMATS.get(ty):
                 lines.append(f"\t\tformatString: {FORMATS[ty]}")
             lines += [f"\t\tsourceColumn: {c}", ""]
+        cols = [(c, ty) for c, ty in cols if c not in made]
         header = ", ".join(f'"{c}"' for c, _ in cols)
         lines += [f"\tpartition {_q(t)} = m", "\t\tmode: import", f"\t\tsource = #table({{{header}}}, {{}})", ""]
         files[f"definition/tables/{t}.tmdl"] = "\n".join(lines)

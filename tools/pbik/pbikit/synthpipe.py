@@ -27,6 +27,7 @@ from the script or measured in the engine stops the build with a stop report (sy
 """
 import datetime as dt
 import hashlib
+import pathlib
 import random
 import re
 import time
@@ -94,7 +95,7 @@ def classify(c):
         elif src == "measures" or not tb.get("columns"):
             out[t] = MEASURES
         elif src == "enter-data":
-            out[t] = TYPED
+            out[t] = TYPED if typed_kept(c, t) else QUERY   # v1.13.17: "synthesize" makes rows by type
         elif src == "calculated" and tb.get("expression"):
             out[t] = CALC
         elif src == "m":
@@ -104,6 +105,14 @@ def classify(c):
                        "typed-in rows, DAX tables and calculation groups are made)", t,
                        {"tables": [{"kind": f"source {src or 'none'}"}]})
     return out
+
+
+def typed_kept(c, t):
+    """v1.13.17: a typed-in table keeps its rows unless the person chose made-up rows for it ("synthesize" or "drop" on
+    its flag); no resolution (the one run sets "copy as written" itself) keeps them, as before."""
+    res = [f.get("resolution") for f in c.get("flags") or [] if f.get("kind") == "enter-data"
+           and f.get("table") == t and f.get("resolution")]
+    return not res or res[-1] not in ("synthesize", "drop")
 
 
 def fixed_by_script(c, kinds, t):
@@ -198,6 +207,7 @@ def fmt_of(col):
     return ""
 
 
+SHOWS_TIME = re.compile(r"(?i)general date|long time|short time|(^|[^a-z])h{1,2}([^a-z]|$)|:nn|:ss|am/pm")
 PERCENT = re.compile(r"%")
 CURRENCY = re.compile(r"[$€£¥]|\\\$|\[\$")
 
@@ -219,23 +229,43 @@ def plain_values(r, typ, fmt, n, domain, dates, label):
     """n values of a column that is neither a key nor a foreign key, of its type and format."""
     vk = value_kind(typ, fmt)
     if typ == "string":
-        pool = list(domain) or [f"{label} {k}" for k in range(1, VALUE_DOMAIN + 1)]
-        return [pool[k % len(pool)] if k < len(pool) else r.choice(pool) for k in range(n)]
+        filler = re.compile(rf"{re.escape(label)} \d+")
+        lits = [v for v in domain if not filler.fullmatch(str(v))]
+        fill = [f"{label} {k}" for k in range(1, VALUE_DOMAIN + 1) if f"{label} {k}" not in lits]
+        if not lits:
+            pool = list(domain) or fill
+            return [pool[k % len(pool)] if k < len(pool) else r.choice(pool) for k in range(n)]
+        return mixed(r, lits, fill, n)
     if typ == "boolean":
         base = [True, False]
         return [base[k % 2] if k < 2 else r.random() < 0.5 for k in range(n)]
     if typ == "dateTime":
-        return [dates[r.randrange(len(dates))] for _ in range(n)]
+        days = [dates[r.randrange(len(dates))] for _ in range(n)]
+        if SHOWS_TIME.search(fmt or ""):              # v1.13.17: a format that shows the time gets times of day
+            return [d + dt.timedelta(minutes=r.randrange(24 * 60)) for d in days]
+        return days
     if vk == "count":
         pool = [v for v in domain if isinstance(v, int) and not isinstance(v, bool)]
-        if pool:
+        if pool and len(pool) >= VALUE_DOMAIN:
             return [pool[k % len(pool)] if k < len(pool) else r.choice(pool) for k in range(n)]
+        if pool:                                          # v1.13.17: the formula's values beside others
+            return mixed(r, pool, [k for k in range(1, VALUE_DOMAIN * 3 + 1) if k not in pool], n)
         return [r.randint(1, VALUE_DOMAIN * 3) for _ in range(n)]
     if vk == "share":
         return [round(r.uniform(0.02, 0.98), 4) for _ in range(n)]
     if vk == "money":
         return [round(r.uniform(10, 1000), 2) for _ in range(n)]
     return [round(r.uniform(1, 1000), 2) for _ in range(n)]
+
+
+def mixed(r, lits, fill, n):
+    """v1.13.17: a column the formulas compare with a few values (Claim Type = "Drug"): those values in a realistic
+    share (a quarter each, at most half together), the rest of the rows other values of the same type, so a
+    "not Drug" measure has rows and a slicer on it has several entries. Never chosen from the column's name."""
+    share = min(0.5, 0.25 * len(lits))
+    first = list(lits) + list(fill)
+    return [first[k] if k < len(first) else (r.choice(lits) if r.random() < share else r.choice(fill))
+            for k in range(n)]
 
 
 def key_values(typ, n, dates, domain=()):
@@ -363,7 +393,12 @@ def typed_rows(c, source, t):
     """{column: [values]} of a typed-in table, copied as written from the script, each in its column's type. A
     value that doesn't fit its column's type stops the build (never converted by guess)."""
     from . import synth as S, synthload as SL
-    model = _script_model(source)
+    kept = c["tables"][t].get("rows")
+    if (not source or not pathlib.Path(str(source)).exists()) and isinstance(kept, dict) and kept.get("rows"):
+        cols = c["tables"][t]["columns"]                # v1.13.17: the rows the contract keeps (no script at hand)
+        return {x: [r[kept["columns"].index(x)] if x in kept["columns"] else None for r in kept["rows"]]
+                for x in cols if not cols[x].get("expression")}
+    model = _script_model(source) if source else None
     tm = model.tables.get(t) if model else None
     part = tm.partitions[0] if tm is not None and tm.partitions else None
     rows = S.decode_enter_data(part[1] if part else "")
@@ -498,8 +533,17 @@ def make_table(c, g, t, kinds, vals, n, lits, dates, seed):
             if not pool:
                 raise Stop("no common key", "a column joined to tables that have no key in common", f"{t}[{x}]")
             out[x] = cyclic(pool, n, r)
+            if typ == "dateTime" and shaped_dates(g, t, x):   # v1.13.17: the plan's shape, on the one side's dates
+                from . import synthgen as G
+                have = {(k.year, k.month, k.day): k for k in pool if isinstance(k, (dt.date, dt.datetime))}
+                want = G.fact_dates(rng(seed, t, x, "shape"), g, (g.get("hints") or {}).get(t) or {}, n, x)
+                out[x] = [have.get((d.year, d.month, d.day), o) for d, o in zip(want, out[x])]
         elif x in ones:                                   # a key other tables join to: unique, of its own type
             out[x] = key_values(typ, n, dates, lits.get((t, x), ()))
+        elif typ == "dateTime" and shaped_dates(g, t, x):     # v1.13.17: the plan's trend / month-end setting
+            from . import synthgen as G
+            out[x] = [dt.datetime(d.year, d.month, d.day) for d in
+                      G.fact_dates(r, g, (g.get("hints") or {}).get(t) or {}, n, x)]
         else:
             out[x] = plain_values(r, typ, fmt_of(col), n, lits.get((t, x), ()), dates, "Value")
     for x, col in cols.items():                         # sort-by columns: one sort value per value (a Desktop rule)
@@ -521,6 +565,48 @@ def make_table(c, g, t, kinds, vals, n, lits, dates, seed):
     if dkey:
         _fill_date_parts(c, t, cols, out)
     return out
+
+
+def fits(v, typ):
+    """v1.13.17: a plan value in the column's own type, or None when it doesn't fit (a word in a number column)."""
+    if v is None or typ == "string":
+        return None if v is None else str(v)
+    if typ == "int64":
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return None
+        return int(f) if f.is_integer() else None
+    if typ in ("double", "decimal"):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+    if typ == "boolean":
+        return v if isinstance(v, bool) else None
+    if typ == "dateTime":
+        if isinstance(v, (dt.date, dt.datetime)):
+            return v
+        try:
+            d = dt.date.fromisoformat(str(v)[:10])
+        except ValueError:
+            return None
+        return dt.datetime(d.year, d.month, d.day)
+    return v
+
+
+def shaped_dates(g, t, x):
+    """v1.13.17: the plan asks this table's dates to follow a trend, a season or month ends (generate.json hints)."""
+    h = (g.get("hints") or {}).get(t) or {}
+    me = h.get("monthEnd")
+    return bool(h.get("trend") or h.get("seasonality") or me is True or
+                (isinstance(me, list) and N.ci_in(x, me)))
+
+
+def many_facts(c, kinds):
+    """Query-loaded tables on the many side of a relationship and on no one side: the facts."""
+    ones, many = one_sides(c), many_sides(c)
+    return [t for t in c["tables"] if kinds.get(t) == QUERY and many.get(t) and not ones.get(t)]
 
 
 def _fill_date_parts(c, t, cols, out):
@@ -603,17 +689,54 @@ def whole_slice(c):
     return {t: {"columns": list(e["columns"]), "measures": list(e["measures"])} for t, e in c["tables"].items()}
 
 
+MAP_ROWS_PER_KEY = 2        # a map's rows per key of the lookup it joins (store to group)
+
+
+def map_of(c, kinds, t, ones, many):
+    """v1.13.17 (the v1.13.14 rule, in the one route): a query-loaded table only on the many side of joins, whose own
+    columns (not join keys) are all text or true/false, with no date column, that no measure counts or sums: a map
+    (store to group), not a fact. Decided by types and the formulas, never by a name. Returns the lookup its first
+    join reaches, or None."""
+    if kinds.get(t) != QUERY or not many.get(t) or ones.get(t):
+        return None
+    cols = c["tables"][t]["columns"]
+    joined = set(many[t])
+    if any(v.get("type") == "dateTime" for v in cols.values()):
+        return None
+    if any(v.get("type") not in ("string", "boolean") for x, v in cols.items() if x not in joined
+           and not v.get("expression")):
+        return None
+    from . import tmdl
+    q = t.replace("'", "''")
+    pat = re.compile(r"(COUNTROWS|SUMX|AVERAGEX|COUNTX|MINX|MAXX|SUM|AVERAGE|COUNT|COUNTA|DISTINCTCOUNT|MIN|MAX)\s*"
+                     r"\(\s*(?:'" + re.escape(q) + r"'|" + re.escape(t) + r")\b", re.I)
+    for tb in c["tables"].values():
+        for m in (tb.get("measures") or {}).values():
+            if pat.search(tmdl.strip_dax(m.get("expression") or "")[0]):
+                return None
+    first = sorted(many[t])[0]
+    return many[t][first][0][0]
+
+
 def base_rows(c, kinds, t, ones, many):
     if kinds[t] != QUERY:
         return None
     if many.get(t) and t not in ones:
+        if map_of(c, kinds, t, ones, many):
+            return DIM_ROWS * MAP_ROWS_PER_KEY            # a map: sized from its lookup when it's made
         return FACT_ROWS                                  # a fact: only a many side
     return DIM_ROWS                                       # a dimension (also a snowflake one) or a standalone table
 
 
-def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=None, today=None, override=None):
+def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=None, today=None, override=None,
+          extra=None, hints=None, rows_per_year=None):
     """Run steps (a) to (e). Returns (vals, plan). `collect` (a list) turns stops into problems recorded with a
-    stand-in table (same columns and types, one row), so later tables still build (collect-all, diagnostic only)."""
+    stand-in table (same columns and types, one row), so later tables still build (collect-all, diagnostic only).
+    `extra` (v1.13.17) {(table, column): [values]}: values the plan needs in the rows (the layout's filter values, a
+    fix's values), added to the values the script's own formulas name. `hints` (v1.13.17) generate.json's settings
+    per table, each for the table and column the plan names (never a name match): `rows` (that table's row count),
+    `rowsPerYear`, `trend` and `seasonality` (more rows in later years, busier months), `monthEnd` (true, or the date
+    columns that hold month ends); `rows_per_year` the plan's default. A row count stays within the ceiling."""
     t0 = time.time()
     plan = Plan()
     engine = engine or LocalEngine()
@@ -621,9 +744,28 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
     kinds = classify(c)
     plan.kinds = kinds
     g = {"slice": whole_slice(c), "seed": seed, "dateRange": date_range or default_range(c, today),
-         "plannedMeasures": {}, "hints": {}}
+         "plannedMeasures": {}, "hints": dict(hints or {})}
     dates = date_list(g)
-    lits = literal_domains(c)
+    lits = {}
+    for k, vs in literal_domains(c).items():          # v1.13.17: only values that fit the column's type (a word a
+        typ = ((c["tables"].get(k[0]) or {}).get("columns", {}).get(k[1]) or {}).get("type")   # measure compares
+        ok = [y for y in (fits(v, typ) for v in vs) if y is not None]                         # a number with never
+        if ok:                                                                                # goes in the rows)
+            lits[k] = list(dict.fromkeys(ok))
+    for k, vs in (extra or {}).items():               # v1.13.17: the plan's own values, by table and column
+        if k[0] not in c["tables"] or k[1] not in c["tables"][k[0]]["columns"]:
+            continue
+        typ = c["tables"][k[0]]["columns"][k[1]].get("type")
+        vs = [v for v in (fits(v, typ) for v in vs) if v is not None]   # never a word in a number column
+        if not vs:
+            continue
+        fresh = k not in lits
+        dom = lits.setdefault(k, [])
+        dom += [v for v in vs if v not in dom]
+        if fresh and typ == "string":                 # beside the column's usual values, never instead of them
+            dom += [f"Value {i}" for i in range(1, VALUE_DOMAIN + 1) if f"Value {i}" not in dom]
+        elif fresh and typ == "int64":
+            dom += [i for i in range(1, VALUE_DOMAIN * 3 + 1) if i not in dom]
     ones, many = one_sides(c), many_sides(c)
     typed = {}
     for t in c["tables"]:                            # typed-in rows first: a one side must hold every key they use
@@ -650,15 +792,32 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
         if kinds[t] == CALC:
             c["tables"][t]["keepDax"] = True
     target = {t: base_rows(c, kinds, t, ones, many) for t in c["tables"]}
+    years = max(1, len({d.year for d in dates}))
+    for t, h in (hints or {}).items():                # v1.13.17: the plan's own row counts, for the tables it names
+        if t in target and kinds.get(t) == QUERY and isinstance(h, dict):
+            n = h.get("rows") or (h.get("rowsPerYear") and int(h["rowsPerYear"]) * years)
+            if n:
+                target[t] = max(1, min(CEILING, int(n)))
+    if rows_per_year:
+        for t in many_facts(c, kinds):
+            if not (hints or {}).get(t, {}).get("rows"):
+                target[t] = max(target[t] or 0, min(CEILING, int(rows_per_year) * years))
     target.update(override or {})
     for (t, x), dom in lits.items():                  # a one side holds at least every key its formulas or
         if kinds.get(t) == QUERY and x in ones.get(t, ()) and len(dom) > (target[t] or 0):   # typed-in rows use
             target[t] = len(dom)
     slicers = slicer_fields(c, layout)
+    maps = {t: m for t in c["tables"] if (m := map_of(c, kinds, t, ones, many))}
+    plan.maps = maps
+    plan.said = [f"{t}: a map (no numbers or dates of its own, no measure counts it): {MAP_ROWS_PER_KEY} made-up rows "
+                 f"per {m} key, not a fact's rows" for t, m in maps.items()]
     for round_ in range(SHRINK_ROUNDS + 1):
         t1 = time.time()
         vals, over = {}, None
         for t in plan.order:
+            lk = maps.get(t)
+            if lk and lk in vals and not (hints or {}).get(t, {}).get("rows") and t not in (override or {}):
+                target[t] = MAP_ROWS_PER_KEY * max((len(x) for x in vals[lk].values()), default=1)
             try:
                 made = _make_one(c, g, t, kinds, vals, target, lits, dates, seed, engine, plan, source)
             except Stop as s:
@@ -698,7 +857,10 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
         if not short or not grow or round_ == SHRINK_ROUNDS:
             break
         for ft in grow:                               # rule 1: raise the fact (never above the ceiling) and retry
-            target[ft] = min(CEILING, target[ft] * 2)
+            need = max((FLOOR_REPEATS * max((len(x) for x in vals[tt].values()), default=0)
+                        for f_, tt, *_ in short if f_ == ft and tt in vals), default=0)
+            target[ft] = min(CEILING, max(target[ft] * 2, need))   # v1.13.17: keys are drawn evenly, so 3 x the
+                                                                    # one side's rows always meets the floor
     if plan.floor:
         s_ = Stop("floor not met", f"a made-up fact can't hold every slicer value {FLOOR_REPEATS} times within "
                   f"{CEILING:,} rows", "; ".join(f"{a} -> {b}[{x}]" for a, b, x, _ in plan.floor[:3]),
@@ -799,7 +961,8 @@ def floor_check(c, vals, slicers, kinds, plan):
     Returns [(fact, one side, slicer column, values short)] (measured; build() raises the fact's rows and retries)."""
     problems, maps = [], {}
     for ft, fc, tt, tc, r in relations(c):
-        if r.get("active") is False or ft not in vals or tt not in vals or kinds.get(ft) != QUERY:
+        if r.get("active") is False or ft not in vals or tt not in vals or kinds.get(ft) != QUERY or \
+                ft in (getattr(plan, "maps", None) or {}):        # a map isn't a fact: the floor is for facts
             continue
         fk = vals[ft].get(fc)
         if fk is None:

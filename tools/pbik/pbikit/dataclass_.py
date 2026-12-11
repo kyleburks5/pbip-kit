@@ -123,10 +123,10 @@ def _class_guard(root, action):
         why = (f"restricted data ({', '.join(hits[:3])}, on the layer's restricted-data list)" if hits else
                f"{cls} project (the layer keeps {cls} reports on the made-up model for screenshots and DAX)")
         if not synthetic_models(root):
-            return f"{why}: no synthetic model (`pbik synth generate`), so no {action}"
+            return f"{why}: no synthetic model (`pbik synth run`), so no {action}"
         return None
     if not synthetic_models(root):
-        return f"restricted project: no synthetic model (`pbik synth generate`), so no {action}"
+        return f"restricted project: no synthetic model (`pbik synth run`), so no {action}"
     return None
 
 

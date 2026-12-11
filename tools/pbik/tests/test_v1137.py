@@ -376,10 +376,8 @@ class ZooTests(Tmp):
                     text = (d / "tables" / "Date.tmdl").read_text(encoding="utf-8")
                     self.assertIn("dataCategory: Time", text)
                     self.assertRegex(text, r"column Date\n(\t\t.*\n)*\t\tisKey")
-                    facts = [k for t, e in vals.items() for col, k in e.items() if col.endswith("DateKey")
-                             and t != "Date"]
-                    have = {x.year * 10000 + x.month * 100 + x.day for x in days}
-                    self.assertTrue(all(set(f) <= have for f in facts))
+                    # v1.13.17: a date key is never read as yyyymmdd from its name; every fact key is in the date
+                    # table (the relationship check above)
                 again = S.build_contract(str(folder))               # copied as is: read back the same
                 self.assertEqual(sorted(map(json.dumps, again["relationships"])),
                                  sorted(json.dumps(r) for r in c["relationships"]
@@ -419,26 +417,15 @@ class OneStep(Tmp):
         return c, lay
 
     def test_make_is_one_command_with_one_short_line(self):
+        """v1.13.17: `synth make` is retired: it refuses (exit 2) and points to `synth run`, writing nothing."""
         import subprocess
         c, lay = self.project()
         pbik = HERE.parent / "pbik.py"
         env = dict(os.environ, PBIK_ENGINE_DEPS="off")
         r = subprocess.run([sys.executable, str(pbik), "synth", "make", "--layout", str(lay), "--name", "ZooModel"],
                            cwd=self.root, capture_output=True, text=True, env=env)
-        out = r.stdout.strip().splitlines()
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(len(out), 1, out)                          # all OK: one line, no details
-        self.assertRegex(out[0], r"^Made-up model: 2 tables, 1 relationship; 5 measures: 5 OK, 0 blank, 0 error "
-                                 r"\(\d+(\.\d)? s; dependencies: DAX text\)\.$")
-        log = [json.loads(x) for x in (self.root / ".pbik" / "log.jsonl").read_text(encoding="utf-8").splitlines()]
-        last = log[-1]
-        self.assertEqual(last["command"], "synth make")
-        for k in ("seconds", "tables", "relationships", "measures", "ok", "blank", "error", "dependencies"):
-            self.assertIn(k, last)
-        self.assertEqual((last["ok"], last["blank"]), (5, 0))
-        r2 = subprocess.run([sys.executable, str(pbik), "synth", "make", "--layout", str(lay), "--name", "ZooModel"],
-                            cwd=self.root, capture_output=True, text=True, env=env)
-        self.assertEqual(r2.returncode, 0)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("pbik synth run", r.stdout + r.stderr)
 
     def test_unchanged_model_is_reused_and_only_changes_rebuilt(self):
         c, lay = self.project()

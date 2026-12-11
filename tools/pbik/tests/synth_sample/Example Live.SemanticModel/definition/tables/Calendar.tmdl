@@ -3,19 +3,19 @@ table Calendar
 
 	column Date
 		dataType: dateTime
-		sourceColumn: Date
+		sourceColumn: [Date]
 
 	column Year
 		dataType: int64
-		sourceColumn: Year
+		sourceColumn: [Year]
 
 	column 'Month No'
 		dataType: int64
-		sourceColumn: Month No
+		sourceColumn: [Month No]
 
 	column Month
 		dataType: string
-		sourceColumn: Month
+		sourceColumn: [Month]
 		sortByColumn: 'Month No'
 
 	partition Calendar = calculated

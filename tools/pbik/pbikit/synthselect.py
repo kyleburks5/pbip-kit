@@ -193,6 +193,9 @@ def depends(m, eng, name, tk, col):
     return False
 
 
+TOP_TRIES = 12      # v1.13.17: members tried for the extra-row check, busiest first
+
+
 def extra_row_check(c, g, values, layout):
     """v1.13.11: a lookup built from a fact column plus rows it adds itself ("Others"), related both ways: the measures
     a visual shows beside the lookup's column are worked out twice, once with the fact's top member picked and once
@@ -213,7 +216,11 @@ def extra_row_check(c, g, values, layout):
         made = (values.get(ft) or {}).get(fc) or []
         if not extras or not made:
             continue
-        top = max(sorted(set(made), key=str), key=made.count)
+        counts = {}
+        for x in made:
+            counts[x] = counts.get(x, 0) + 1
+        ranked = sorted(counts, key=lambda x: (-counts[x], str(x)))[:TOP_TRIES]   # v1.13.17: the busiest members,
+        top = ranked[0]                                     # tried in turn (even made-up rows tie on counts)
         tk = DE.key(N.find(m.tables, tt) or tt)
         for v in layout.get("visuals") or []:
             refs = _bound(v)
@@ -222,11 +229,17 @@ def extra_row_check(c, g, values, layout):
             names = _measures(m, refs)
             if not names:
                 continue
-            picks = {}
-            for p_ in (top, extras[0]):
+            def pick(p_):
                 c2 = DE.Ctx()
                 c2.filters[(tk, DE.key(tc))] = {p_}
-                picks[p_] = {n: _value(eng, m, n, c2) for n in names}
+                return {n: _value(eng, m, n, c2) for n in names}
+            top_vals = None
+            for cand in ranked:                               # a member the measures show, as a person clicks one
+                top_vals = pick(cand)
+                top = cand
+                if any(x not in (None, "__error__") for x in top_vals.values()):
+                    break
+            picks = {top: top_vals, extras[0]: pick(extras[0])}
             dead = [n for n in names if all(picks[p_][n] in (None, "__error__") for p_ in picks)]
             res = {"visual": v.get("id"), "field": f"{tt}[{tc}]", "picks": picks, "why": None}
             if dead:

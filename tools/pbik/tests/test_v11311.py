@@ -139,17 +139,17 @@ class RulesNoUnifyNoGuess(Tmp):
     def test_a_type_that_cant_be_found_stops_and_names_the_column(self):
         text = FX.SHAPES["chained"]()[0].replace('"Quarter", "Q" & QUARTER ( [Date] ),',
                                                  '"Quarter", SELECTEDVALUE ( [Date] ),')
-        lay = self.project("chained", text=text)
-        with self.assertRaises(S.ContractError) as e:
-            S.slice_(self.root, lay)
+        with self.assertRaises(S.ContractError) as e:      # v1.13.17: stopped at approval, by name (the one-run
+            self.project("chained", text=text)              # pipeline checks every type before building)
         self.assertIn("Date Template[Quarter]", str(e.exception))
         self.assertIn("Date Table[Quarter]", str(e.exception))
 
     def test_never_text_by_default(self):
         text = FX.SHAPES["chained"]()[0].replace('"Quarter", "Q" & QUARTER ( [Date] ),',
                                                  '"Quarter", SELECTEDVALUE ( [Date] ),')
-        self.project("chained", text=text)
-        c = S.load_contract(self.root)
+        with self.assertRaises(S.ContractError):
+            self.project("chained", text=text)
+        c = S.load_contract(self.root, need_approval=False)
         self.assertIsNone(c["tables"]["Date Template"]["columns"]["Quarter"]["type"])
 
     def test_types_from_if_switch_var_and_constructors(self):

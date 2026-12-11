@@ -28,6 +28,11 @@ def _same(a, b):
     return (a or "").strip().casefold() == (b or "").strip().casefold()
 
 
+def _planned(col):
+    """v1.13.17: a column the kit wrote for the plan (annotation PBIK_Planned), never in the real model."""
+    return "PBIK_Planned" in (getattr(col, "annotations", None) or {})
+
+
 def script_model(root, c):
     """The real model as the script states it (types worked out as the contract does), or None when the script is no
     longer where the contract says it came from."""
@@ -105,6 +110,8 @@ def compare(script, made, deviations=(), script_props=None, made_props=None):
             if measures_only and col.name == "_" and col.hidden:
                 continue                                   # the placeholder of a measures-only table
             sc = N.find(s.columns, col.name)
+            if not sc and _planned(col):
+                continue                                   # v1.13.17: the kit's own planned column
             if not sc:
                 errs.append(f"{t.name}[{col.name}]: not in the real model")
                 continue

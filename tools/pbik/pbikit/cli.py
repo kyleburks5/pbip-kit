@@ -483,23 +483,20 @@ def _main(argv=None):
     sysl = sys_.add_parser("slice", help="generate.json slice: the fields layout.json and planned measures need")
     sysl.add_argument("layout")
     sysl.add_argument("--root", default=".")
-    syg = sys_.add_parser("generate", help="write <name>.SemanticModel (inline DATATABLEs) from the approved contract")
+    syg = sys_.add_parser("generate", help="retired (v1.13.17): refuses; use `pbik synth run`")
     syg.add_argument("name")
     syg.add_argument("--root", default=".")
-    syk = sys_.add_parser("check", help="v1.13.5: run the measures on the made-up rows (locally), fixing what can be "
-                                       "fixed; before approval and after every build")
+    syk = sys_.add_parser("check", help="retired (v1.13.17): refuses; `pbik synth run` checks every measure in Desktop")
     syk.add_argument("--layout", help="layout.json: check the measures the report uses (default: every measure)")
     syk.add_argument("--root", default=".")
     syk.add_argument("--force", action="store_true", help="check again even if nothing changed")
-    sym = sys_.add_parser("make", help="v1.13.7: slice, generate, check and fix the made-up model as one step (engine "
-                                       "dependencies when Desktop is open, 3 fix rounds, 5-minute cap); one short "
-                                       "line plus failures")
+    sym = sys_.add_parser("make", help="retired (v1.13.17): refuses; use `pbik synth run`")
     sym.add_argument("--layout", help="layout.json: the measures the report uses (default: every measure)")
     sym.add_argument("--name", help="write <name>.SemanticModel when the contract is approved")
     sym.add_argument("--root", default=".")
     sym.add_argument("--force", action="store_true", help="check every measure again, even unchanged ones")
     syw = sys_.add_parser("after-write", help="v1.13.9: pbik steps run after every write of the made-up model")
-    syw.add_argument("--add", action="append", help="a pbik command, e.g. \"synth check --layout design/specs/layout.json\"")
+    syw.add_argument("--add", action="append", help="a pbik command, e.g. \"validate --layout design/specs/layout.json\"")
     syw.add_argument("--clear", action="store_true", help="no steps")
     syw.add_argument("--root", default=".")
     syq = sys_.add_parser("slice-check", help="v1.13.6: build only the slice some measures (or a wireframe) need from a "
@@ -1914,6 +1911,13 @@ def synth_one_run(args):
     return 0 if not res["failed"] else 1
 
 
+RETIRED_SYNTH = {   # v1.13.17: the older route's commands refuse; every made-up model comes from the one-run pipeline
+    "make": "it was the older one-step route.",
+    "generate": "it wrote the model outside the one-run pipeline.",
+    "check": "it checked the measures on rows the one run doesn't make; the one run checks every measure in Desktop.",
+}
+
+
 def synth_cmd(args):
     from . import dataclass_ as DC, synth as S
     try:
@@ -1951,6 +1955,12 @@ def synth_cmd(args):
             print("Contract approved.")
             return 0
         from . import synthgen as G
+        if args.sub in RETIRED_SYNTH:                   # v1.13.17: one route for made-up models
+            print(f"pbik synth {args.sub} is retired: {RETIRED_SYNTH[args.sub]} Make the made-up model with "
+                  "`pbik synth run <model script> --layout design/specs/layout.json` (one run: build, checks, the "
+                  "approval window, write, report, open, Desktop check); `pbik build` keeps it up to date with the "
+                  "plan through the same pipeline.", file=sys.stderr)
+            return 2
         if args.sub == "slice":
             g, missing = S.slice_(args.root, args.layout)
             print(f"generate.json slice: {len(g['slice'])} table(s), "

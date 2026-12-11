@@ -149,6 +149,7 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
     gf = S.specs(root) / "generate.json"
     g = S.read_json(gf) or {"seed": 1, "hints": {}, "plannedMeasures": {}, "deviations": []}
     g0 = json.dumps(g, sort_keys=True, default=str)
+    g["_root"] = str(root)                           # v1.13.17: where the rows' script is (the one-run pipeline)
     S.with_planned_columns(c, g)
     dep = {"method": "whole model", "deps": None}
     if layout and pathlib.Path(layout).exists():     # v1.13.9: report-level measures checked like planned ones
@@ -188,9 +189,13 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
         r["measure"]: dict(r, reused=True) for r in old.get("results", [])
         if r["status"] == "value" and (old.get("keys") or {}).get(r["measure"]) == keys.get(r["measure"])}
     keep = {}
-    results, fixes, limits = _check(c, g, names, deadline, reuse, keep)
-    load = load_of(c, g, keep)                       # v1.13.9: the rows the way Desktop loads them
-    sels = selections_of(keep, layout)               # v1.13.9: every slicer lists values and changes a number
+    try:
+        results, fixes, limits = _check(c, g, names, deadline, reuse, keep)
+        load = load_of(c, g, keep)                   # v1.13.9: the rows the way Desktop loads them
+    except S.ContractError as e:                     # v1.13.17: the one-run pipeline stopped, by name: listed as
+        results, fixes, limits = [], [], []          # a hard error (it blocks approval), never a crash
+        load, keep = {"errors": [str(e)], "kinds": {}, "said": [], "slow": []}, {}
+    sels = selections_of(keep, layout) if keep else []   # v1.13.9: every slicer lists values and changes a number
     count = lambda s: sum(1 for r in results if r["status"] == s)      # noqa: E731
     rels = [r for r in c["relationships"] if S.split_field(r["from"])[0] in sl and S.split_field(r["to"])[0] in sl]
     res = {"stamp": _stamp(c, g), "contractHash": S.content_hash(S.load_contract(root, need_approval=False))
@@ -458,6 +463,11 @@ def slice_check(source, measures=None, wireframe=None, out=None, engine=True):
     deadline = time.monotonic() + TIME_LIMIT_S
     said = []
     c = S.build_contract(source, notes=said.append)
+    from . import synthdates as SD                   # v1.13.17: no person to tick the date box here: checked as if
+    if SD.question(c) and SD.chosen(c) is None:      # ticked, and said (the approval window still asks)
+        SD.record(c, True)
+        cols = ", ".join(f"{x['table']}[{x['column']}]" for x in c["datePlaceholders"]["columns"])
+        said.append(f"checked as if the date box were ticked ({cols} from the date); the approval window asks")
     dep = S.deps_for(c) if engine else {"method": "text", "deps": None, "why": "the engine route wasn't asked for"}
     if wireframe:
         layout, words = wireframe_refs(wireframe)

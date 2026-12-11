@@ -324,12 +324,14 @@ def _desk_project(root):
                        "SLA Compliance %": {"expression": "DIVIDE ( [Tickets Within SLA], [Tickets] )", "formatString": "0.0%"},
                        "Avg Days": {"expression": "AVERAGE ( 'T'[Resolution Time (Days)] )", "formatString": "0.00"},
                        "Median Days": {"expression": "MEDIAN ( 'T'[Resolution Time (Days)] )", "formatString": "0.0"}}},
-             "Channel": {"source": "calculated", "columns": {"Channel": {"type": "string"}, "SLA Days": {"type": "string"}},
+             "Channel": {"source": "calculated", "columns": {"Channel": {"type": "string"}, "SLA Days": {"type": "int64"}},
                          "measures": {}, "expression": 'DATATABLE ( "Channel", STRING, "SLA Days", INTEGER, '
                                                        '{ { "Calls", 5 }, { "Chats", 3 }, { "Emails", 5 } } )'},
              "Date": {"source": "calculated", "columns": {"Date": {"type": "dateTime"}, "Year": {"type": "int64"},   # v1.13.11:
                                                           "Month": {"type": "string"}, "Month Number": {"type": "int64"}},  # as a real date table
-                      "measures": {}, "expression": "DateAutoTemplate"}}}
+                      "measures": {}, "expression": 'ADDCOLUMNS ( CALENDAR ( DATE ( 2023, 1, 1 ), DATE ( 2025, 12, 31 ) ), '
+                                                    '"Year", YEAR ( [Date] ), "Month", FORMAT ( [Date], "mmm" ), '
+                                                    '"Month Number", MONTH ( [Date] ) )'}}}   # v1.13.17: a real formula
     (spec / "contract.json").write_text(json.dumps(c), encoding="utf-8")
     _desk_script(root / "desk.tmsl", c)          # v1.13.11: the mirror check reads the real script after writing
     g = {"seed": 1, "dateRange": ["2023-01-01", "2025-12-31"], "hints": {}, "deviations": [],
@@ -585,8 +587,9 @@ class MadeUpModelV1112(unittest.TestCase):
         self.assertIn('{ "Calls", 5 }', ch)                       # the option table's own labels, kept
         self.assertIn('"SLA Days", INTEGER', ch)
         dt = (tables / "Date.tmdl").read_text(encoding="utf-8")
-        self.assertIn('"Date", DATETIME', dt)                     # a date table from the date range
-        rows = [ln for ln in (tables / "T.tmdl").read_text(encoding="utf-8").splitlines() if ln.strip().startswith("{ 1000")]
+        self.assertIn("CALENDAR (", dt)                           # v1.13.17: the date table's own formula, kept
+        rows = [ln for ln in (tables / "T.tmdl").read_text(encoding="utf-8").splitlines()     # v1.13.17: any ID
+                if ln.strip().startswith("{ ") and ln.strip().rstrip(",").endswith("}")]
         self.assertTrue(rows)
         for ln in rows[:50]:
             cells = [x.strip().strip('"') for x in ln.strip().strip("{},").split(",")]
@@ -680,13 +683,6 @@ class PanelStyleTests(unittest.TestCase):
         from pbikit import polish as PO
         self.assertEqual(PO.quote_tables('SELECTEDVALUE ( DataTable[C], "DataTable[x]" ) + Date[Year]', ["DataTable", "Date"]),
                          "SELECTEDVALUE ( 'DataTable'[C], \"DataTable[x]\" ) + 'Date'[Year]")
-
-    def test_month_number_is_no_id(self):
-        from pbikit import synthgen as G
-        vals = {"Month Number": [1, 2], "Ticket ID": [5, 9]}
-        G.consistent_rows(vals, {"Month Number": "int64", "Ticket ID": "int64"}, (), set(), 2, __import__("random").Random(1))
-        self.assertEqual(vals["Month Number"], [1, 2])
-        self.assertEqual(vals["Ticket ID"], [100000, 100001])
 
     def test_icons_are_the_kits_own(self):
         from pbikit import icons as IC

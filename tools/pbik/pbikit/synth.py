@@ -1529,6 +1529,12 @@ def auto_date_levels(c, layout, sl):
     return out
 
 
+def unknown_type_words(unknown):
+    return ("I couldn't work out the data type of " + ", ".join(unknown) + " from the model script (it states none, "
+            "and where the column comes from doesn't say), so I stopped rather than guess. Export the model again with "
+            "its data types (as Desktop saves it) and drop it in the Model folder.")
+
+
 def slice_(root, layout_path):
     c = load_contract(root)
     gf = specs(root) / "generate.json"
@@ -1560,10 +1566,7 @@ def slice_(root, layout_path):
     unknown = [f"{t}[{x}]" for t, e in sl.items() for x in e["columns"]
                if not (c["tables"].get(t, {}).get("columns", {}).get(x) or {}).get("type")]
     if unknown:                                      # v1.13.11: never a guessed type (rule: the script is the truth)
-        raise ContractError("I couldn't work out the data type of " + ", ".join(unknown) + " from the model script "
-                            "(it states none, and where the column comes from doesn't say), so I stopped rather than "
-                            "guess. Export the model again with its data types (as Desktop saves it) and drop it in "
-                            "the Model folder.")
+        raise ContractError(unknown_type_words(unknown))
     g["slice"], g["contractHash"] = sl, chash
     g["dependencies"] = dep["method"]
     autos = auto_date_levels(c, lay, sl)             # v1.13.11: Power BI's own date levels, from one hidden date table

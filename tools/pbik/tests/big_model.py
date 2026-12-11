@@ -86,7 +86,8 @@ def tmdl_texts():
     for name, cols, kind, src, measures in tables():
         L = [f"table {q(name)}", ""]
         for c, typ in cols:
-            L += [f"\tcolumn {q(c)}", f"\t\tdataType: {typ}", f"\t\tsourceColumn: {c}", ""]
+            src_ = f"[{c}]" if kind == "calculated" else c      # v1.13.17: as Desktop writes a DAX table's column
+            L += [f"\tcolumn {q(c)}", f"\t\tdataType: {typ}", f"\t\tsourceColumn: {src_}", ""]
         for m, e in measures:
             L += [f"\tmeasure {q(m)} = {e}", ""]
         L += [f"\tpartition {q(name)} = {kind}", "\t\tmode: import", "\t\tsource ="]
