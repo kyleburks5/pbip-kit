@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.19
+# Merge notes: v1.5 to v1.13.20
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,75 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.20 (pbik 0.50.0): the v1.13.19 review's five points
+
+A general core change, proven on made-up shapes (generic names, no real data). The new tests (tools/pbik/tests/
+test_v11320.py, 33) were shown failing first on v1.13.19: 80 failures and 3 errors across all five points.
+
+**Changed**
+- The approval window's lists ignore the mouse wheel, for real this time. The v1.13.19 guard named a type that
+  doesn't exist (ComponentModel instead of Windows.Forms), errored on every turn, and the wheel still changed picks.
+  The window also recorded "leave as is" as a pick: it compared the option's number with the word "leave". Option
+  0 is now always "leave as is" and is never recorded. The test opens the window's own code, sends real mouse-wheel
+  messages over a list left on "leave as is" and over one clicked to a pick, then presses Yes. The picks don't move,
+  a click still changes a pick, and Yes records only the clicked pick.
+- "Read by something" follows DAX's own name rules (pbikit/synthreads.py):
+  - A column named without its table, inside a row context, is resolved by that row context's table, for example
+    FILTER ( Days, [Year] = 2024 ), SUMX, nested iterators, TOPN, a variable holding a table, or a calculated
+    column's own table. A measure of the same name is the measure.
+  - A DAX table that copies a table (FILTER, CALCULATETABLE, SELECTCOLUMNS, ADDCOLUMNS, UNION, copies of copies,
+    renamed columns) passes a read of its column on to the column it copies.
+  - A format formula (formatStringDefinition, any DAX property), a hierarchy level and a group-by count as reads.
+  - A reference that can't be resolved counts every column of that name as read: ask rather than skip.
+  - The window's count line now names hierarchies and copies.
+- The table's query decides a column only when the step is exactly one date part of a date column: Date.Year,
+  Date.Month, Date.QuarterOfYear or Date.Day; year x 100 + month; year x 10000 + month x 100 + day; a yyyyMM or
+  yyyyMMdd date text turned into a number; a month name. It matches by the column's source name, after comments are
+  removed. Anything else ("+ 1", offsets, conditions, a later step that changes or renames the column) is a hint
+  only: left as is unless the person picks, and the window shows no query text. A number column that sorts a month
+  label is a hint too; left as is, it gets one plain value per label (Desktop's rule), never the month.
+- Result types follow DAX's own tables:
+  - A whole number with a fixed decimal gives a fixed decimal; with a decimal number, a decimal number.
+  - Fixed decimal times decimal number stays fixed decimal.
+  - Division gives a decimal number unless a fixed decimal is divided by a whole number.
+  - MOD, MAX and MIN take the type their arguments share.
+  - TRUNC and ROUND with digits keep the argument's type; CURRENCY is a fixed decimal; FIRSTNONBLANK and
+    LASTNONBLANK give their column's type.
+  - SELECTEDVALUE, LOOKUPVALUE and DIVIDE share the type with their alternate result.
+  - If any branch of an IF, SWITCH or COALESCE can't be typed, the column stops, named, as in v1.13.18. BLANK ()
+    says nothing.
+- The name-free twin's numbers keep their order and never equal a number the script writes, so the check compares
+  every number again. A leaked 500 (or any multiple of 100) is caught. The twin's generic labels still never clash
+  with a literal.
+- Generator version 24 (the made-up rows change where a sort column or a type changed).
+
+**Desktop check** (2.160.1233.0, `pbik synth run`): the large model has a new measure that reads the month table's
+Year without its table name, inside FILTER (Months Of 2024, on a card). The window asked about Month List[Year] (10
+read columns, 61 unread, counted). The person picked year of Month End for it, and year for the date table's Year.
+Results:
+- Done in one run, 432 s, no stops, 12 of 12 stages; first open 75 s (a warning over the 60 s target).
+- 140 tables match the build, 441 relationships with every key found.
+- 1,048 measures valued, 2 couldn't be checked with nothing picked, 0 fail.
+- 45 slicers: 42 change a number; 3 have no measure on their page that depends on them.
+- On all 24 month rows the year equals the year of the month end, the yyyymm column agrees, the years run 2020-2025,
+  and the new measure (4) equals the direct count.
+Small star (5 tables, 73 s, first open 20 s) and wide snowflake (26 tables, 97 s, first open 22 s): no stops, every
+key found, every measure valued, every slicer changes a number.
+
+**Older tests changed** (for a reviewer; each in tools/pbik/tests/)
+- test_v11318 `test_a_label_computed_from_the_date_and_sorted_by_a_column_is_evidence`, renamed `..._is_a_hint`: a
+  number column sorting a FORMAT ( [Date], "mmm" ) label was decided as the month. Point 3 makes only an exact date
+  part decide, so it is now a hint, left as is unless picked, with one plain sort value per label.
+
+**Not changed (known)**: a decimal number typed into the script (a typed-in list, a DATATABLE value) is copied into
+the name-free twin as it is; whole numbers are replaced. To look at next.
+
+**Test runner**: the new v1.13.20 suite is in the runner.
+
+**At work after the import**: run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: 38 suites and the regression suite (5 of 5 golden builds unchanged); skipped tests each named in the log.
 
 ## v1.13.19 (pbik 0.49.0): what a work collect-all found
 

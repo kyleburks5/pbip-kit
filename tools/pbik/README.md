@@ -1,4 +1,4 @@
-# pbik 0.49.0
+# pbik 0.50.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -871,6 +871,13 @@ rows. Before building, the same named stops as `synth run` (a column whose type 
 across types), and after it the same invariants, each naming the table and column. `synth slice-check` (v1.13.18)
 checks the date table's open columns as they are, and says so. The kit's own date table (route C) works out
 Year, Month No, Month and Month Start from the date by formula.
+
+v1.13.20 (the v1.13.19 review's five points): the window's lists ignore the mouse wheel (and never record "leave
+as is"); a column counts as read the way DAX resolves names (pbikit/synthreads.py: a column without its table by its
+row context, a DAX table's copies followed to what they copy, format formulas and hierarchies; what can't be resolved
+counts as read); the table's query decides a column only when the step is exactly a date part, anything else is a
+hint; result types follow DAX's own tables and an untyped IF or SWITCH branch stops, named; the twin check compares
+every number.
 
 v1.13.19 (a work collect-all's findings): an incremental-refresh fact is an ordinary query-loaded table (one plain
 partition, the policy not copied, counted in the window); a column with no stated type takes the type of the column
