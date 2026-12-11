@@ -9,7 +9,8 @@ real names, IDs, values or sources).
   CROSSJOIN, TOPN, DISTINCT, NATURALINNERJOIN, EXCEPT, FILTER, ROW, a fixed CALENDAR), a calculation group and a
   field parameter, with a page that slices by them;
 - large() also has the v1.13.19 work shapes (work_shapes: 16 incremental-refresh facts, three formula tables with
-  untyped columns, a month table and a reporting-period table not marked as date tables, a year slicer);
+  untyped columns, a month table and a reporting-period table not marked as date tables, a year slicer; v1.13.20:
+  a measure reading the month table's Year without its table name, inside FILTER);
 - star(): a small star (one fact, four lookups, a typed-in list);
 - snowflake(): a wide snowflake (lookup chains three deep, two wide facts of 40+ columns, shared lookups).
 """
@@ -123,7 +124,9 @@ def work_shapes(text, lay):
     s.table("Month Facts", [("Month End", "dateTime", []), ("Month Start", "dateTime", []), ("Area Key", "int64", []),
                             ("Period Key", "int64", []), ("Amount", "decimal", [])],
             measures=[("Month Amount", "SUM ( 'Month Facts'[Amount] )"),
-                      ("Year Amount", "CALCULATE ( [Month Amount], 'Month List'[Year] = MAX ( 'Month List'[Year] ) )")])
+                      ("Year Amount", "CALCULATE ( [Month Amount], 'Month List'[Year] = MAX ( 'Month List'[Year] ) )"),
+                      # v1.13.20: the month table's Year without its table name, in FILTER's row context
+                      ("Months Of 2024", "COUNTROWS ( FILTER ( 'Month List', [Year] = 2024 ) )")])
     ledgers = sh.add_refresh(s, 16)
     sh.add_param(s, ["Activity A Amount", "Activity A Quantity", "Activity C Amount", "Month Amount", "Year Amount"])
     sh.add_summary(s)
@@ -153,7 +156,8 @@ def work_shapes(text, lay):
           _visual("P24-V06", "P24", "cardVisual", {"Data": ["[Display Count]"]}, 6),
           _visual("P24-V07", "P24", "advancedSlicerVisual", {"Values": ["'Pick Measure'[Pick Measure]"]}, 7),
           _visual("P24-V08", "P24", "tableEx", {"Values": ["'Display Rows'[Metric]", "'Group Dim'[Group Name]",
-                                                           "[Summary B]", "[Ledger 02 Amount]"]}, 8)]
+                                                           "[Summary B]", "[Ledger 02 Amount]"]}, 8),
+          _visual("P24-V09", "P24", "cardVisual", {"Data": ["[Months Of 2024]"]}, 9)]
     lay["visuals"] += vs
     lay["pages"]["P24"] = {"displayName": "Work shapes"}
     return text, lay

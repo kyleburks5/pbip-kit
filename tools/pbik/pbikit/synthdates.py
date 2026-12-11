@@ -28,6 +28,8 @@ contract made from the same script, so a second run asks nothing.
 """
 import re
 
+from . import tmdl
+
 LEAVE, FOLLOWS = "leave", "follows"
 INT_OPTIONS = [LEAVE, "year", "month", "quarter", "day", "yyyymm", "yyyymmdd"]
 TEXT_OPTIONS = [LEAVE, "year", "month", "monthName", "quarter", "day", "yyyymm", "yyyymmdd"]
@@ -40,11 +42,6 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
 
 _Q = r'"((?:[^"]|"")+)"'
 _COL = r'\[((?:[^\]]|\]\])+)\]'
-M_PART = re.compile(r'Table\.AddColumn\s*\(\s*[^,]+?,\s*' + _Q + r'\s*,\s*each\s+Date\.(Year|Month|QuarterOfYear|Day)'
-                    r'\s*\(\s*' + _COL + r'\s*\)', re.I)
-M_LABEL = re.compile(r'Table\.AddColumn\s*\(\s*[^,]+?,\s*' + _Q + r'\s*,\s*each\s+Date\.(MonthName|ToText)\s*\(\s*'
-                     + _COL + r'\s*(?:,\s*"([^"]*)")?', re.I)
-M_FN = {"year": "year", "month": "month", "quarterofyear": "quarter", "day": "day"}
 DAX_FORMAT = re.compile(r'^\s*FORMAT\s*\(\s*(?:\'(?:[^\']|\'\')+\'|[\w ]+)?\s*' + _COL + r'\s*,\s*"([^"]*)"\s*\)\s*$',
                         re.I)
 
@@ -72,41 +69,305 @@ def _unq(s):
     return s.replace('""', '"').replace("]]", "]")
 
 
-def evidence(tb, m_text):
-    """{column: {"part", "from", "evidence"}} for the whole-number columns the script ties to a date column."""
+# ---------------------------------------------------------------- the table's query (v1.13.20: only when exact)
+M_PARTS = {"year": "year", "month": "month", "quarterofyear": "quarter", "day": "day"}
+M_NUMBER_TEXT = {"yyyymm": "yyyymm", "yyyymmdd": "yyyymmdd"}
+BENIGN_STEPS = {"transformcolumntypes", "selectcolumns", "reordercolumns", "sort", "buffer", "removecolumns",
+                "addindexcolumn", "first", "firstn", "lastn", "selectrows", "distinct", "addcolumn"}
+
+
+def m_code(text):
+    """M with its comments taken out (strings kept)."""
+    out, k, n = [], 0, len(text or "")
+    while k < n:
+        ch = text[k]
+        if ch == '"':
+            j = k + 1
+            while j < n and not (text[j] == '"' and (j + 1 >= n or text[j + 1] != '"')):
+                j += 2 if text[j] == '"' else 1
+            out.append(text[k:j + 1])
+            k = j + 1
+        elif text.startswith("//", k):
+            j = text.find("\n", k)
+            k = n if j < 0 else j
+        elif text.startswith("/*", k):
+            j = text.find("*/", k + 2)
+            k = n if j < 0 else j + 2
+        else:
+            out.append(ch)
+            k += 1
+    return "".join(out)
+
+
+def _m_args(code, k):
+    """The top-level arguments of the call whose "(" is at code[k], and the index after its ")"."""
+    out, depth, cur, j, n = [], 0, "", k + 1, len(code)
+    while j < n:
+        ch = code[j]
+        if ch == '"':
+            e = j + 1
+            while e < n and not (code[e] == '"' and (e + 1 >= n or code[e + 1] != '"')):
+                e += 2 if code[e] == '"' else 1
+            cur += code[j:e + 1]
+            j = e + 1
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                out.append(cur.strip())
+                return out, j + 1
+            depth -= 1
+        elif ch == "," and depth == 0:
+            out.append(cur.strip())
+            cur = ""
+            j += 1
+            continue
+        cur += ch
+        j += 1
+    return None, n
+
+
+def m_steps(text):
+    """[(function, [arguments], position)] for every Table.<function>( ... ) call in the query, in order."""
+    code = m_code(text)
+    out = []
+    for m in re.finditer(r"\bTable\.(\w+)\s*\(", code):
+        args, _ = _m_args(code, m.end() - 1)
+        if args is not None:
+            out.append((m.group(1).lower(), args, m.start()))
+    return code, out
+
+
+def _lit(s):
+    s = (s or "").strip()
+    return s[1:-1].replace('""', '"') if len(s) >= 2 and s[0] == '"' and s[-1] == '"' else None
+
+
+def _bare(e):
+    """e without parentheses around the whole of it."""
+    e = e.strip()
+    while e.startswith("(") and e.endswith(")"):
+        depth, k = 0, 0
+        for k, ch in enumerate(e):
+            depth += 1 if ch == "(" else -1 if ch == ")" else 0
+            if depth == 0:
+                break
+        if k != len(e) - 1:
+            break
+        e = e[1:-1].strip()
+    return e
+
+
+_COLREF = r"\s*_?\[((?:[^\]]|\]\])+)\]\s*"
+
+
+def _m_part(e):
+    """(part, date column) when e is exactly one date part of a column, else None."""
+    e = _bare(e)
+    m = re.fullmatch(r"Date\.(Year|Month|QuarterOfYear|Day)\s*\(" + _COLREF + r"\)", e, re.I)
+    if m:
+        return M_PARTS[m.group(1).lower()], _unq(m.group(2))
+    m = re.fullmatch(r"(?:Number\.From|Int64\.From|Number\.FromText)\s*\(\s*Date\.ToText\s*\(" + _COLREF +
+                     r',\s*"(yyyyMM|yyyyMMdd)"\s*\)\s*\)', e)
+    if m:
+        return M_NUMBER_TEXT[m.group(2).lower()], _unq(m.group(1))
+    return None
+
+
+def _m_exact(e):
+    """(part, date column) when a query step's expression is exactly a date part of one date column (year, month,
+    quarter, day, yyyymm as year x 100 + month, yyyymmdd as year x 10000 + month x 100 + day), else None."""
+    e = _bare(e)
+    one = _m_part(e)
+    if one:
+        return one
+    terms = _split_top(e, "+")
+    if len(terms) < 2:
+        return None
+    got = {}
+    for term in terms:
+        fs = _split_top(term, "*")
+        nums = [f for f in fs if re.fullmatch(r"\s*\d+\s*", f)]
+        parts = [_m_part(f) for f in fs if not re.fullmatch(r"\s*\d+\s*", f)]
+        if len(parts) != 1 or parts[0] is None or len(nums) > 1 or len(fs) != len(nums) + 1:
+            return None
+        p, d = parts[0]
+        got[p] = (int(nums[0]) if nums else 1, d)
+    days = {d for _, d in got.values()}
+    if len(days) != 1:
+        return None
+    shape = {p: k for p, (k, _) in got.items()}
+    if shape == {"year": 100, "month": 1}:
+        return "yyyymm", days.pop()
+    if shape == {"year": 10000, "month": 100, "day": 1}:
+        return "yyyymmdd", days.pop()
+    return None
+
+
+def _split_top(e, op):
+    out, depth, cur, k = [], 0, "", 0
+    while k < len(e):
+        ch = e[k]
+        if ch == '"':
+            j = e.find('"', k + 1)
+            j = len(e) - 1 if j < 0 else j
+            cur += e[k:j + 1]
+            k = j + 1
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if ch == op and depth == 0:
+            out.append(cur)
+            cur = ""
+        elif ch in "+-*/&<>=" and depth == 0 and ch != op and not (ch == "-" and not cur.strip()) \
+                and not (op == "+" and ch == "*"):
+            return [e]                                   # another operator at the top: not a plain sum or product
+        else:
+            cur += ch
+        k += 1
+    out.append(cur)
+    if any(re.search(r"\b(if|then|else|and|or|not)\b", term) for term in out):
+        return [e]
+    return out
+
+
+def _m_hint(e):
+    """(part, date column) of the first date part an expression starts from (a hint only), else None."""
+    m = re.search(r"Date\.(Year|Month|QuarterOfYear|Day)\s*\(" + _COLREF + r"\)", e, re.I)
+    if m:
+        return M_PARTS[m.group(1).lower()], _unq(m.group(2))
+    m = re.search(r"Date\.(Year|Month|QuarterOfYear|Day)\s*\([^\[\]]*?_?\[((?:[^\]]|\]\])+)\]", e, re.I)
+    if m:                                             # a part of something made from the column (an offset)
+        return M_PARTS[m.group(1).lower()], _unq(m.group(2))
+    m = re.search(r"Date\.MonthName\s*\(" + _COLREF, e)
+    if m:
+        return "monthName", _unq(m.group(1))
+    m = re.search(r"Date\.ToText\s*\(" + _COLREF + r',\s*"([^"]*)"', e)
+    if m:
+        f = m.group(2)
+        p = M_NUMBER_TEXT.get(f.lower()) or format_part(f, dax=False)
+        if p:
+            return p, _unq(m.group(1))
+    return None
+
+
+def _m_label(e):
+    """(part, date column, format) when e is exactly a month name or a one-part date text of a column."""
+    e = _bare(e)
+    m = re.fullmatch(r"Date\.MonthName\s*\(" + _COLREF + r'(?:,\s*"[^"]*")?\s*\)', e)
+    if m:
+        return "month", _unq(m.group(1)), None
+    m = re.fullmatch(r"Date\.ToText\s*\(" + _COLREF + r',\s*"([^"]*)"(?:\s*,\s*"[^"]*")?\s*\)', e)
+    if m and format_part(m.group(2), dax=False):
+        return format_part(m.group(2), dax=False), _unq(m.group(1)), m.group(2)
+    return None
+
+
+def _source_names(tb):
+    """{the query's column name: the model's column}: each column by its sourceColumn, never by its own name."""
+    out = {}
+    for x, v in (tb.get("columns") or {}).items():
+        if v.get("expression"):
+            continue
+        src = next((ln.split(":", 1)[1].strip() for p in v.get("props") or [] if p.get("key") == "sourceColumn"
+                    for ln in p.get("lines", [])[:1] if ":" in ln), None)
+        out[tmdl.unquote_value(src) if src else x] = x
+    return out
+
+
+def query_facts(tb, m_text):
+    """{column: (kind, part, date column, format, why)} from the table's query, kind "exact" or "hint"."""
     cols = tb.get("columns") or {}
-    dates = {x for x, v in cols.items() if v.get("type") == "dateTime"}
-    found, labels = {}, {}
-    for m in M_PART.finditer(m_text or ""):
-        x, fn, d = _unq(m.group(1)), m.group(2).lower(), _unq(m.group(3))
-        if x in cols and d in dates and cols[x].get("type") == "int64" and not cols[x].get("expression"):
-            found[x] = {"part": M_FN[fn], "from": d, "evidence": "the table's query computes it from the date"}
-    for m in M_LABEL.finditer(m_text or ""):
-        x, fn, d, fmt = _unq(m.group(1)), m.group(2).lower(), _unq(m.group(3)), m.group(4)
-        p = "month" if fn == "monthname" else format_part(fmt, dax=False)
-        if x in cols and d in dates and p:
-            labels[x] = (p, d)
-    for x, v in cols.items():                            # a DAX label: FORMAT ( [Date], "mmm" )
-        fm = DAX_FORMAT.match(v.get("expression") or "")
-        if fm and _unq(fm.group(1)) in dates and format_part(fm.group(2)):
-            labels[x] = (format_part(fm.group(2)), _unq(fm.group(1)))
-    for x, (p, d) in labels.items():                     # a sort-by column follows its label
-        sb = (cols.get(x) or {}).get("sortBy")
-        if sb in cols and cols[sb].get("type") == "int64" and not cols[sb].get("expression") and sb not in found:
-            found[sb] = {"part": p, "from": d, "evidence": "a label computed from the date is sorted by it"}
-    return found
+    by_src = _source_names(tb)
+    code, steps = m_steps(m_text or "")
+    out = {}
+    for k, (fn, args, pos) in enumerate(steps):
+        if fn != "addcolumn" or len(args) < 3:
+            continue
+        name, expr = _lit(args[1]), args[2].strip()
+        x = by_src.get(name) if name is not None else None
+        if not x:
+            continue
+        each = re.match(r"each\b", expr)
+        body = expr[each.end():] if each else None
+        exact = _m_exact(body) if body is not None else None
+        label = _m_label(body) if body is not None else None
+        hint = _m_hint(expr)
+        ex = exact or label
+        if ex:
+            d = by_src.get(ex[1])
+            later = [s for s in steps[k + 1:] if s[0] not in BENIGN_STEPS and any(
+                _lit(a) in (name, ex[1]) or re.search(r'"' + re.escape(name) + r'"|"' + re.escape(ex[1]) + r'"', a)
+                for a in s[1])]
+            again = [s for s in steps[k + 1:] if s[0] == "addcolumn" and len(s[1]) > 1 and _lit(s[1][1]) == name]
+            if d and cols.get(d, {}).get("type") == "dateTime" and not later and not again and x not in out:
+                out[x] = ("exact", ex[0], d, label[2] if label else None, "the table's query computes it exactly")
+                continue
+            if d and cols.get(d, {}).get("type") == "dateTime":
+                out[x] = ("hint", ex[0], d, None, f"the table's query makes it from the {PART_WORDS.get(ex[0], ex[0])} "
+                          f"of {d}, then a later step changes it")
+                continue
+        if hint:
+            d = by_src.get(hint[1])
+            if d and cols.get(d, {}).get("type") == "dateTime":
+                out[x] = ("hint", hint[0], d, None, f"the table's query starts from the "
+                          f"{PART_WORDS.get(hint[0], hint[0])} of {d} but doesn't keep it as it is")
+    return out
+
+
+def evidence(tb, m_text):
+    """{column: {"part", "from", "evidence"}} for the whole-number columns the table's query computes exactly as a
+    date part of a date column (v1.13.20: only exactly; anything else is a hint, never decided)."""
+    cols = tb.get("columns") or {}
+    out = {}
+    for x, (kind, p, d, fmt, why) in query_facts(tb, m_text).items():
+        if kind == "exact" and cols[x].get("type") == "int64" and p in INT_OPTIONS:
+            out[x] = {"part": p, "from": d, "evidence": "the table's query computes it from the date (exactly one date part)"}
+    return out
 
 
 def _label_evidence(tb, m_text):
-    """{text column: (part, date column, format)} for the text labels the table's query makes from the date."""
+    """{text column: (part, date column, format)} for the labels the table's query makes exactly from the date."""
     cols = tb.get("columns") or {}
-    dates = {x for x, v in cols.items() if v.get("type") == "dateTime"}
     out = {}
-    for m in M_LABEL.finditer(m_text or ""):
-        x, fn, d, fmt = _unq(m.group(1)), m.group(2).lower(), _unq(m.group(3)), m.group(4)
-        p = "month" if fn == "monthname" else format_part(fmt, dax=False)
-        if x in cols and d in dates and p and cols[x].get("type") == "string" and not cols[x].get("expression"):
+    for x, (kind, p, d, fmt, why) in query_facts(tb, m_text).items():
+        if kind == "exact" and cols[x].get("type") == "string" and p in ("month", "year", "quarter") and \
+                (fmt is not None or p == "month"):
             out[x] = ("monthName" if p == "month" else p, d, fmt or "MMMM")
+    return out
+
+
+def label_sources(tb, m_text):
+    """{label column: (part, date column, format)}: the labels made exactly from a date (the query's, and a DAX
+    FORMAT ( [Date], "mmm" ) column), for the number columns that sort them (a hint, and one sort value per label)."""
+    cols = tb.get("columns") or {}
+    out = dict(_label_evidence(tb, m_text))
+    for x, v in cols.items():
+        fm = DAX_FORMAT.match(v.get("expression") or "")
+        if fm and _unq(fm.group(1)) in cols and cols[_unq(fm.group(1))].get("type") == "dateTime" \
+                and format_part(fm.group(2)):
+            p = format_part(fm.group(2))
+            out[x] = ("monthName" if p == "month" else p, _unq(fm.group(1)), fm.group(2))
+    return out
+
+
+def query_hints(tb, m_text):
+    """{column: {"part", "from", "why"}}: what the query (not exactly) and the labels sorting by a column suggest."""
+    cols = tb.get("columns") or {}
+    out = {}
+    for x, (kind, p, d, fmt, why) in query_facts(tb, m_text).items():
+        typ = cols[x].get("type")
+        if kind == "hint" and (p in INT_OPTIONS if typ == "int64" else p in TEXT_OPTIONS):
+            out[x] = {"part": p, "from": d, "why": why}
+    for x, (p, d, fmt) in label_sources(tb, m_text).items():
+        sb = cols[x].get("sortBy")
+        if sb in cols and cols[sb].get("type") == "int64" and not cols[sb].get("expression") and sb not in out:
+            part = "month" if p == "monthName" else p
+            out[sb] = {"part": part, "from": d, "why": f"{x} (made from the {PART_WORDS.get(part, part)} of {d}) "
+                       "is sorted by it"}
     return out
 
 
@@ -120,48 +381,13 @@ _REF = re.compile(r"('(?:[^']|'')+'|[A-Za-z_][\w.]*)?\s*\[((?:[^\]]|\]\])+)\]")
 
 
 def reads(c, used=()):
-    """{(table, column)} something reads: a measure, a formula (DAX table, calculated column, calculation item), a
-    sort-by, a relationship, or a visual (`used`: [(table, column)] from the layout). Name-free: references only."""
-    from . import names as N, synthpipe as SP, tmdl
-    tables = c["tables"]
-    out = set()
-
-    def add(t, x):
-        tt = N.find(tables, t or "")
-        if tt and N.find(tables[tt]["columns"], x):
-            out.add((tt, N.find(tables[tt]["columns"], x)))
-
-    def scan(expr, home=None, reads_=()):
-        code = tmdl.strip_dax(expr or "")[0]
-        for m in _REF.finditer(code):
-            t = tmdl.unquote(m.group(1)) if m.group(1) else None
-            x = m.group(2).replace("]]", "]")
-            if t:
-                add(t, x)
-            else:
-                for h in ([home] if home else []) + list(reads_):
-                    add(h, x)
-
-    for t, tb in tables.items():
-        for mm in (tb.get("measures") or {}).values():
-            scan(mm.get("expression"))
-        for x, col in tb["columns"].items():
-            if col.get("expression"):
-                scan(col["expression"], home=t)
-            sb = N.find(tb["columns"], col.get("sortBy") or "")
-            if sb:
-                out.add((t, sb))
-        if tb.get("expression"):
-            scan(tb["expression"], reads_=SP.tables_read(c, tb["expression"]))
-        for it in ((tb.get("calculationGroup") or {}).get("items") or []):
-            scan(it.get("expression"))
-    for ft, fc, tt, tc, r in SP.relations(c):
-        out.add((ft, fc))
-        out.add((tt, tc))
-    for t, x in used or ():
-        if t:
-            add(t, x)
-    return out
+    """{(table, column)} something reads: a measure, a formula (DAX table, calculated column, calculation item, a
+    format or detail-rows formula), a sort-by, a group-by, a hierarchy, a relationship, or a visual (`used`: [(table,
+    column)] from the layout). v1.13.20: resolved the way DAX resolves names (synthreads.py): an unqualified column by
+    its row context, a DAX table's copies followed to the columns they copy, and what can't be resolved counted as
+    read. Name-free: references only."""
+    from . import synthreads as RD
+    return RD.reads(c, used)
 
 
 def _part_node(node, t, cols):
@@ -258,7 +484,7 @@ def annotate(c, m_texts, used=None):
         if ev:
             tb["dateParts"] = ev
         labels = _label_evidence(tb, m_texts.get(t, ""))
-        hint = hints(c, t)
+        hint = dict(query_hints(tb, m_texts.get(t, "")), **hints(c, t))   # v1.13.20: the query's hints too
         joined = set(ones.get(t, [])) | set(many.get(t, {}))
         mine = {}
         for x, v in cols.items():                        # the script's order; the name decides nothing
@@ -271,7 +497,7 @@ def annotate(c, m_texts, used=None):
             elif x in labels:
                 p, d, fmt = labels[x]
                 mine[x] = _row(t, x, typ, d, order, choice=p, decided=True, format=fmt,
-                               reason="the table's query makes it from the date")
+                               reason="the table's query makes it exactly from the date")
             else:
                 mine[x] = _row(t, x, typ, (hint.get(x) or {}).get("from") or first, order)
                 if x in hint:
@@ -397,7 +623,7 @@ def unread_line(c):
     if not n:
         return None
     return (f"{n} whole-number or text column{'s' if n != 1 else ''} beside dates read by nothing (no measure, formula, "
-            "sort-by, relationship or visual): left as is, not asked.")
+            "sort-by, hierarchy, relationship or visual, and no copy of it read): left as is, not asked.")
 
 
 def _options(r):
@@ -469,6 +695,29 @@ def fills(c, t):
         if r["choice"] == FOLLOWS and r["follows"] in out:
             p = out[r["follows"]][0]
             out[x] = ("monthName" if p in ("month", "monthName") else p, out[r["follows"]][1], None)
+    return out
+
+
+def label_sorts(c, t):
+    """v1.13.20: {number column: (label column, part, date column, format)} for a number column of table t that sorts
+    a label made exactly from a date (filled by the script's evidence or a pick, or a DAX FORMAT ( [Date], "mmm" )
+    column): unless that number column is filled itself, it gets one plain value per label (Desktop's rule), never
+    the date part (that is the person's pick)."""
+    cols = c["tables"][t]["columns"]
+    fill = fills(c, t)
+    out = {}
+    for x, v in cols.items():
+        sb = v.get("sortBy")
+        if not sb or sb not in cols or sb == x or sb in fill or cols[sb].get("expression"):
+            continue
+        if x in fill:
+            p, d, fmt = fill[x]
+            out[sb] = (x, p, d, fmt)
+            continue
+        fm = DAX_FORMAT.match(v.get("expression") or "")
+        if fm and _unq(fm.group(1)) in cols and format_part(fm.group(2)):
+            p = format_part(fm.group(2))
+            out[sb] = (x, "monthName" if p == "month" else p, _unq(fm.group(1)), fm.group(2))
     return out
 
 

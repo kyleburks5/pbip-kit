@@ -11,6 +11,12 @@ DATATABLE, ROW, a table constructor, VALUES / DISTINCT of a column, a named step
 
 `model` is a tmdl.Model-like object: model.tables[name].columns[name].data_type. A type that can't be told is None
 (the caller stops and names the column, as before).
+
+v1.13.20: DAX's own result types (the DAX operator tables): a whole number with a fixed decimal gives a fixed decimal,
+with a decimal number a decimal number; fixed decimal x decimal number stays fixed decimal, fixed decimal + decimal
+number is a decimal number; division gives a decimal number unless a fixed decimal is divided by a whole number. MOD,
+MAX, MIN and the like take the type their arguments share. A branch (IF, SWITCH, COALESCE, a UNION's parts, an
+alternate result) that can't be typed makes the whole thing untyped: the column stops, named (BLANK () says nothing).
 """
 import re
 
@@ -19,13 +25,13 @@ from . import tmdl
 NUM = {"int64", "double", "decimal"}
 TYPE_WORDS = {"INTEGER": "int64", "STRING": "string", "DOUBLE": "double", "CURRENCY": "decimal",
               "DATETIME": "dateTime", "BOOLEAN": "boolean"}
-INT_FN = {"YEAR", "MONTH", "DAY", "QUARTER", "WEEKDAY", "WEEKNUM", "HOUR", "MINUTE", "SECOND", "INT", "TRUNC",
+INT_FN = {"YEAR", "MONTH", "DAY", "QUARTER", "WEEKDAY", "WEEKNUM", "HOUR", "MINUTE", "SECOND", "INT",
           "COUNTROWS", "COUNT", "COUNTA", "COUNTBLANK", "COUNTX", "COUNTAX", "DISTINCTCOUNT", "DISTINCTCOUNTNOBLANK",
           "DATEDIFF", "LEN", "RANKX", "ROWNUMBER", "RANK", "FIND", "SEARCH", "ISOWEEKNUM", "UNICODE", "SIGN",
-          "CODE", "EVEN", "ODD", "FACT", "QUOTIENT", "MOD", "BITAND", "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT"}
+          "CODE", "EVEN", "ODD", "FACT", "QUOTIENT", "BITAND", "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT"}
 DATE_FN = {"DATE", "EOMONTH", "EDATE", "TODAY", "NOW", "DATEVALUE", "TIME", "TIMEVALUE", "UTCNOW", "UTCTODAY",
            "STARTOFMONTH", "ENDOFMONTH", "STARTOFQUARTER", "ENDOFQUARTER", "STARTOFYEAR", "ENDOFYEAR",
-           "FIRSTDATE", "LASTDATE", "FIRSTNONBLANK", "LASTNONBLANK"}
+           "FIRSTDATE", "LASTDATE"}
 TEXT_FN = {"FORMAT", "CONCATENATE", "CONCATENATEX", "LEFT", "RIGHT", "MID", "UPPER", "LOWER", "TRIM", "SUBSTITUTE",
            "REPLACE", "COMBINEVALUES", "UNICHAR", "REPT", "FIXED", "NAMEOF", "SELECTEDMEASURENAME", "USERNAME",
            "USERPRINCIPALNAME", "PATH", "PATHITEM", "PATHITEMREVERSE", "EXACT_TEXT", "TOCSV", "TOJSON", "BLANKTEXT"}
@@ -33,15 +39,17 @@ BOOL_FN = {"ISBLANK", "ISERROR", "ISNUMBER", "ISTEXT", "ISLOGICAL", "ISNONTEXT",
            "NOT", "CONTAINSSTRING", "CONTAINSSTRINGEXACT", "HASONEVALUE", "HASONEFILTER", "ISFILTERED", "ISCROSSFILTERED",
            "ISINSCOPE", "CONTAINS", "CONTAINSROW", "EXACT", "ISEMPTY", "PATHCONTAINS", "ISSELECTEDMEASURE",
            "ISONORAFTER", "ISSUBTOTAL"}
-DOUBLE_FN = {"DIVIDE", "AVERAGE", "AVERAGEA", "AVERAGEX", "SQRT", "POWER", "LN", "LOG", "LOG10", "EXP", "MEDIAN",
+DOUBLE_FN = {"AVERAGE", "AVERAGEA", "AVERAGEX", "SQRT", "POWER", "LN", "LOG", "LOG10", "EXP", "MEDIAN",
              "MEDIANX", "PERCENTILE.INC", "PERCENTILE.EXC", "PERCENTILEX.INC", "PERCENTILEX.EXC", "STDEV.S", "STDEV.P",
              "STDEVX.S", "STDEVX.P", "VAR.S", "VAR.P", "VARX.S", "VARX.P", "VALUE", "PI", "RAND", "RANDBETWEEN_D",
              "GEOMEAN", "GEOMEANX", "YEARFRAC", "DEGREES", "RADIANS", "SIN", "COS", "TAN", "ATAN"}
-SAME_FN = {"SUM", "MIN", "MAX", "MINA", "MAXA", "ABS", "ROUND", "ROUNDUP", "ROUNDDOWN", "MROUND", "CEILING", "FLOOR",
-           "ISO.CEILING", "CURRENCY"}         # the type of their first argument (a number column, a number)
+SAME_FN = {"SUM", "MINA", "MAXA", "ABS", "ROUND", "ROUNDUP", "ROUNDDOWN", "MROUND", "CEILING", "FLOOR",
+           "ISO.CEILING"}                     # the type of their first argument (a number column, a number)
+SHARED_FN = {"MIN", "MAX", "MOD"}             # v1.13.20: the type their arguments share (DAX's widening)
 ITER_SAME = {"SUMX", "MINX", "MAXX", "FIRSTNONBLANKVALUE", "LASTNONBLANKVALUE"}   # the type of their expression
 BRANCH = {"IF", "IF.EAGER", "SWITCH", "COALESCE", "IFERROR"}
-PASS_FIRST = {"CALCULATE", "RELATED", "SELECTEDVALUE", "MAXA", "LOOKUPVALUE", "KEEPFILTERS", "EARLIER", "EARLIEST"}
+PASS_FIRST = {"CALCULATE", "RELATED", "KEEPFILTERS", "EARLIER", "EARLIEST", "FIRSTNONBLANK", "LASTNONBLANK"}
+BLANK_T = "blank"                             # v1.13.20: BLANK (): no type of its own, never "can't be told"
 SAME_TABLE = {"FILTER", "CALCULATETABLE", "TOPN", "DISTINCT", "VALUES", "ALL", "ALLNOBLANKROW", "ALLSELECTED",
               "ALLEXCEPT", "KEEPFILTERS", "SAMPLE", "RELATEDTABLE", "ORDERBY", "INDEX", "OFFSET", "WINDOW",
               "EXCEPT", "INTERSECT", "TREATAS_SAME"}
@@ -72,15 +80,32 @@ def _col_type(model, table, name):
 
 def widen(types):
     """One type for values that must share a column (UNION, branches): equal types, or numbers (whole and fixed
-    decimal give fixed decimal, any double gives double). None when they can't share one or none is known."""
-    ts = {t for t in types if t}
-    if not ts:
+    decimal give fixed decimal, any double gives double). None when they can't share one, or (v1.13.20) when any
+    of them can't be told; a BLANK () says nothing (all BLANK: BLANK_T)."""
+    types = list(types)
+    if any(t is None for t in types):
         return None
+    ts = {t for t in types if t != BLANK_T}
+    if not ts:
+        return BLANK_T if types else None
     if len(ts) == 1:
         return ts.pop()
     if ts <= NUM:
         return "double" if "double" in ts else "decimal"
     return None
+
+
+def _num_op(op, a, b):
+    """DAX's operator tables for two number types (whole int64, fixed decimal, decimal number double)."""
+    if op == "/":
+        return "decimal" if (a, b) == ("decimal", "int64") else "double"
+    if op == "*" and "decimal" in (a, b):
+        return "decimal"
+    if a == b:
+        return a
+    if "double" in (a, b):
+        return "double"
+    return "decimal"
 
 
 def _arith(op, a, b):
@@ -90,16 +115,19 @@ def _arith(op, a, b):
         return "boolean"
     if a is None or b is None:
         return None
+    if a == BLANK_T or b == BLANK_T:                 # BLANK () takes the other side's type
+        o = b if a == BLANK_T else a
+        return ("int64" if o in (BLANK_T, "boolean") else o) if op != "/" else "double"
+    a, b = ("int64" if x == "boolean" else x for x in (a, b))
     if op == "/":
-        return "double" if {a, b} <= NUM else None
+        return _num_op("/", a, b) if {a, b} <= NUM else None
     if op in ("+", "-") and "dateTime" in (a, b):
         return "dateTime" if {a, b} <= NUM | {"dateTime"} and not (a == b == "dateTime") else (
             "double" if a == b == "dateTime" and op == "-" else None)
     if op in ("+", "-", "*", "^"):
-        if not {a, b} <= NUM | {"boolean"}:
+        if not {a, b} <= NUM:
             return None
-        t = widen([x if x != "boolean" else "int64" for x in (a, b)])
-        return "double" if op == "^" else t
+        return "double" if op == "^" else _num_op(op, a, b)
     return None
 
 
@@ -159,17 +187,35 @@ def _call_scalar(fn, args, env):
     if fn in DOUBLE_FN:
         return "double"
     if fn in ("BLANK",):
-        return None
+        return BLANK_T
     if fn in ("TRUE", "FALSE"):
         return "boolean"
     if fn in SAME_FN and args:
         t = scalar(args[0], env)
         return t if t in NUM | {"dateTime", "string"} else None
+    if fn in SHARED_FN and args:                     # v1.13.20: MIN / MAX of two values, MOD
+        if len(args) == 1:
+            t = scalar(args[0], env)
+            return t if t in NUM | {"dateTime", "string", "boolean"} else None
+        return widen(scalar(a, env) for a in args[:2])
+    if fn == "TRUNC" and args:                       # whole number unless it keeps digits
+        if len(args) == 1 or (args[1][0] == "num" and args[1][1] == 0):
+            return "int64"
+        t = scalar(args[0], env)
+        return t if t in NUM else None
+    if fn == "CURRENCY":
+        return "decimal"
+    if fn == "DIVIDE" and len(args) >= 2:            # like "/", and the alternate result shares the column
+        q = _arith("/", scalar(args[0], env), scalar(args[1], env))
+        return widen([q, scalar(args[2], env)]) if len(args) > 2 and q else q
+    if fn == "SELECTEDVALUE" and args:               # the column's type, shared with the alternate result
+        return widen(scalar(a, env) for a in args[:2])
+    if fn == "LOOKUPVALUE" and args:
+        alt = [args[-1]] if len(args) % 2 == 0 else []
+        return widen(scalar(a, env) for a in [args[0]] + alt)
     if fn in ITER_SAME and len(args) >= 2:
         return scalar(args[1], env.with_row(table(args[0], env)))
     if fn in PASS_FIRST and args:
-        if fn == "LOOKUPVALUE":
-            return scalar(args[0], env)
         return scalar(args[0], env)
     if fn in BRANCH:
         if fn in ("IF", "IF.EAGER"):
@@ -179,8 +225,7 @@ def _call_scalar(fn, args, env):
                                                                 else [])
         else:
             res = args
-        res = [a for a in res if not (isinstance(a, tuple) and a[:2] == ("call", "BLANK"))]
-        return widen(scalar(a, env) for a in res)
+        return widen(scalar(a, env) for a in res)      # v1.13.20: any untyped branch: untyped
     if fn == "CONVERT" and len(args) == 2 and args[1][0] == "name":
         return TYPE_WORDS.get(args[1][1].upper())
     return None
@@ -334,31 +379,47 @@ def _parse(expr):
         return None
 
 
+def _told(t):
+    return None if t == BLANK_T else t
+
+
+def parses(expr):
+    """v1.13.20: True when the formula reads as DAX: the rule above then decides alone (no guess after it)."""
+    return _parse(expr) is not None
+
+
 def scalar_type(model, expr, home=None):
     node = _parse(expr)
-    return scalar(node, _Env(model, home)) if node is not None else None
+    return _told(scalar(node, _Env(model, home))) if node is not None else None
 
 
 def table_types(model, expr):
     node = _parse(expr)
-    return table(node, _Env(model)) if node is not None else None
+    sch = table(node, _Env(model)) if node is not None else None
+    return None if sch is None else {k: _told(v) for k, v in sch.items()}
 
 
 def output_type(model, t, col):
     """The type of DAX table t's column col from its formula: by the output name its sourceColumn gives ([Name]), or
     a carried column (Table[Column]) by that column. None when the formula doesn't tell."""
+    return output_type_told(model, t, col)[1]
+
+
+def output_type_told(model, t, col):
+    """(found, type): found is True when the formula's structure names the column (its type, or None: it truly can't
+    be told, v1.13.20), False when the rule can't follow the formula (the caller's older rules may)."""
     expr = t.partitions[0][1] if t.partitions else ""
     src = (col.source_column or col.name).strip()
     m = re.fullmatch(r"('(?:[^']|'')+'|[^\[\]]+?)\s*\[([^\]]+)\]", src)
     if m and m.group(1).strip():
         typ = _col_type(model, tmdl.unquote(m.group(1).strip()), m.group(2))
         if typ:
-            return typ
+            return True, typ
     name = m.group(2) if m else (src[1:-1] if src.startswith("[") and src.endswith("]") else src)
     sch = table_types(model, expr)
     if not sch:
-        return None
+        return False, None
     for k, v in sch.items():
         if k.casefold() == name.casefold():
-            return v
-    return None
+            return True, v
+    return False, None

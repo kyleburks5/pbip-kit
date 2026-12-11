@@ -290,10 +290,9 @@ def _col_type(model, table, name):
 def expr_type(model, expr, home=None):
     """v1.13.5: the data type a DAX expression returns, read from its form (a column it copies, the function it
     starts with, its literals), or None. For columns a script states no type for (DAX tables, calculated columns)."""
-    from . import synthtypes as TY                   # v1.13.19: the formula's own structure first
-    typ = TY.scalar_type(model, expr, home)
-    if typ:
-        return typ
+    from . import synthtypes as TY                   # v1.13.19: the formula's own structure first; v1.13.20: alone
+    if TY.parses(expr):                              # when it reads as DAX (no guess after it: an untyped branch
+        return TY.scalar_type(model, expr, home)     # stops, named)
     code, strings = tmdl.strip_dax(expr or "")
     e = code.strip()
     while e.startswith("(") and e.endswith(")"):
@@ -380,7 +379,9 @@ def branch_type(model, expr, fn, home=None):
         res = [args[k] for k in range(2, len(args), 2)] + ([args[-1]] if len(args) > 3 and len(args) % 2 == 0 else [])
     else:
         res = args
-    types = {expr_type(model, a, home) for a in res} - {None}
+    types = {expr_type(model, a, home) for a in res if not re.fullmatch(r"\s*BLANK\s*\(\s*\)\s*", a, re.I)}
+    if None in types:                                # v1.13.20: a branch that can't be typed: none
+        return None
     if types <= {"int64", "double"} and len(types) == 2:
         return "double"
     return types.pop() if len(types) == 1 else None
@@ -398,7 +399,9 @@ def branches_disagree(model, expr, home=None):
     res = args[1:3] if name in ("IF", "IF.EAGER") else \
         [args[k] for k in range(2, len(args), 2)] + ([args[-1]] if len(args) > 3 and len(args) % 2 == 0 else []) \
         if name == "SWITCH" else args
-    types = {expr_type(model, a, home) for a in res} - {None}
+    types = {expr_type(model, a, home) for a in res if not re.fullmatch(r"\s*BLANK\s*\(\s*\)\s*", a, re.I)}
+    if None in types:                                # v1.13.20: a branch that can't be typed counts as disagreeing
+        return True
     return len(types) > 1 and not types <= {"int64", "double", "decimal"}
 
 
@@ -456,8 +459,8 @@ def table_column_type(model, t, col):
     the model column it copies (VALUES ( T[C] ), SELECTCOLUMNS ( T, "C", T[C] )), DATATABLE's declared type,
     GENERATESERIES / CALENDAR, or the expression that makes it."""
     from . import synthtypes as TY                   # v1.13.19: the formula's own structure first: the type of the
-    typ = TY.output_type(model, t, col)              # column or value each output column comes from
-    if typ:
+    found, typ = TY.output_type_told(model, t, col)  # column or value each output column comes from (v1.13.20: when
+    if found:                                        # it names the column, its answer stands, even "can't be told")
         return typ
     expr = t.partitions[0][1] if t.partitions else ""
     src = (col.source_column or col.name).strip()

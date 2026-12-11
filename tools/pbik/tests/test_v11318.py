@@ -237,14 +237,18 @@ class DateChoicesPickedOnly(unittest.TestCase):
         self.assertEqual(date_part_of(v, "Beta"), "year")
         self.assertFalse(rows_of(c)[("Days", "Alpha")].get("decided"))
 
-    def test_a_label_computed_from_the_date_and_sorted_by_a_column_is_evidence(self):
+    def test_a_label_computed_from_the_date_and_sorted_by_a_column_is_a_hint(self):
+        # v1.13.20: only a column whose own formula is exactly a date part is decided; a number sorting a month
+        # label is a hint, left as is unless picked, with one plain sort value per label (Desktop's rule)
         label = ("Gamma", "string", ["sortByColumn: Alpha"], 'FORMAT ( [Date], "mmm" )')
         c, v = built(days_model(label=label)[0])
         row = rows_of(c)[("Days", "Alpha")]
-        self.assertTrue(row["decided"])
-        self.assertEqual(row["choice"], "month")
-        self.assertIn("label computed from the date is sorted by it", row["reason"])
-        self.assertEqual(date_part_of(v, "Alpha"), "month")
+        self.assertFalse(row["decided"])
+        self.assertEqual(row["choice"], "leave")
+        self.assertEqual(row["hint"]["part"], "month")
+        self.assertIsNone(date_part_of(v, "Alpha"))
+        labels = [d.strftime("%b") for d in v["Date"]]
+        self.assertEqual(len(set(zip(labels, v["Alpha"]))), len(set(labels)))
         self.assertNotIn(("Days", "Gamma"), rows_of(c))               # a formula column: Desktop works it out
 
     def test_a_text_column_sorted_by_an_evidence_column_is_decided(self):

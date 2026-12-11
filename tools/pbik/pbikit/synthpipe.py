@@ -641,6 +641,17 @@ def _fill_date_parts(c, t, cols, out):
             typ = (cols.get(x) or {}).get("type")
             out[x] = [SD.value_of(v, part, typ, fmt) for v in out[d]]
             filled.append(x)
+    for sb, (x, part, d, fmt) in SD.label_sorts(c, t).items():   # v1.13.20: a number column sorting a label made
+        if sb in out and d in out and sb not in filled:          # from a date, left as is: one plain value per label
+            keys = [SD.value_of(v, part, "string", fmt) for v in out[d]]
+            distinct = list(dict.fromkeys(keys))
+            order_ = list(range(1, len(distinct) + 1))
+            random.Random(f"label sort|{t}|{sb}").shuffle(order_)
+            styp = (cols.get(sb) or {}).get("type")
+            by = {k: convert_key(order_[i], styp) for i, k in enumerate(distinct)}
+            out[sb] = [by[k] for k in keys]
+            if x in out and x not in filled:
+                out[x] = keys
     for x, col in cols.items():
         sb = N.find(cols, col.get("sortBy") or "")
         if sb in filled and x in out and x not in filled:

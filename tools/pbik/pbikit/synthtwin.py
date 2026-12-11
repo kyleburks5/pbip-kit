@@ -67,8 +67,14 @@ class Names:
                     self.brackets[_k(x)] = f"Field {n:04d}"
         self.year_shift = -28 if years else 0          # 28 years: the same weekdays and leap days, always past
         big = sorted(x for x in numbers if abs(x) > 31 and not (1900 <= x <= 2100 and x == int(x)))
-        for k, x in enumerate(big, 1):
-            self.nums[x] = 100 * k if x == int(x) else round(100 * k + 0.5, 1)
+        k = 0
+        for x in big:                                  # v1.13.20: in order, and never one of the script's own
+            while True:                                # numbers, so the check can compare every number
+                k += 1
+                v = 100 * k if x == int(x) else round(100 * k + 0.5, 1)
+                if float(v) not in numbers:
+                    break
+            self.nums[x] = v
         self.virtual = {}
 
     def _free(self, n, pattern):
@@ -357,7 +363,14 @@ def _neutral(v, names):
         x = float(s)
         if names.nums.get(x) is not None or abs(x) <= 31:
             return names.number(x)
-        return names.number(x, year=True) if 1900 <= x <= 2100 else str(int(x) % 1000 + 32) if x == int(x) else s
+        if 1900 <= x <= 2100:
+            return names.number(x, year=True)
+        if x != int(x):
+            return s
+        v = int(x) % 1000 + 32                          # v1.13.20: never one of the script's own numbers
+        while float(v) in names.avoid_nums:
+            v += 1
+        return str(v)
     return names.literal(s)
 
 
@@ -516,6 +529,6 @@ def verify(c, twin_text, source=None):
         if _k(t) in got["texts"] and _k(t) not in TMDL_WORDS:
             leaks["text"] = leaks.get("text", 0) + 1
     for x in orig["number"]:
-        if x in got["numbers"] and x not in {100.0 * k for k in range(1, 1000)}:
+        if x in got["numbers"]:                       # v1.13.20: every number (neutral ones never match one)
             leaks["number"] = leaks.get("number", 0) + 1
     return leaks

@@ -491,8 +491,9 @@ if ($rowsFile -and -not $blocked) {
       $cb = New-Object Windows.Forms.ComboBox; $cb.DropDownStyle = 'DropDownList'; $cb.SetBounds(340, 4 + 30 * $i, 360, 24)
       $cb.AccessibleName = $p[2]; $vals = @()
       foreach ($o in ($p[3] -split ';')) { $kv = $o -split '=', 2; $vals += $kv[0]; [void]$cb.Items.Add($kv[1]) }
-      # v1.13.19: the mouse wheel never changes a pick (scrolling the rows with the pointer over a list did)
-      $cb.Add_MouseWheel({ param($s, $e) ([ComponentModel.HandledMouseEventArgs]$e).Handled = $true
+      # v1.13.19: the mouse wheel never changes a pick (scrolling the rows with the pointer over a list did);
+      # v1.13.20: the type is Windows.Forms' own (the v1.13.19 name didn't exist, so every turn still changed it)
+      $cb.Add_MouseWheel({ param($s, $e) ([Windows.Forms.HandledMouseEventArgs]$e).Handled = $true
         $panel.AutoScrollPosition = New-Object Drawing.Point(0, [Math]::Max(0, -$panel.AutoScrollPosition.Y - [Math]::Sign($e.Delta) * 30)) })
       $cb.SelectedIndex = 0; $combos += ,@($p[1], $cb, $vals); $panel.Controls.AddRange(@($lab, $cb))
     } else {
@@ -506,7 +507,8 @@ if ($rowsFile -and -not $blocked) {
 function Save-Picks {
   if (-not $picksFile) { return }
   $out = @()
-  foreach ($c in $combos) { $v = $c[2][$c[1].SelectedIndex]; if ($v -ne 'leave') { $out += "$($c[0])`t$v" } }
+  # v1.13.20: option 0 is always "leave as is" (v1.13.19 sends option numbers, so the word never matched)
+  foreach ($c in $combos) { $v = $c[2][$c[1].SelectedIndex]; if ($c[1].SelectedIndex -gt 0) { $out += "$($c[0])`t$v" } }
   [IO.File]::WriteAllLines($picksFile, [string[]]$out, (New-Object Text.UTF8Encoding $false))
 }
 $script:result = 1; $script:tries = 0
