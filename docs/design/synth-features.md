@@ -127,5 +127,9 @@ only open-time figures are the run's own clock above.
   Desktop with unsaved changes, so Desktop asks before closing. Close it yourself: File > Close, Don't save.
 - A lookup table may be shrunk when it didn't need to be (seen in the v1.13.15 runs; the cause isn't pinned down
   yet). The invariants still hold for it, but it has fewer rows than it could.
-- The older one-step route (`pbik synth make`, synthgen.py) still picks a date table's year, month and day columns
-  by their names. The one run (`pbik synth run`) never does. Use the one run for a new made-up model.
+- A DAX table that groups a fact and then joins row by row (GENERATE over SUMMARIZE with a FILTER per row) is
+  built by the kit's own evaluator before it is shrunk to the ceiling: minutes on big inputs (a v1.13.14 fixture
+  took 3 minutes before its map was sized as a map). Since v1.13.17 the build step runs it too.
+- (Fixed in v1.13.17.) The older one-step route (`pbik synth make`) picked a date table's year, month and day
+  columns by their names. It now refuses and points to `pbik synth run`; `pbik build`, go-live prep and model packs
+  write through the same pipeline, so no route fills a column by its name.

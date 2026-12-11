@@ -10,7 +10,7 @@ data only; a person approves each step that reaches the real model.
 | design/specs/project.json `dataClass` | public, internal or restricted | `pbik project class` |
 | design/specs/contract.json | tables, columns (type), measures (DAX), relationships, flags with resolutions and the rules behind them, approval | `pbik synth contract`, `synth resolve`, `synth approve` (person) |
 | design/specs/generate.json | seed, slice, planned measures, hints (rows, fact, trend, seasonality, month-end), deviations | `synth slice`, the agent (hints), `bind prepare` |
-| `<Name>.SemanticModel` | the synthetic model: every table a calculated DATATABLE, annotation `PBIK_Synthetic` | `synth generate` |
+| `<Name>.SemanticModel` | the synthetic model: every table a calculated DATATABLE, annotation `PBIK_Synthetic` | `synth run` (v1.13.17; `synth generate` refuses) |
 | design/specs/bind-map.json | synthetic name -> live name (tables, fields), accepted DAX changes, approval | `bind map draft`, `bind map approve` (person) |
 | `.pbik/bind/` (git-ignored) | backup of the report before `bind live`, file hashes after it | `bind live`, read by `bind local` |
 
@@ -37,7 +37,7 @@ person kept (`keep rows: option labels`). Flags name the table and the kind of s
 | | `pbik synth resolve <flag> <resolution> [--why]` (records the rule) | |
 | 0c | `pbik synth approve --by <name>` (types the model name) | yes |
 | 0d | `pbik synth slice <layout.json>`, `synth generate <Name>`, `synth verify <SemanticModel>` | |
-| v1.13.7 | `pbik synth make --layout <layout.json> --name <Name>`: slice (the engine's dependency map when Desktop is open, else the DAX text), check, fix and write as one step, with hard limits | |
+| v1.13.7 (refuses since v1.13.17: `synth run`) | `pbik synth make --layout <layout.json> --name <Name>`: slice (the engine's dependency map when Desktop is open, else the DAX text), check, fix and write as one step, with hard limits | |
 | 0e | `pbik bind check <Report>` | |
 | 0f | `pbik bind prepare <Report> [--port]` | |
 | 0g | `pbik bind live <Report> --workspace W --model M --id <url or id>` or `--from <Desktop-saved Report>` | yes |

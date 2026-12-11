@@ -1,4 +1,4 @@
-# pbik 0.46.0
+# pbik 0.47.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -137,7 +137,7 @@ saves them) = Microsoft's #ExplorationSettings (`exportDataMode`, `hideVisualCon
 | visual | `template` | start from `design/templates/<template>.json` (default: `<type>.json` if it exists) |
 | visual | `bindings: {Role: [field or {field, displayName, active} or {fieldParameter, project, selected, displayName}]}` | `query.queryState`; `nativeQueryRef` stays the field's own name, as Desktop saves it. Shapes, text boxes, buttons and navigators without bindings get Desktop's empty `query: {queryState: {}}` (a template without a query, or `emptyQuery: false`, writes none). A `fieldParameter` item projects the parameter's fields from its calculated table in the TMDL, in parameter order, plus `fieldParameters`: `project: "all"` (default, every field, the Rep 3 form) or `"selected"` (one field, `selected` = its label, as Desktop saved it in Rep 5) |
 | visual | binding item `{hierarchy: "Table[Hierarchy]", level: "Year"}` | a hierarchy level as the field (`HierarchyLevel` of `Hierarchy` of the table), queryRef `Table.Hierarchy.Level`, nativeQueryRef the level; the hierarchy and level are checked against the table's TMDL; the first level `active: true`, the others `active: false`, as Desktop saves them. In a table (`tableEx`) no level is marked active: Desktop shows only the active one there (v1.13.11). Confirmed in Desktop 2026-11-11 (roadmap gap 8) |
-| visual | binding item `{dateLevel: "Table[Date column]", level: "Year"}` (v1.13.11) | a level (Year, Quarter, Month, Day) of the automatic date/time of a column that has one in the real model. On a made-up model it binds the hidden stand-in date table `pbik synth generate` writes for that column (`PBIK_AutoDateFor`, a `Date Hierarchy`); on any other model the automatic date hierarchy (`PropertyVariationSource`), UNVERIFIED in Desktop (roadmap gap 39) |
+| visual | binding item `{dateLevel: "Table[Date column]", level: "Year"}` (v1.13.11) | a level (Year, Quarter, Month, Day) of the automatic date/time of a column that has one in the real model. On a made-up model it binds the hidden stand-in date table the made-up model's writer (`pbik synth run`, `pbik build`) writes for that column (`PBIK_AutoDateFor`, a `Date Hierarchy`); on any other model the automatic date hierarchy (`PropertyVariationSource`), UNVERIFIED in Desktop (roadmap gap 39) |
 | visual | `expand` | a build error for now: Desktop kept the `expansionStates` pbik wrote but drew the matrix collapsed (2026-11-11). Expand the matrix in Desktop and save; `pbik roundtrip` shows the form (roadmap gap 8) |
 | visual | binding item `{calc: "<name>", expression: "<DAX>", dataType}` | a visual calculation: `NativeVisualCalculation {Language: dax, Expression, Name}`, queryRef the name; the DAX isn't checked. Confirmed in Desktop 2026-11-11 (roadmap gap 10) |
 | visual | binding item `{sparkline: "[Measure]", by: "T[C]"}` (tables, matrices) | a sparkline column: `SparklineData {Measure, Groupings: [by], PointsPerSparkline: 52}`. Confirmed in Desktop 2026-11-11 (roadmap gap 10) |
@@ -469,7 +469,7 @@ pbik model check "Sales.SemanticModel" --folder Model
 
 ### `model table add <SemanticModel> --name N --expression DAX [--column Name:type ...] [--replace]`
 v1.12.2. Writes a calculated table into the TMDL (`tables/<N>.tmdl` with a `calculated` partition and one column per
-result column with `sourceColumn`, and `ref table` in model.tmdl), as `pbik synth generate` writes made-up tables.
+result column with `sourceColumn`, and `ref table` in model.tmdl), as the made-up model's writer (`pbik synth run`, `pbik build`) writes made-up tables.
 Refuses while Desktop is open. Calculated tables added through the modeling MCP while Desktop had the model open
 didn't appear in Desktop and weren't saved (pbikit/calctable.py has the likely cause), so /model writes them this way;
 reopen the report and run a Calculate-only recalculation to fill them. A DATATABLE gives its own columns.
@@ -798,16 +798,20 @@ model is pre-filled from the rules. `synth approve --by <name>` is person-only: 
 resolution, asks for the model name typed, and records by, date and a hash; any later change voids it.
 `keep rows: option labels` (Enter-data flags only; a warning above 200 rows, refused above 1000; never a table marked `entity` or flagged as
 entity data) keeps an option or toggle table's exact rows and order: approve prints every kept table's rows and asks
-for `KEEP <n>` (n = rows kept), then stores them in the contract (covered by the approval hash); `synth generate`
+for `KEEP <n>` (n = rows kept), then stores them in the contract (covered by the approval hash); the made-up model's writer
 writes them as they are.
 
 ### `synth props` (v1.13.12)
 
 Prints the property inventory as a table: for each object kind (database, model, table, column, measure,
-hierarchy, level, relationship, ...) every property the kit knows, whether `synth contract` reads it, `synth generate`
+hierarchy, level, relationship, ...) every property the kit knows, whether `synth contract` reads it, the made-up model's writer
 copies it and the mirror check compares it, and, where not, the reason from synthprops.EXCEPTIONS. Read-only.
 
-### `synth slice <layout.json>`, `synth generate <Name>`, `synth verify <Name>.SemanticModel`
+### `synth slice <layout.json>`, `synth generate <Name>` (refuses since v1.13.17), `synth verify <Name>.SemanticModel`
+
+v1.13.17: `synth generate` refuses and points to `synth run` (one route for made-up models). The text below says
+what the model it writes holds; `synth run` writes it, and `pbik build` keeps it up to date with the plan, both
+through the one-run pipeline (synthpipe.build): no column is ever filled from its name.
 
 `slice` (approved contract only) writes generate.json `slice`: every field layout.json names, the measures they need
 (DAX references, followed), relationship keys between kept tables and sort-by columns; `plannedMeasures`
@@ -832,14 +836,14 @@ a visual uses (`dateLevel`) gets one hidden date table joined on the date part. 
 hidden placeholder column and no rows. A calculated lookup's extra row ("Others") is kept once (a clashing member
 is renamed, said), and the measure check picks a member and the extra row.
 
-`synth generate` keeps a month name's sort-by column only where the real model has one (v1.13.11; before, it added
+the made-up model's writer keeps a month name's sort-by column only where the real model has one (v1.13.11; before, it added
 one): a text Month column without one is said to sort A to Z, as in the real model. The kit's own planned measures
 without a format get one with thousands separators (`#,0`, averages `#,0.00`), and a whole-number or decimal format
 without separators gets them (`0` -> `#,0`). A real model measure keeps exactly the format it has, or none (v1.13.12).
 
 v1.13.12, copy by default (pbikit/synthprops.py): the contract (version 2) records every property of every table,
 column, measure, hierarchy, level, relationship, the model and the database as the script writes it (`///`
-descriptions too), and `synth generate` writes them back as written. Only the EXCEPTIONS list in synthprops.py is left
+descriptions too), and the made-up model's writer writes them back as written. Only the EXCEPTIONS list in synthprops.py is left
 out, each with its reason (lineage tags, which the kit writes itself; the query partition, replaced by the made-up
 rows; query and connection text; roles, perspectives, cultures, expressions and data sources at model level; what
 lies outside the slice; functions nothing calls), and the made-up model's own additions are KIT_ADDS (a calculated
@@ -850,6 +854,23 @@ an older kit is refused: make it again and approve it. DAX functions the made-up
 functions.tmdl; the others are listed as left out. `pbik synth props` prints the inventory: every property per object
 kind, whether it is read, copied and compared, and why not. The mirror check compares every property of every object
 against the script, read again on its own, and names the table, column and property of each difference.
+
+v1.13.17 (one route for made-up models): every route writes made-up rows through the one-run pipeline
+(synthpipe.build): `synth run`, `pbik build` keeping the model up to date with the plan, go-live prep, model packs,
+`synth slice-check` and the measure and load checks. `synth make`, `synth generate` and `synth check` refuse (exit 2)
+and point to `synth run`. No route fills a column from its name: the older name-based helpers are gone (generator
+version 21, so older made-up models are made again on the next build). The pipeline took on the plan's settings:
+planned measures and columns (a planned column is written with `PBIK_Planned`, like a planned measure), the layout's
+filter values and a table's `values`, `rows`, `rowsPerYear`, `trend`, `seasonality` and `monthEnd`, facts joined only
+through automatic date tables, and whole-year date ranges. Rules it gained, all by type, format or formula, never by
+name: a value the formulas compare a column with is kept at a realistic share beside neutral values of the same type
+(never every row; never a word in a number column); a date column whose format shows a time gets times of day; a
+query-loaded table on the many side only, with no numbers or dates of its own and no measure counting it, is a map (2
+rows per key of its lookup, said), not a fact; a fact short of the slicer floor grows straight to 3 x its one side's
+rows. Before building, the same named stops as `synth run` (a column whose type the script doesn't give; keys joined
+across types), and after it the same invariants, each naming the table and column. `synth slice-check` checks as if
+the date box were ticked when the script leaves it open, and says so. The kit's own date table (route C) works out
+Year, Month No, Month and Month Start from the date by formula.
 
 v1.13.16 (the independent review's five points): `synth run --layout` never changes a file outside the project (a
 layout from outside is copied to design/specs/synth-layout.json and the run works on the copy; the visual map is
@@ -912,7 +933,11 @@ measures filter on (`"Y"`, `"Drug"`) appear in realistic shares, option tables g
 (tools/pbik/rules/labels.json; anything that looks personal is refused), years are real years and date ID columns
 yyyymmdd numbers.
 
-### `synth check [--layout layout.json] [--root .] [--force]`
+### `synth check [--layout layout.json] [--root .] [--force]` (refuses since v1.13.17)
+
+v1.13.17: refuses and points to `synth run`, which checks every measure in Desktop on the rows it made. What
+follows is the older local check, kept as history; the checks it ran on the rows (selections, honest reasons) run
+inside the build step's write and in `synth slice-check`, on the one-run pipeline's rows.
 
 Runs every measure the report uses against the made-up model on this machine (pbikit/daxeval.py: filter context,
 relationships both ways and USERELATIONSHIP, time intelligence, the common functions). A blank or failing measure is
@@ -928,7 +953,12 @@ skipped is never read as blank. Never silent: a measure still without a value af
 the made-up model approval window ("2 measures may show blank: X, Y. Reason: ..."; also "may not work" and "couldn't be
 checked here"), so the person decides there, not later.
 
-### `synth make [--layout layout.json] [--name <Name>] [--root .] [--force]`
+### `synth make [--layout layout.json] [--name <Name>] [--root .] [--force]` (refuses since v1.13.17)
+
+v1.13.17: refuses (exit 2) and points to `synth run`: "make the made-up model" is
+`pbik synth run <model script> --layout <layout> --name <Report>`. The older one-step route filled a date table's
+year, month and day columns by their names; no route does now. What follows is the older route, kept as history
+(the engine dependency map, the cache and the limits are still used by the one run's slice).
 
 v1.13.7. The whole made-up model step as one command: slice, check and fix, then (with `--name` and an approved
 contract) write `<Name>.SemanticModel` once, from the fixed values. The agent reads only its result: one line
@@ -949,7 +979,7 @@ is blank, fails, wasn't checked or a limit was reached.
   only when what it is made from changed.
 - **Hard limits.** At most 3 automatic fix rounds, a 5-minute cap on the whole step, and a cap of 3,000 selection
   combinations per measure. A limit reached stops the step and is listed with what's left; it never loops.
-- **Cost log.** Every pbik command's line in `.pbik/log.jsonl` has the seconds it took; `synth make` adds tables,
+- **Cost log.** Every pbik command's line in `.pbik/log.jsonl` has the seconds it took; `synth run` adds tables,
   relationships, measures OK / blank / error / not checked, reused, how dependencies were read, and limits reached.
 - **Honest reasons.** A blank measure names its cause only when the rows show it (a filter value no row has, a table
   with no rows, a limit far outside the column's made-up values); otherwise "cause couldn't be determined".

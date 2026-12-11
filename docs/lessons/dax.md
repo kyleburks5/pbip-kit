@@ -22,7 +22,7 @@ docs/lessons/README.md.
 | D-13 | The made-up model copies every property as written and is approved only if it l… | pbikit/synthprops.py (EXCEPTIONS); synthload (cross_type, estimate, counts_line); synth.approve and the window (no Yes while it won't load); tests/test_v11312.py, test_v11313.py, test_v11314.py |
 | D-14 | Automatic date tables become one hidden date table per date column a visual uses | the mirror check (the join must be datePartOnly); tests/test_v11311.py |
 | D-15 | A measures-only table gets one hidden placeholder column and no rows | the mirror check (the placeholder is the only extra column allowed); tests/test_v11311.py |
-| D-16 | A calculated lookup with an extra row holds each member once | `pbik synth make` (the rename is said; the selections check picks both); tests/test_v11311.py |
+| D-16 | A calculated lookup with an extra row holds each member once | `pbik synth run` (the rename is said; the selections check picks both); tests/test_v11311.py |
 | D-17 | The mirror check compares every property against the model script | pbikit/synthmirror.py after generate, make and verify; tests/test_v11312.py (any one property removed is named) |
 <!-- /lessons:index -->
 
@@ -135,7 +135,7 @@ docs/lessons/README.md.
 ## D-16 A calculated lookup with an extra row holds each member once
 - **Rule:** A lookup built from the fact plus an extra row ("Others") keeps its DAX; a fact member with the same name is renamed, and the measure check runs with a member picked and with the extra row picked.
 - **Why:** a member named like the extra row would be written twice, and the extra row's measure is checked only when it's picked.
-- **Enforced by:** `pbik synth make` (the rename is said; the selections check picks both); tests/test_v11311.py
+- **Enforced by:** `pbik synth run` (the rename is said; the selections check picks both); tests/test_v11311.py
 - **Source:** v1.13.11 fixture E, Desktop 2026-12-08
 
 ## D-17 The mirror check compares every property against the model script

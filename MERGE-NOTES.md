@@ -368,6 +368,102 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
 
+## v1.13.17 (pbik 0.47.0): one route for made-up models
+
+A general core change, proven on made-up fixtures (generic names, no real data), the new tests shown failing first on
+v1.13.16.
+
+**Changed**
+- One route: every made-up model's rows come from the one-run pipeline (synthpipe.build), whichever step writes it:
+  `pbik synth run`, `pbik build` keeping the model up to date with the plan, go-live prep, model packs, the slice
+  check and the measure and load checks. `pbik synth make`, `synth generate` and `synth check` refuse (exit 2) and
+  point to `pbik synth run`.
+- No route fills a column from its name. The older name-based helpers are gone (a date table's year, month and day
+  columns by name, yyyymmdd keys by name, labels picked by a column's name). Generator version 21: a made-up model
+  made by an older kit is made again on the next build.
+- The instructions, the Copilot copy, the main flow's build step and the pbik guide name `pbik synth run` for
+  "make the made-up model".
+- The kit's own date table (route C) works out Year, Month No, Month and Month Start from the date by formula.
+
+**The pipeline took on the plan's settings** (all by type, format or formula, never by name)
+- Planned measures and columns (a planned column carries `PBIK_Planned`, like a planned measure), the layout's filter
+  values, a table's `values`, `rows`, `rowsPerYear`, `trend`, `seasonality` and `monthEnd`, facts joined only through
+  automatic date tables, and whole-year date ranges.
+- A value the formulas compare a column with ("Drug") is kept at a realistic share beside neutral values of the same
+  type, never on every row, and never a word in a number column.
+- A date column whose format shows a time gets times of day.
+- A query-loaded table on the many side only, with no numbers or dates of its own and no measure counting it, is a
+  map (2 rows per key of its lookup, said), not a fact.
+- A fact short of the slicer floor grows straight to 3 x its one side's rows.
+- The same named stops as `synth run` before building (a column whose type the script doesn't give; keys joined
+  across types) and the same invariants after it, naming the table and column.
+- The slice check checks as if the date box were ticked when the script leaves it open, and says so; the approval
+  window still asks.
+
+**Test runner**: the v1.13.16 suite and the new v1.13.17 suite are in the runner; a test fails if any test file is
+missing from it; the log names every skipped test with its reason.
+
+**Fixtures corrected** (they held what Desktop refuses, which the older route let through): a calculated table's
+column sources written as Desktop writes them (`[Name]`, or `Table[Column]` for a column taken as is), a date table
+with a real formula, a declared type that matches its DATATABLE.
+
+**Older tests changed** (for a reviewer; each in tools/pbik/tests/)
+- Checked name-based behaviour (rewritten to check what holds without names, or retired with the helper):
+  - test_v1139 A1 `test_month_end_id_keys_are_yyyymmdd_on_both_sides`: now
+    `test_month_end_id_keys_are_unique_and_found_never_read_from_the_name`.
+  - test_v1139 A1 `test_the_type_decides_never_the_name`: retired (date_part, is_date_id, id_day are gone;
+    test_v11317 checks they're gone).
+  - test_v1139 A2 `test_a_daily_id_key_is_unique`: unique and found; no longer one row per day or a day of month
+    because of the name.
+  - test_v1139 A4 `test_year_is_the_dates_year_even_with_a_fixed_year_list`: now
+    `test_the_plans_year_values_are_in_the_rows`.
+  - test_v1139 A4 `test_disconnected_year_table_has_each_year_once`: now `test_disconnected_year_table_is_whole_numbers`.
+  - test_v1135 `test_years_and_date_ids`: DateKey is a unique key (not yyyymmdd by name); Year comes from the ticked
+    date box, which the fixture's approval (`made_up`) now records, as a person would.
+  - test_v1135 `test_option_tables_get_real_labels`: the formulas' labels are present with one label per ID (no label
+    list picked by a column's name; group labels need not be unique).
+  - test_v1135 `test_values_present_in_realistic_shares`: "Y" at a realistic share beside other values (no "N"
+    guessed from it).
+  - test_v111 `test_month_number_is_no_id`: retired (consistent_rows is gone).
+  - test_v1137 `test_model_rules`: the check that fact date keys are yyyymmdd numbers is removed (the relationship
+    check in the same test still finds every key).
+- Fixture Desktop refuses (corrected; the tests themselves unchanged unless named):
+  - synth_sample Calendar.tmdl: a calculated table's column sources as `[Date]`, `[Year]`, ... (synth, bind, live,
+    v112, walkthrough).
+  - big_model.py: the calendar's column sources the same way (live, phase1).
+  - synth_11314/fixtures.py: group_join and cross_join columns taken as is written `Table[Column]` (v11314).
+  - test_v111 `_desk_project`: the date table's formula named a table that doesn't exist (now a CALENDAR formula),
+    and Channel[SLA Days] was declared text while its DATATABLE makes whole numbers (now whole number);
+    `test_ensure_makes_then_keeps_the_model` expects the kept CALENDAR formula and any ID, not 1000 and up.
+- Other (older-route behaviour the one route replaces):
+  - test_v1137 `test_make_is_one_command_with_one_short_line`: `synth make` refuses (exit 2) and points to `synth run`.
+  - test_v1135 `test_blank_measure_fixed_before_approval`: "Drug" is kept from the start, so no later fix is needed.
+  - test_v1139 A5 `test_a_model_desktop_would_refuse_is_never_written` and `test_the_check_runs_before_approval_and_is_said`:
+    now `test_a_repeated_plan_value_never_repeats_a_key` (a repeated plan value can no longer make a duplicate key).
+  - test_v1139 B6 `test_a_dax_table_over_the_cap_is_refused_by_name`: now `test_a_dax_table_stays_within_the_ceiling`
+    (`maxTableRows` gave way to the pipeline's ceiling, which shrinks instead of refusing).
+  - test_v1139 B6 `test_estimates`: expected sizes from the made-up row counts, not fixed numbers.
+  - test_v1139 B7 `test_default_rows_per_year`: sets rowsPerYear (the pipeline's default fact is 3,000 rows).
+  - test_v11311 `test_a_type_that_cant_be_found_stops_and_names_the_column` and `test_never_text_by_default`: the
+    named stop comes at approval, before building, instead of at the slice.
+  - test_v11314 `test_three_errors_are_listed_together`: now `test_the_hard_error_is_listed_and_the_others_never_happen`
+    (an oversized DAX table is shrunk and a word never reaches a number column, so one error is left);
+    `test_nothing_is_written` (the writer refuses), `test_approve_refuses_when_the_model_wont_load` and
+    `test_the_window_offers_no_yes` expect that one problem.
+
+**Known issues** (docs/design/synth-features.md)
+- The kit can't close Desktop after a run: close it yourself (File > Close, Don't save) before the next run.
+- A lookup table may be shrunk when it didn't need to be (cause not pinned down yet).
+- A DAX table that groups a fact and then joins row by row is built by the kit's own evaluator before it is shrunk
+  to the ceiling: slow on big inputs (minutes). Unchanged from v1.13.15; now also on the build step.
+
+**Copilot**: CLAUDE.md and the main flow changed; the Copilot copy is synced (`python tools/copilot/sync.py`).
+
+**At work after the import**: a made-up model made by v1.13.16 or older is made again on the next build (generator
+version 21). Run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: 34 suites and the regression suite (5 of 5 golden builds unchanged); 2 skipped, each named in the log (the missing-bridge test while Desktop was open; the installed-Node test, which needs PBIK_REAL_MACHINE=1). New suite v11317 (one route, the runner, the docs), shown failing first on v1.13.16 (13 of 13). The kit suite's version check reads the core manifest, so it passes once the core is released. Desktop 2.160.1233.0: the small star by `pbik synth run`, one run, approved in the window: 84 s, first open 25 s, 4 relationships with every key found, 4 measures valued, 2 of 2 slicers change a number.
+
 ## v1.13.16 (pbik 0.46.0): the independent review's five points
 
 A general core fix, proven on made-up fixtures (generic names, no real data), each shown failing first, then the three

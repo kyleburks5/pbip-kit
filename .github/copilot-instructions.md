@@ -63,8 +63,8 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
 - Self-help: "continue my report" `pbik continue`; "something's wrong" `pbik diagnose`, then the `pbik fix <what>` it
   names; "what went wrong?" `pbik went-wrong`; "check my report" `pbik health`; "check slice <script> for <measures or
   wireframe>" `pbik synth slice-check <script> --measures ...` (or `--wireframe`); "make the made-up model"
-  `pbik synth make --layout <layout> --name <Report>` (one step: read only its result lines, never step through the
-  DAX yourself); "report a problem"
+  `pbik synth run <model script> --layout <layout> --name <Report>` (the one run: read only its result lines, never
+  step through the DAX yourself; the older make, generate and check commands refuse); "report a problem"
   `pbik problem-report`; "show my versions" `pbik versions`; "go back to <time>" `pbik versions back <time>`;
   "undo the last build" `pbik versions undo-build`; "update framework" `pbik update apply` (never mid-build);
   "refresh project" `pbik project refresh` (an older project uses the installed kit; nothing deleted). A fix

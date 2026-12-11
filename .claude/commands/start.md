@@ -96,9 +96,12 @@ what the person approved changed (which visuals, what they show, where they sit)
 after the OK (a taller slicer, number formats, column widths, a legend) need no new OK, so never stop for them in a
 quick build; list them in the result. If it fails, show the plan again. Then, as /theme, /build, /review and /fix
 do (their files say how), with a check after each step and one fix and recheck when a check fails:
-- theme (the colours: every build applies the project's theme, and the plan names it); build (`pbik build "<report
-  name from pbik project name>" design/specs/layout.json`: the first build makes a clean, empty report folder itself; never copy another
-  report); checks (`pbik validate`, audit_layout.py, audit_ids.py). Build, checks and the final score mark their
+- theme (the colours: every build applies the project's theme, and the plan names it); the made-up model, when the
+  report runs on one (v1.13.17, the one route): `pbik synth run <the model script from pbik model intake> --layout
+  design/specs/layout.json --name "<report name from pbik project name>"` (the one run: build, checks, the approval
+  window, write, report, open, Desktop check; say its summary lines; the older make, generate and check commands
+  refuse); build (`pbik build "<report name from pbik project name>" design/specs/layout.json`: the first build makes
+  a clean, empty report folder itself; never copy another report); checks (`pbik validate`, audit_layout.py, audit_ids.py). Build, checks and the final score mark their
   stages in the status file themselves;
 - before screenshots: open the report in Desktop (`pbik desktop open`: it waits until Desktop answers, saying "still
   opening" meanwhile; it never opens a second window: when another Desktop window is open it asks the person to close
@@ -119,8 +122,8 @@ do (their files say how), with a check after each step and one fix and recheck w
   when they ask.
 - The kit does these itself, without asking: months sort by month number (the made-up model gets the sort-by column;
   a live model: say why not and give the Desktop clicks), number columns' headers right-aligned, thousands
-  separators in the made-up model's number formats. `pbik build` makes or updates the made-up model from the plan
-  first (new fields, planned measures and columns; never the person's own model), keeping the labels an option table
+  separators in the made-up model's number formats. `pbik build` keeps the made-up model up to date with the plan
+  through the same one-run pipeline as `pbik synth run`, first (new fields, planned measures and columns; never the person's own model), keeping the labels an option table
   writes in its DAX (pickers, field parameters) and filling a calculated date table from the date range; say "made"
   or "updated" in the result when it does. Polish (before the plan picture) adds a Back button to each drill-through
   header, gives side-by-side pickers one row count, compares a card that has only a target with last year (the
