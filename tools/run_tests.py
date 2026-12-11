@@ -12,7 +12,7 @@ Suites: pbik, synth, bind and live (synthetic to live and back), layout (KPI car
 Exit 1 if any suite fails. Run it after every pbik change; run --regression also after every Desktop update
 (README "Regression suite").
 """
-import argparse, fnmatch, os, pathlib, subprocess, sys, tempfile, time
+import argparse, fnmatch, os, pathlib, re, subprocess, sys, tempfile, time
 
 # v1.12.3: every suite runs with its own pbik home, never this machine's settings (target Desktop, preview visuals)
 os.environ.setdefault("PBIK_HOME", tempfile.mkdtemp(prefix="pbik_home_"))
@@ -48,7 +48,8 @@ SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests
           ("v1139", "tools/pbik/tests/test_v1139.py"), ("v11311", "tools/pbik/tests/test_v11311.py"),
           ("v11312", "tools/pbik/tests/test_v11312.py"), ("v11313", "tools/pbik/tests/test_v11313.py"),
           ("v11314", "tools/pbik/tests/test_v11314.py"),
-          ("v11315", "tools/pbik/tests/test_v11315.py"),
+          ("v11315", "tools/pbik/tests/test_v11315.py"), ("v11316", "tools/pbik/tests/test_v11316.py"),
+          ("v11317", "tools/pbik/tests/test_v11317.py"),
           ("encoding", "tools/pbik/tests/test_encoding.py"),
           ("kit", "tools/tests/test_kit.py")]
 
@@ -89,7 +90,8 @@ RELATED = [("tools/run_tests.py", ALL),
            ("tools/pbik/pbikit/steps.py", ["phase1", "live"]), ("tools/pbik/rules/*", ["phase1", "synth"]),
            ("tools/usage.py", ["phase1"]), ("tools/hooks/*", ["phase1", "v17"]), (".vscode/*", ["phase1", "kit"]),
            ("docs/PLAIN-WORDS.md", ["phase1", "v17", "kit"]), ("tools/pbik/tests/synth_sample/*", ["synth", "bind"]),
-           ("tools/pbik/pbikit/synth*.py", ["synth", "bind", "v1135", "v1136", "v1137", "v1139"]), ("tools/pbik/pbikit/packs.py", ["synth", "v1135"]),
+           ("tools/pbik/pbikit/synth*.py", ["synth", "bind", "v1135", "v1136", "v1137", "v1139", "v11315", "v11316",
+                                            "v11317"]), ("tools/pbik/pbikit/packs.py", ["synth", "v1135", "v11317"]),
            ("tools/pbik/pbikit/daxeval.py", ["v1135", "v1136", "v1137", "v1139", "synth"]), ("tools/pbik/pbikit/enginedeps.*", ["v1137", "v1136", "v1139"]), ("tools/pbik/tests/test_v1135.py", ["v1135", "v1136"]),
            ("tools/pbik/tests/test_v1136.py", ["v1136", "v1137"]), ("tools/pbik/tests/test_v1137.py", ["v1137"]), ("tools/pbik/tests/test_v1139.py", ["v1139"]),
            ("tools/pbik/tests/synth_1139/*", ["v1139"]),
@@ -109,6 +111,8 @@ RELATED = [("tools/run_tests.py", ALL),
            ("layers/*", ["layers", "kit"] + [n for n, _ in SUITES if n.startswith("layer:")]),
            ("core-manifest.json", ["kit"]), ("tools/pbik/pbikit/harvestclean.py", ["harvest", "pbik"]),
            ("tools/pbik/tests/test_harvestclean.py", ["harvest"]), ("tools/pbik/pbikit/namenew.py", ["pbik"]),
+           ("tools/pbik/tests/test_v11316.py", ["v11316"]), ("tools/pbik/tests/test_v11317.py", ["v11317"]),
+           ("tools/pbik/tests/synth_11315/*", ["v11315", "v11316"]),
            ("tools/pbik/*", PBIK_CORE + ["patterns", "wireframe", "design"]),
            ("tools/patterns/*", ["patterns"]), ("tools/fixtures/*", ["pbik", "patterns"]),
            ("tools/regression/*", []),
@@ -173,20 +177,59 @@ def main(argv=None):
     if not runs:
         print("nothing to run")
         return 0
-    failed = []
+    failed, skipped_all = [], []
     for name, cmd in runs:
-        t = time.time()
-        env = {**os.environ, "PBIK_LAYER": ACTIVE_LAYER} if name.startswith("layer:") else None
-        r = subprocess.run(cmd, cwd=KIT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
-                           stdin=subprocess.DEVNULL)
-        out = (r.stdout + r.stderr).strip().splitlines()
-        tail = [x for x in out if x.startswith(("Ran ", "OK", "FAILED", "ok ", "FAIL ")) or "case(s) unchanged" in x]
-        print(f"{'ok  ' if r.returncode == 0 else 'FAIL'} {name:11} {time.time() - t:5.0f}s  {' | '.join(tail[-3:])}")
-        if r.returncode:
+        r = run_suite(name, cmd)
+        print(r["lines"][0] if r["lines"] else name)
+        for x in r["lines"][1:]:
+            print(x)
+        skipped_all += [(name, s) for s in r["skips"]]
+        if not r["ok"]:
             failed.append(name)
-            print("\n".join("     " + x for x in out[-40:]))
-    print(f"\n{len(runs) - len(failed)} of {len(runs)} suite(s) passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
+    print(f"\n{len(runs) - len(failed)} of {len(runs)} suite(s) passed" + (f"; failed: {', '.join(failed)}" if failed else "")
+          + f"; {len(skipped_all)} test(s) skipped" + (" (each named above with its reason)" if skipped_all else ""))
     return 1 if failed else 0
+
+
+SKIP_RE = re.compile(r"\.\.\. skipped (['\"])(.*)\1\s*$")
+TEST_RE = re.compile(r"^(test\w*) \(([\w.]+)\)")
+
+
+def skips(lines):
+    """v1.13.17: [(test, class, reason)] for every skipped test in a suite's verbose (-v) output. A test with a
+    docstring prints its id on one line and "... skipped 'reason'" on the next."""
+    out, last = [], None
+    for x in lines:
+        m = TEST_RE.match(x)
+        if m:
+            parts = m.group(2).split(".")
+            if len(parts) > 1 and parts[-1] == m.group(1):      # Python 3.11+: (module.Class.test_name)
+                parts = parts[:-1]
+            last = (m.group(1), parts[-1])
+        s = SKIP_RE.search(x)
+        if s and last:
+            out.append((last[0], last[1], s.group(2)))
+            last = None
+    return out
+
+
+def run_suite(name, cmd):
+    """Run one suite: {ok, skips, lines}. The first line is the suite's result; then one line per skipped test with
+    its reason (v1.13.17), and the last 40 lines of a failing suite's output."""
+    t = time.time()
+    if name != "regression" and str(cmd[-1]).endswith(".py"):
+        cmd = list(cmd) + ["-v"]                          # unittest's verbose output names each skip and its reason
+    env = {**os.environ, "PBIK_LAYER": ACTIVE_LAYER} if name.startswith("layer:") else None
+    r = subprocess.run(cmd, cwd=KIT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                       stdin=subprocess.DEVNULL)
+    out = (r.stdout + r.stderr).strip().splitlines()
+    tail = [x for x in out if x.startswith(("Ran ", "OK", "FAILED", "ok ", "FAIL ")) or "case(s) unchanged" in x]
+    sk = skips(out)
+    lines = [f"{'ok  ' if r.returncode == 0 else 'FAIL'} {name:11} {time.time() - t:5.0f}s  {' | '.join(tail[-3:])}"]
+    lines += [f"     skipped: {test} ({cls}): {why}" for test, cls, why in sk]
+    if r.returncode:
+        lines += ["     " + x for x in out[-40:]]
+    return {"ok": r.returncode == 0, "skips": sk, "lines": lines}
 
 
 if __name__ == "__main__":
