@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.18
+# Merge notes: v1.5 to v1.13.19
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,74 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.19 (pbik 0.49.0): what a work collect-all found
+
+A general core change, proven on made-up shapes (generic names, no real data), the new tests shown failing first on
+v1.13.18 (32 of the first 34 fail there; the 2 that pass check that a real leaked name or text is still caught).
+
+**Changed**
+- An incremental-refresh fact (a basic policy, a rolling window, a source that reads RangeStart / RangeEnd, turns
+  them into date text and sends a native query; TMDL or model.bim) is an ordinary query-loaded table: made-up rows
+  within the ceiling, one plain partition, the policy and its range partitions never copied. The approval window
+  says "refresh policy not copied: N tables", like the data-source links; the RangeStart / RangeEnd expressions are
+  left out.
+- A column with no stated type takes the type of the column or value it comes from, before the first check
+  (pbikit/synthtypes.py, from the formula's parse): a field parameter's table constructor (label text, fields text
+  as Desktop writes them, order whole number), SELECTCOLUMNS over GENERATEALL of SUMMARIZECOLUMNS with a named-step
+  join (sums decimal, the key text from the typed-in map), display rows from a UNION of two CROSSJOINs (the first
+  branch's columns, widened by the second; DATATABLE's stated types), and a calculated column (a whole number times
+  100 plus a month number is a whole number). A type that truly can't be worked out still stops, named.
+- Columns beside dates, on any table with a date column (not only a marked date table, never by a name): each
+  whole-number or text column something reads (a measure, a DAX table, a sort-by, a relationship, a visual) is one
+  row in the approval window, left as is unless the person picks a part of a date column they choose: year, month
+  number, quarter, day of month, year-month number (yyyymm), date as number (yyyymmdd); month name for text. A
+  calculated column that combines the column with a date part is shown as a hint ("year of Month End: Month Sort
+  multiplies it by 100 and adds the month of Month End"), never picked for the person. Unread columns are left as is
+  and counted. Picks are recorded as part and date column (`year@Month End`); date keys are spread over the dates so
+  a month table's years cover the range. Generator version 23.
+- The name-free twin's check compares whole names as names, texts and numbers in their own positions; a DAX function
+  call is never a name, and the twin's generic labels never reuse a number the script writes. "Field 0032" beside a
+  literal 32, or a column named like a DAX function, is no longer a false alarm; a leaked name, number or text is
+  still caught, also in a comment or description line.
+- When the approval window finds a problem in the rows step, the stop report lists it too, with the same count.
+- `synth run --collect-all` reaches every stage: mirror check, bind map, the report build (in the diagnostic
+  folder; a visual the build refuses is left out and listed), Desktop open and the slicer checks. A column with no
+  type gets a labelled stand-in type (text) so later stages run, and is listed once. The summary says "Stages: N of
+  M ran" with each skipped stage and why; the diagnostic Desktop window is closed when the run opened it and nothing
+  in it changed.
+- Found in the Desktop acceptance runs and fixed: the approval window's lists changed their pick when the mouse
+  wheel scrolled the rows over them (a year pick became a month number); the lists now ignore the wheel and the rows
+  scroll instead. The run's wait read the window's answer while it was being written (empty) and stopped with a
+  JSON error; it now looks again until the answer is whole.
+
+**Desktop check** (2.160.1233.0): the large model with every new shape (141 tables, 441 relationships, 1,049
+measures, 16 incremental-refresh facts, a field parameter, a summarised table, a display-rows table, a month table
+and a reporting-period table not marked as date tables, a year slicer on the month table's year).
+`pbik synth run --collect-all`: diagnostic clean, 12 of 12 stages ran, the diagnostic window closed. `pbik synth
+run`: done in one run, 409 s, no stops, first open 74 s (a warning over the 60 s target), 140 tables match the build,
+441 relationships with every key found, 1,047 measures valued, 2 couldn't be checked with nothing picked, 0 fail; 45
+slicers: 42 change a number, 3 have no measure on their page that depends on them. The window asked only about the
+10 read columns beside dates (61 unread, counted); the person picked Month List[Year] = year of Month End (and the
+date table's Year = year): the year slicer's column holds 2020-2025, and on all 24 month rows the year equals the year
+of the month end and the yyyymm column (Month Sort) agrees with it. The 16 refresh facts were written with one plain
+partition each and no policy. Small star (5 tables, 129 s, first open 24 s) and wide snowflake (26 tables, 110 s,
+first open 23 s): no stops, every key found, every measure valued, every slicer changes a number.
+
+**Older tests changed** (for a reviewer; each in tools/pbik/tests/)
+- test_v11311 `test_a_type_that_cant_be_found_stops_and_names_the_column` and `test_never_text_by_default`: their
+  column was `SELECTEDVALUE ( [Date] )`, which now takes the date column's type; it is now a number on one branch and
+  text on the other, a type that truly can't be worked out. Same checks.
+- test_v11318 `days_model`: the fixture's fact reads each date-table column with a measure, because a column nothing
+  reads is now counted, not asked; `test_no_evidence_...` expects the two new options (yyyymm, yyyymmdd).
+- The window's older test stand-ins (test_live, test_phase1) are unchanged: the run gives a stand-in without the date
+  rows argument its details again.
+
+**Test runner**: the new v1.13.19 suite is in the runner.
+
+**At work after the import**: run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: 37 suites and the regression suite (5 of 5 golden builds unchanged); skipped tests each named in the log.
 
 ## v1.13.18 (pbik 0.48.0): the v1.13.17 review's four points
 
