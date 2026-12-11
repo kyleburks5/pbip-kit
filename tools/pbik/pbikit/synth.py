@@ -25,6 +25,24 @@ class ContractError(Exception):
     pass
 
 
+class HardErrors(ContractError):
+    """v1.13.18: every hard error the made-up rows would have, found together: `errors` (plain lines, the table and
+    column named) and `kinds` ({kind: count}, synthload.KIND_WORDS), so none is found only after another is fixed."""
+
+    def __init__(self, errors, kinds):
+        from .synthload import counts_line
+        self.errors, self.kinds = list(errors), dict(kinds)
+        super().__init__(counts_line(self.errors, self.kinds) + ": "
+                         + "; ".join(f"{k}) {x}" for k, x in enumerate(self.errors, 1)))
+
+
+def errors_of(e):
+    """{errors, kinds} of a ContractError: every hard error for HardErrors, else its one line."""
+    if isinstance(e, HardErrors):
+        return {"errors": list(e.errors), "kinds": dict(e.kinds)}
+    return {"errors": [str(e)], "kinds": {}}
+
+
 def specs(root):
     return pathlib.Path(root) / SPECS
 
@@ -858,9 +876,8 @@ def approve(root, by, ask=None, cfile=None, out=print):
     DC.confirm(f"Approve this contract as {st['by']}?", c["model"], ask)
     for hook in extra:
         hook()
-    from . import synthdates as SD                   # v1.13.16: no answer given is the default, recorded: no
-    if SD.question(c) and SD.chosen(c) is None:
-        SD.record(c, False)
+    # v1.13.18: a date table's columns stay as they are unless the person picked a part in the window (recorded in
+    # the contract before this approval, so the approval covers each pick)
     c["approval"] = dict(st, hash=content_hash(c))
     write_json(cfile, c)
     if cfile == specs(root) / "contract.json":       # v1.13.9: kept, to say what changes before the next approval

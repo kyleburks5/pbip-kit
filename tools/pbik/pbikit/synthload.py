@@ -377,7 +377,8 @@ KIND_WORDS = {"across": ("join across types", "joins across types"), "size": ("t
               "sort": ("label with more than one sort value", "labels with more than one sort value"),
               "repeated": ("repeated lookup key", "repeated lookup keys"), "blank": ("blank lookup key",
               "blank lookup keys"), "missing": ("key not found", "keys not found"),
-              "rows": ("table with uneven columns", "tables with uneven columns")}
+              "rows": ("table with uneven columns", "tables with uneven columns"),
+              "notype": ("column with no type", "columns with no type")}
 
 
 def counts_line(errors, kinds=None):

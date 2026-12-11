@@ -415,7 +415,8 @@ $text = [IO.File]::ReadAllText($args[1])
 $withCode = ($args[2] -eq 'code')
 $blocked = ($args[2] -eq 'blocked')
 $details = if ($args.Count -gt 3 -and $args[3]) { [IO.File]::ReadAllText($args[3]) } else { '' }
-$choice = if ($args.Count -gt 4 -and $args[4]) { [IO.File]::ReadAllText($args[4]) } else { '' }
+$rowsFile = if ($args.Count -gt 4 -and $args[4]) { $args[4] } else { '' }
+$picksFile = if ($args.Count -gt 5 -and $args[5]) { $args[5] } else { '' }
 Add-Type -Namespace PbikWin -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
@@ -441,7 +442,7 @@ $sd.Visible = [bool]$details
 $sd.Add_Click({
   if ($dt.Visible) { $dt.Visible = $false; $sd.Text = 'Show details'; $f.Height -= 260
     foreach ($c in @($l, $pic, $box, $msg, $y, $n)) { $c.Top -= 260 } }
-  else { $dt.SetBounds(16, 312, 732, 250); $dt.Visible = $true; $sd.Text = 'Hide details'; $f.Height += 260
+  else { $dt.SetBounds(16, 312 + $script:ph, 732, 250); $dt.Visible = $true; $sd.Text = 'Hide details'; $f.Height += 260
     foreach ($c in @($l, $pic, $box, $msg, $y, $n)) { $c.Top += 260 } }
 })
 $l = New-Object Windows.Forms.Label
@@ -467,16 +468,42 @@ $box.Font = New-Object Drawing.Font('Consolas', 16); $box.CharacterCasing = 'Upp
 $msg = New-Object Windows.Forms.Label; $msg.SetBounds(392, 366, 356, 22); $msg.ForeColor = [Drawing.Color]::DarkRed
 $y = New-Object Windows.Forms.Button; $y.Text = 'Yes'; $y.SetBounds(476, 430, 132, 34)
 $n = New-Object Windows.Forms.Button; $n.Text = 'No (cancel)'; $n.SetBounds(620, 430, 128, 34)
-# v1.13.16: one grouped choice, one click, no code of its own; unticked by default (the answer is "no")
-$fill = New-Object Windows.Forms.CheckBox; $fill.Text = $choice; $fill.AutoSize = $false
-$fill.SetBounds(170, 268, 578, 44); $fill.Font = New-Object Drawing.Font('Segoe UI', 9)
-$fill.Checked = $false; $fill.Visible = [bool]$choice
+# v1.13.18: one row per date-table column: a list for each open column (default: leave as is), the reason for each
+# column the script decides; nothing is filled unless the person picks it
+$script:ph = 0; $combos = @()
+$panel = New-Object Windows.Forms.Panel; $panel.AutoScroll = $true; $panel.BorderStyle = 'FixedSingle'
+if ($rowsFile -and -not $blocked) {
+  $i = 0
+  foreach ($ln in [IO.File]::ReadAllLines($rowsFile)) {
+    if (-not $ln) { continue }
+    $p = $ln -split "`t"
+    $lab = New-Object Windows.Forms.Label; $lab.Font = New-Object Drawing.Font('Segoe UI', 9)
+    if ($p[0] -eq 'open') {
+      $lab.Text = $p[2]; $lab.SetBounds(6, 6 + 30 * $i, 330, 24)
+      $cb = New-Object Windows.Forms.ComboBox; $cb.DropDownStyle = 'DropDownList'; $cb.SetBounds(340, 4 + 30 * $i, 360, 24)
+      $cb.AccessibleName = $p[2]; $vals = @()
+      foreach ($o in ($p[3] -split ';')) { $kv = $o -split '=', 2; $vals += $kv[0]; [void]$cb.Items.Add($kv[1]) }
+      $cb.SelectedIndex = 0; $combos += ,@($p[1], $cb, $vals); $panel.Controls.AddRange(@($lab, $cb))
+    } else {
+      $lab.Text = $p[2]; $lab.SetBounds(6, 6 + 30 * $i, 700, 24); $panel.Controls.Add($lab)
+    }
+    $i++
+  }
+  $script:ph = [Math]::Min(30 * $i + 10, 220) + 8
+  $panel.SetBounds(16, 312, 732, $script:ph - 8)
+}
+function Save-Picks {
+  if (-not $picksFile) { return }
+  $out = @()
+  foreach ($c in $combos) { $v = $c[2][$c[1].SelectedIndex]; if ($v -ne 'leave') { $out += "$($c[0])`t$v" } }
+  [IO.File]::WriteAllLines($picksFile, [string[]]$out, (New-Object Text.UTF8Encoding $false))
+}
 $script:result = 1; $script:tries = 0
 $y.Add_Click({
   if ($blocked) { $script:result = 1; $f.Close(); return }
-  $ok = if ($fill.Checked) { 10 } else { 0 }
-  if (-not $withCode) { $script:result = $ok; $f.Close(); return }
-  if ($box.Text.Trim().ToUpper() -eq $code) { $script:result = $ok; $f.Close() }
+  $ok = 0
+  if (-not $withCode) { Save-Picks; $script:result = $ok; $f.Close(); return }
+  if ($box.Text.Trim().ToUpper() -eq $code) { Save-Picks; $script:result = $ok; $f.Close() }
   else {
     $script:tries++
     if ($script:tries -ge 3) { $script:result = 2; $f.Close() }
@@ -487,10 +514,14 @@ $n.Add_Click({ $script:result = 1; $f.Close() })
 if ($blocked) { $l.Text = "This can't be approved yet: fix what's listed above first. Close changes nothing."
   $l.ForeColor = [Drawing.Color]::DarkRed; $n.Text = 'Close'; $y.Visible = $false; $y.Enabled = $false
   $f.Controls.AddRange(@($t, $sd, $dt, $l, $n)); $f.Height = 430; $n.Top = 344; $f.ActiveControl = $n }
-elseif ($withCode) { $f.Controls.AddRange(@($t, $sd, $dt, $fill, $l, $pic, $box, $msg, $y, $n)); $f.Height = 520
+elseif ($withCode) { $f.Controls.AddRange(@($t, $sd, $dt, $l, $pic, $box, $msg, $y, $n)); $f.Height = 520
   $f.ActiveControl = $box }
-else { $f.Controls.AddRange(@($t, $sd, $dt, $fill, $l, $y, $n)); $f.Height = 430; $y.Top = 344; $n.Top = 344
+else { $f.Controls.AddRange(@($t, $sd, $dt, $l, $y, $n)); $f.Height = 430; $y.Top = 344; $n.Top = 344
   $f.ActiveControl = $n }
+if ($script:ph -gt 0) {
+  foreach ($c in @($l, $pic, $box, $msg, $y, $n)) { $c.Top += $script:ph }
+  $f.Height += $script:ph; $f.Controls.Add($panel)
+}
 $f.CancelButton = $n
 # in front of every other window, even when opened from a background process (walkthrough fix 14)
 $f.Add_Shown({ $f.TopMost = $true; $f.Activate(); $f.BringToFront()
@@ -499,26 +530,50 @@ $f.Add_Shown({ $f.TopMost = $true; $f.Activate(); $f.BringToFront()
 [void]$f.ShowDialog()
 exit $script:result
 """
-ANSWERS = {0: "yes", 1: "no", 2: "code", 10: "yes+fill"}
-YES = ("yes", "yes+fill")
+ANSWERS = {0: "yes", 1: "no", 2: "code"}
+YES = ("yes",)
 
 
-def windows_dialog(title, text, code=False, details="", blocked=False, choice=None):  # noqa: C901
+def rows_text(choices):
+    """The date rows as the window script reads them: one tab-separated line each (open: field, label, value=words
+    options; decided: field, the label with its reason)."""
+    out = []
+    for r in choices or []:
+        clean = lambda s: str(s).replace("\t", " ").replace("\n", " ")       # noqa: E731
+        if r["decided"]:
+            out.append("\t".join(["decided", clean(r["field"]), clean(f"{r['label']} - {r['reason']}")]))
+        else:
+            out.append("\t".join(["open", clean(r["field"]), clean(r["label"]),
+                                  ";".join(f"{v}={w}" for v, w in r["options"])]))
+    return "\n".join(out)
+
+
+def windows_dialog(title, text, code=False, details="", blocked=False, choices=None):  # noqa: C901
     """The approval window: a plain Yes / No; with `code` (screen control active) "yes" only when the person typed
     the code shown in the picture and clicked Yes. "no" (No, or closed) or "code" (three wrong tries). `blocked`
-    (v1.13.14): no Yes at all, only Close; the answer is always "no"."""
+    (v1.13.14): no Yes at all, only Close; the answer is always "no". `choices` (v1.13.18): the date-table rows; on
+    Yes the answer is ("yes", {"Table[Column]": part}) with the person's picks (nothing for a column left as is)."""
     with tempfile.TemporaryDirectory() as d:
         script, body = pathlib.Path(d) / "gate.ps1", pathlib.Path(d) / "text.txt"
         more = pathlib.Path(d) / "details.txt"
         more.write_text((details or "").replace("\n", "\r\n"), encoding="utf-8-sig")
-        ask = pathlib.Path(d) / "choice.txt"
-        ask.write_text(choice or "", encoding="utf-8-sig")
+        rows, got = pathlib.Path(d) / "rows.txt", pathlib.Path(d) / "picks.txt"
+        rows.write_text(rows_text(choices), encoding="utf-8")
         script.write_text(DIALOG_PS, encoding="utf-8-sig")
         body.write_text(text.replace("\n", "\r\n"), encoding="utf-8-sig")
+        use = bool(choices) and not blocked
         r = subprocess.run(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(script),
                             title, str(body), "blocked" if blocked else "code" if code else "plain",
-                            str(more) if details else "", str(ask) if choice and not blocked else ""])
-    return "no" if blocked else ANSWERS.get(r.returncode, "no")
+                            str(more) if details else "", str(rows) if use else "", str(got) if use else ""])
+        ans = "no" if blocked else ANSWERS.get(r.returncode, "no")
+        if ans == "yes" and use:
+            picked = {}
+            for ln in (got.read_text(encoding="utf-8").splitlines() if got.exists() else []):
+                if "\t" in ln:
+                    f, v = ln.split("\t", 1)
+                    picked[f] = v.strip()
+            return ans, picked
+    return ans
 
 
 def _answer(x):
@@ -654,17 +709,24 @@ def run(gate, root=".", dialog=None, out=print, person=None):
         _result(root, gate, {"result": "declined", "why": why})
         out(f"Not approved: {why}. Nothing changed.")
         return "declined"
-    choice = None
-    if gate == "synth-approve":                          # v1.13.16: the one date-values choice, if there is one
+    choices, picked = None, {}
+    if gate == "synth-approve":                          # v1.13.18: one row per date-table column, each picked alone
         from . import synthdates as SD
-        choice = SD.question(read_json(specs(root) / "contract.json") or {})
+        cc_ = read_json(specs(root) / "contract.json") or {}
+        choices = SD.window_rows(cc_) or None
+        if choices:
+            doc = dict(doc, summary=doc["summary"] + "\n\nDate table columns (left as is unless you pick):\n"
+                       + "\n".join("  " + x for x in SD.lines(cc_)))
     _lock(gate, True)
     try:
         d = dialog or windows_dialog
         whole = window_text(gate, doc, extra)
         try:
-            ans = _answer(d(doc["task"], doc["summary"], code=code, details=extra, **({"choice": choice}
-                                                                                       if choice else {})))
+            raw = d(doc["task"], doc["summary"], code=code, details=extra, **({"choices": choices}
+                                                                              if choices else {}))
+            if isinstance(raw, tuple):                   # (answer, {"Table[Column]": part}) from the date rows
+                raw, picked = raw[0], dict(raw[1] or {})
+            ans = _answer(raw)
         except TypeError:                                       # an older stub: (title, text[, code])
             try:
                 ans = _answer(d(doc["task"], whole, code=code))
@@ -678,9 +740,9 @@ def run(gate, root=".", dialog=None, out=print, person=None):
         _result(root, gate, {"result": "declined", "why": why})
         out("Not approved: nothing changed." + (" (The code didn't match three times.)" if ans == "code" else ""))
         return "declined"
-    if choice:                                           # recorded in the contract first: the approval covers it
+    if choices and picked:                               # recorded in the contract first: the approval covers them
         cf = specs(root) / "contract.json"
-        write_json(cf, SD.record(read_json(cf), ans == "yes+fill"))
+        write_json(cf, SD.record_picks(read_json(cf), picked))
     by = approver(root)
     _result(root, gate, {"result": "applying", "by": by})
     try:

@@ -80,8 +80,8 @@ def blocking(root, c):
     """The run's invariant violations for contract `c`, or None when no run was made from it (the gate and approve
     use the older load check then)."""
     st = S.read_json(state_file(root))
-    h = S.content_hash(c)
-    if not st or (st.get("contractHash") != h and h not in (st.get("answerHashes") or [])):
+    hs = {S.content_hash(c), S.content_hash(SD.without_picks(c))}   # v1.13.18: before or after the window's picks
+    if not st or not (hs & ({st.get("contractHash")} | set(st.get("answerHashes") or []))):
         return None
     return {"errors": list(st.get("violations") or []), "kinds": dict(st.get("violationKinds") or {}),
             "lines": list(st.get("windowLines") or []), "diagnostic": bool(st.get("diagnostic"))}
@@ -219,18 +219,8 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         # ---------------------------------------------------------------- invariants
         def invariants():
             inv = IV.check(ctx["cm"], ctx["vals"], ctx["plan"])
-            also = []
-            if SD.question(c) and SD.chosen(c) is None:  # v1.13.16: both answers checked before the window opens
-                cf_ = SD.record(json.loads(json.dumps(c)), True)
-                vals_f, plan_f = SP.build(json.loads(json.dumps(cf_)), str(source), layout=lay, today=today,
-                                          engine=engine)
-                inv_f = IV.check(cf_, vals_f, plan_f)
-                seen = {(v["kind"], v["where"]) for v in inv["violations"]}
-                inv["violations"] += [dict(v, where=v["where"] + " (if the date columns are filled)")
-                                      for v in inv_f["violations"] if (v["kind"], v["where"]) not in seen]
-                ctx["fill"] = (cf_, vals_f, plan_f)
-                also = [S.content_hash(SD.record(json.loads(json.dumps(c)), x)) for x in (True, False)]
-            ctx["inv"] = inv
+            also = [S.content_hash(SD.without_picks(c))]   # v1.13.18: the window's picks change only the date
+            ctx["inv"] = inv                               # table's own open columns (checked again after it)
             _save_state(root, c, ctx, collect_all, also)
             for w in inv.get("warnings") or []:
                 res["warnings"].append({"kind": w["kind"], "rule": w["line"], "counts": {"keys": w["count"]},
@@ -254,12 +244,23 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                                             "model", "counts": {}}])
             return "approved"
         stage("approval", approval)
+        def date_picks():                                # v1.13.18: the person's picks: the rows made again with
+            c = S.read_json(S.specs(root) / "contract.json")   # them and every invariant checked again
+            got = SD.picks(c)
+            if not got:
+                return "none picked"
+            if got != SD.picks(ctx.get("cm") or {}):
+                cm = json.loads(json.dumps(c))
+                vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine)
+                inv = IV.check(cm, vals, plan)
+                if inv["violations"]:
+                    raise RunStop("date picks", [dict(v, counts={"count": v["count"]}) for v in inv["violations"]])
+                ctx.update(cm=cm, vals=vals, plan=plan, inv=inv)
+            res["lines"].append("The date table's columns were filled as you picked: "
+                                + "; ".join(f"{f} {SD.PART_WORDS[p]}" for f, p in got.items()) + ".")
+            return "done"
         if not collect_all:
-            c = S.read_json(S.specs(root) / "contract.json")
-            if SD.chosen(c) == SD.CHOICE_FILL and SD.chosen(ctx.get("cm") or {}) != SD.CHOICE_FILL and "fill" in ctx:
-                ctx["cm"], ctx["vals"], ctx["plan"] = ctx["fill"]   # the answer's rows, checked before the window
-                res["lines"].append("The date table's whole-number columns were filled from the date (your answer "
-                                    "in the approval window).")
+            stage("date picks", date_picks)
 
         # ---------------------------------------------------------------- write
         def write():
@@ -425,9 +426,13 @@ def _save_stop(root, res, diagnostic):
     if st.get("contractHash") != S.content_hash(c):
         st = {"windowLines": [], "violationKinds": {}}
     kinds = _kinds(res["problems"])
+    each = []                                            # v1.13.18: one line per problem (this machine only), so the
+    for p in res["problems"]:                            # window counts problems, not kinds
+        k = p.kind if isinstance(p, SP.Stop) else p.get("kind")
+        w = getattr(p, "where", "") if isinstance(p, SP.Stop) else p.get("where", "")
+        each.append(f"{k}: {w}" if w else f"{k}: {(p.rule if isinstance(p, SP.Stop) else p.get('rule')) or ''}")
     st.update(contractHash=S.content_hash(c), diagnostic=diagnostic or bool(st.get("diagnostic")),
-              violations=list(dict.fromkeys(list(st.get("violations") or []) +
-                                            [f"{k}: {n} problem(s)" for k, n in kinds.items()])),
+              violations=list(dict.fromkeys(list(st.get("violations") or []) + each)),
               violationKinds=dict(st.get("violationKinds") or {}, **kinds),
               stopped=res.get("stopped") or "all stages", at=dt.datetime.now().isoformat(timespec="seconds"))
     f.parent.mkdir(parents=True, exist_ok=True)

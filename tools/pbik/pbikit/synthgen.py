@@ -1,17 +1,19 @@
 """Generate and verify a synthetic model from the approved contract and generate.json (docs/design/synth-to-live.md).
 
-Every table is a calculated table (inline DATATABLE). Values are deterministic: each column draws from
-random.Random(sha1(seed/table/column)). Dimension keys are unique, fact keys draw from them, a date key covers
-generate.json `dateRange`; hints (`rows`, `rowsPerYear`, `fact`, `trend`, `seasonality`, `monthEnd`, `values`: a column's labels) shape the
-rest; a fact table gets generate.json `rowsPerYear` (default 1,200) rows for each year of the date range, a typed-in table
-its own row count. v1.13.9: a column's data type decides its values, never its name; keys copy the other side's
-values; every table stays under the row cap (synthload.py, which also checks the rows the way Desktop loads them).
+Every table is a calculated table (inline DATATABLE). The rows come from the one-run pipeline (synthpipe.build, since
+v1.13.17), deterministic from the seed. Dimension keys are unique, fact keys draw from them, a date key covers whole
+years of generate.json `dateRange`. Row counts: a fact (a table only on the many side) gets 3,000 rows in total by
+default (synthpipe.FACT_ROWS), a lookup 24, a map 2 per key of its lookup, a typed-in table its own rows; generate.json
+`rowsPerYear` (rows for each year of the date range) or a table's hint `rows` sets a fact's size instead. Every count
+stays within the 10,000-row ceiling (synthpipe.CEILING); a fact too small for a slicer's values to show 3 times each
+grows to 3 x its lookup's rows (the slicer floor). Hints (`rows`, `rowsPerYear`, `trend`, `seasonality`, `monthEnd`,
+`values`) shape the rest. A column's data type, format or formula decides its values, never its name.
 """
 import datetime as dt, hashlib, json, pathlib, random, re, uuid
 
 from . import dataclass_ as DC, names as N, tmdl
 from . import synthvalues as SV, synthload as SL, synthprops as P
-from .synth import ContractError, content_hash, load_contract, read_json, specs, split_field
+from .synth import ContractError, HardErrors, content_hash, load_contract, read_json, specs, split_field
 
 DAX_TYPE = {"int64": "INTEGER", "double": "DOUBLE", "decimal": "CURRENCY", "string": "STRING", "boolean": "BOOLEAN",
             "dateTime": "DATETIME"}
@@ -136,7 +138,6 @@ def relations(c, sl):
     return keys_to, keys_from
 
 
-FACT_ROWS_PER_YEAR = 1200                         # v1.13.9: enough for histograms and quarters, light to open (was 6,000)
 DEFAULT_TREND = 0.08                              # v1.13.9: fact rows grow gently year on year, so years differ
 LIT_TYPE = {"INTEGER": "int64", "STRING": "string", "DOUBLE": "double", "CURRENCY": "decimal", "DATETIME": "dateTime",
             "BOOLEAN": "boolean"}
@@ -212,13 +213,17 @@ def literal_rows(c, t):
         if not rows or len({len(r) for r in rows}) != 1 or any(v is None for r in rows for v in r):
             return None
         k = len(rows[0])
-        # a field parameter: (label, NAMEOF ( field ), order); the columns by their role, not their listed order
-        label = next((x for x in cols if not re.search(r"fields|order|sort", x, re.I)), None)
-        fields = next((x for x in cols if re.search(r"fields", x, re.I)), None)
-        order = next((x for x in cols if re.search(r"order|sort", x, re.I)), None)
-        if k == 3 and label and fields and order:
-            return ({label: "string", fields: "string", order: "int64"},
-                    {"columns": [label, fields, order], "rows": rows})
+        # a field parameter: (label, NAMEOF ( field ), order). v1.13.18: each column's place in the rows from the
+        # source Desktop writes for it ([Value1], [Value2], [Value3]), never from its name
+        place = {}
+        for x in cols:
+            m_ = re.fullmatch(r"\[?Value(\d+)\]?", str(tb["columns"][x].get("sourceColumn") or "").strip())
+            if m_:
+                place[x] = int(m_.group(1)) - 1
+        if k == 3 and len(place) == 3 and sorted(place.values()) == [0, 1, 2]:
+            byp = sorted(cols, key=lambda x: place[x])
+            kind = lambda v: "int64" if isinstance(v, int) and not isinstance(v, bool) else "string"   # noqa: E731
+            return ({x: kind(rows[0][place[x]]) for x in byp}, {"columns": byp, "rows": rows})
         if k == len(cols):
             types = {x: ("int64" if isinstance(rows[0][i], int) and not isinstance(rows[0][i], bool) else
                          "double" if isinstance(rows[0][i], float) else
@@ -298,16 +303,6 @@ def calculated_tables(c, g):
     return notes                                        # v1.13.11: no type is ever changed to match the other side
 
 
-ID_RE = re.compile(r"(\bid|\bkey|\bnumber|\bno\.?)$", re.I)
-DATEID_RE = re.compile(r"(date|\bdt|day|month|period|eom|week)\w*?[ _]?(key|id|sk)$|^(date|dt)[ _]?(key|id|sk)",
-                       re.I)                      # a date ID (v1.13.5; v1.13.9: month-end, month, period, week IDs)
-YEAR_RE = re.compile(r"\b(year|yr)\b", re.I)
-
-
-END_RE = re.compile(r"resolv|clos|end|finish|complet|ship|deliver", re.I)
-START_RE = re.compile(r"receiv|open|start|creat|order|log|raise|submit", re.I)
-
-
 def generate_values(c, g, root=None):
     """v1.13.17: the made-up rows {table: {column: [values]}} for the slice, from the one-run pipeline
     (synthpipe.build): the rows `pbik synth run` makes, from the script's own definitions and evidence, never from a
@@ -319,19 +314,32 @@ def generate_values(c, g, root=None):
     root = pathlib.Path(root or g.get("_root") or ".")
     src = script_path(c, root)
     sub = restrict(c, list(g.get("slice") or c["tables"]))
-    named_checks(sub)                                # the same named stops as `synth run`, before building
-    try:
+    errors, kinds = named_checks(sub)                # v1.13.18: every check runs and every problem is collected:
+    stops = []                                       # the named checks, then the build (a stand-in for a table
+    try:                                             # that stops, so the others still build)
         vals, plan = SP.build(sub, str(src) if src else None, seed=g.get("seed", 1), date_range=whole_years(g),
                               extra=plan_values(sub, g), hints=g.get("hints"), rows_per_year=g.get("rowsPerYear"),
-                              override=auto_facts(sub, g))
-    except SP.Stop as e:
-        raise ContractError(f"the made-up rows stopped: {e.kind} ({e.rule})"
-                            + (f" at {e.where}" if e.where else "")) from e
-    from . import synthinvariants as IV                # the same invariants as `synth run`, named
+                              override=auto_facts(sub, g), collect=stops)
+    except SP.Stop as e:                             # a stop before any table is made (tables in a circle)
+        stops.append(e)
+        vals, plan = None, None
+    for s in stops:
+        if s.kind == "unknown type" and kinds.get("notype"):
+            continue                                 # already named, column by column
+        line = f"the made-up rows stopped: {s.kind} ({s.rule})" + (f" at {s.where}" if s.where else "")
+        if line not in errors:
+            errors.append(line)
+            kinds[s.kind] = kinds.get(s.kind, 0) + 1
+    if errors:
+        raise HardErrors(errors, kinds)
+    from . import synthinvariants as IV                # the same invariants as `synth run`, named, all together
     inv = IV.check(sub, vals, plan)
     if inv["violations"]:
-        raise ContractError("the made-up rows break a model rule: " + "; ".join(
-            f"{v['kind']} ({v['rule']}) at {v['where']}" for v in inv["violations"][:5]))
+        bad, kk = [], {}
+        for v in inv["violations"]:
+            bad.append(f"the made-up rows break a model rule: {v['kind']} ({v['rule']}) at {v['where']}")
+            kk[v["kind"]] = kk.get(v["kind"], 0) + 1
+        raise HardErrors(bad, kk)
     for t, tb in sub["tables"].items():                # what the pipeline decided (DAX tables kept as DAX, dates)
         for k in ("keepDax", "dateParts"):
             if k in tb and t in c["tables"]:
@@ -371,17 +379,23 @@ def auto_facts(c, g):
 
 
 def named_checks(c):
-    """v1.13.17: the stops `synth run` makes before building, with the table and column named: a column whose type
-    the script doesn't give, and keys joined across types Desktop can't match."""
+    """The checks `synth run` makes before building, with the table and column named: a column whose type the script
+    doesn't give, and keys joined across types Desktop can't match. v1.13.18: every one, one line each, with the
+    counts by kind ({errors}, {kinds}); a column with no type never hides a join."""
     from . import synthload as SL, synthpipe as SP
-    unknown = [f"{t}[{x}]" for t, tb in c["tables"].items() for x, col in tb["columns"].items()
-               if not col.get("expression") and col.get("type") not in SP.KNOWN_TYPES]
-    if unknown:
-        from .synth import unknown_type_words
-        raise ContractError(unknown_type_words(unknown))
-    cross = [m for m in (SL.cross_type(c, r) for r in c.get("relationships") or []) if m]
-    if cross:
-        raise ContractError("; ".join(cross))
+    from .synth import unknown_type_words
+    errors, kinds = [], {}
+    for t, tb in c["tables"].items():
+        for x, col in tb["columns"].items():
+            if not col.get("expression") and col.get("type") not in SP.KNOWN_TYPES:
+                errors.append(unknown_type_words([f"{t}[{x}]"]))
+                kinds["notype"] = kinds.get("notype", 0) + 1
+    for r in c.get("relationships") or []:
+        m = SL.cross_type(c, r)
+        if m:
+            errors.append(m)
+            kinds["across"] = kinds.get("across", 0) + 1
+    return errors, kinds
 
 
 def script_path(c, root="."):
@@ -997,10 +1011,11 @@ def refusal(errors, kinds=None):
 
 
 PLAN_MARK = "PBIK_SynthPlan"
-GEN_VERSION = 21                                  # raise when the made-up rows change (17: v1.13.9, 18: v1.13.11,
+GEN_VERSION = 22                                  # raise when the made-up rows change (17: v1.13.9, 18: v1.13.11,
                                                   # 19: v1.13.12, every property copied; 20: v1.13.14, keys copied
                                                   # before date rules, map tables two rows per key; 21: v1.13.17,
-                                                  # every route's rows from the one-run pipeline, never by name)
+                                                  # every route's rows from the one-run pipeline, never by name;
+                                                  # 22: v1.13.18, date-table columns only by evidence or the pick)
 
 
 PLAN_KEYS = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "contractHash", "prepared",

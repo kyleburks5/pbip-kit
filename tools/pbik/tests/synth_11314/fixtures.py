@@ -137,13 +137,16 @@ def slicer_pages():
 
 
 def three_errors():
-    """Hard errors at once: keys of a fixed decimal and a whole number joined, and a DAX table that multiplies two
-    fact-sized tables. The tests add a third (words given as made-up values of a whole-number column)."""
+    """Hard errors at once. v1.13.18: two joins of a fixed decimal key under a whole-number key and a column with no
+    type, so three are listed together (a column with no type hides nothing); the DAX table that multiplies two
+    fact-sized tables and the words given for a whole-number column are no longer errors (the pipeline shrinks the
+    table, and never puts a word in a number column)."""
     s = Script()
     s.table("Date Table", [("Date", "dateTime", []), ("Year", "int64", [])], lines=["dataCategory: Time"])
     s.table("Product Table", [("Product Key", "int64", []), ("Product Name", "string", [])])
-    s.table("Sales Table", [("Product Key", "decimal", []), ("Order Date", "dateTime", []),
-                            ("Priority", "string", []), ("Priority Rank", "int64", []),
+    s.table("Store Table", [("Store Key", "int64", []), ("Store Name", "string", [])])
+    s.table("Sales Table", [("Product Key", "decimal", []), ("Store Key", "decimal", []), ("Order Date", "dateTime", []),
+                            ("Priority", "string", []), ("Priority Rank", "int64", []), ("Note", None, []),
                             ("Amount", "decimal", [])],
             measures=[("Total Amount", "SUM ( 'Sales Table'[Amount] )")])
     s.table("Return Table", [("Order Date", "dateTime", []), ("Refund", "decimal", [])])
@@ -151,11 +154,12 @@ def three_errors():
             calc="CROSSJOIN ( SELECTCOLUMNS ( 'Sales Table', \"Amount\", 'Sales Table'[Amount] ), "
                  "SELECTCOLUMNS ( 'Return Table', \"Refund\", 'Return Table'[Refund] ) )")
     s.rel("Sales Table", "Product Key", "Product Table", "Product Key")
+    s.rel("Sales Table", "Store Key", "Store Table", "Store Key")
     s.rel("Sales Table", "Order Date", "Date Table", "Date")
     s.rel("Return Table", "Order Date", "Date Table", "Date")
     lay = _layout([("cardVisual", {"Data": ["[Total Amount]"]}),
                    ("tableEx", {"Values": ["'Sales Table'[Priority]", "'Sales Table'[Priority Rank]", "'Product Table'[Product Name]",
-                                          "[Total Amount]"]}),
+                                          "'Store Table'[Store Name]", "'Sales Table'[Note]", "[Total Amount]"]}),
                    ("tableEx", {"Values": ["'Every Pair'[Refund]"]})])
     return s.text(), lay
 

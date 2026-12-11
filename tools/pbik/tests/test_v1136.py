@@ -177,7 +177,11 @@ class InputRoutes(Tmp):
                       "slice": json_of(sl), "missing": missing, "said": said,
                       "results": [(r["measure"], r["status"], r.get("value"), r.get("when")) for r in res["results"]]}
         self.assertEqual(len(got["script"]["results"]), 13)
-        self.assertTrue(all(r[1] == "value" for r in got["script"]["results"]), got["script"]["results"])
+        # v1.13.18: the slice check leaves the date table's open columns as they are (no person to pick), so the one
+        # measure comparing Date[Year] with a year is blank, and says why (test_v11318); every other one has a value
+        st = {r[0]: r[1] for r in got["script"]["results"]}
+        self.assertEqual(st.pop("Selected Year Paid"), "blank")
+        self.assertTrue(all(s == "value" for s in st.values()), got["script"]["results"])
         for k in ("folder", "bim"):
             for part in ("tables", "rels", "flags", "slice", "missing", "results"):
                 self.assertEqual(got[k][part], got["script"][part], f"{k} {part}")

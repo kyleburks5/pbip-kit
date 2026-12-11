@@ -646,9 +646,9 @@ class ApprovalWindowTests(Tmp):
         ps = self.GT.DIALOG_PS
         self.assertIn("SetForegroundWindow", ps)
         self.assertIn("$withCode = ($args[2] -eq 'code')", ps)
-        self.assertIn("if (-not $withCode) { $script:result = $ok", ps)     # v1.13.16: Yes with no code approves:
-        self.assertIn("$ok = if ($fill.Checked) { 10 } else { 0 }", ps)    # 0, or 10 with the date box ticked
-        self.assertIn("$fill.Checked = $false", ps)
+        self.assertIn("if (-not $withCode) { Save-Picks; $script:result = $ok", ps)   # Yes with no code approves
+        self.assertIn("$cb.SelectedIndex = 0", ps)          # v1.13.18: each date row starts at "leave as is"
+        self.assertNotIn("$fill", ps)                       # the one grouped box is gone
         with __import__("unittest").mock.patch.dict(os.environ, {"PBIK_GATE_CODE": "1"}):
             self.assertTrue(self.GT.needs_code())
 

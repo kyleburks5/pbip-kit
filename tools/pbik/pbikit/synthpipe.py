@@ -610,13 +610,14 @@ def many_facts(c, kinds):
 
 
 def _fill_date_parts(c, t, cols, out):
-    """v1.13.16: the date table's whole-number columns the script ties to the date (or the person chose to fill),
-    from each row's date; then every label sorted by one of them follows it again (one sort value per label)."""
+    """The date table's columns the script ties to the date or the person picked (v1.13.18: column by column), from
+    each row's date; then every label sorted by one of them follows it again (one sort value per label)."""
     from . import synthdates as SD
     filled = []
-    for x, (part, d) in SD.fills(c, t).items():
+    for x, (part, d, fmt) in SD.fills(c, t).items():
         if x in out and d in out:
-            out[x] = [SD.part_of(v, part) for v in out[d]]
+            typ = (cols.get(x) or {}).get("type")
+            out[x] = [SD.value_of(v, part, typ, fmt) for v in out[d]]
             filled.append(x)
     for x, col in cols.items():
         sb = N.find(cols, col.get("sortBy") or "")
@@ -964,6 +965,8 @@ def floor_check(c, vals, slicers, kinds, plan):
         if r.get("active") is False or ft not in vals or tt not in vals or kinds.get(ft) != QUERY or \
                 ft in (getattr(plan, "maps", None) or {}):        # a map isn't a fact: the floor is for facts
             continue
+        if ft in plan.stand_ins or tt in plan.stand_ins:  # v1.13.18: a one-row stand-in for a table that stopped
+            continue                                      # says nothing about the floor (its own stop is listed)
         fk = vals[ft].get(fc)
         if fk is None:
             continue

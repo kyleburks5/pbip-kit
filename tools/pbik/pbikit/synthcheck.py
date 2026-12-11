@@ -194,7 +194,7 @@ def run(root, layout=None, contract=None, write=True, force=False, deadline=None
         load = load_of(c, g, keep)                   # v1.13.9: the rows the way Desktop loads them
     except S.ContractError as e:                     # v1.13.17: the one-run pipeline stopped, by name: listed as
         results, fixes, limits = [], [], []          # a hard error (it blocks approval), never a crash
-        load, keep = {"errors": [str(e)], "kinds": {}, "said": [], "slow": []}, {}
+        load, keep = dict(S.errors_of(e), said=[], slow=[]), {}      # v1.13.18: every one, with its kind
     sels = selections_of(keep, layout) if keep else []   # v1.13.9: every slicer lists values and changes a number
     count = lambda s: sum(1 for r in results if r["status"] == s)      # noqa: E731
     rels = [r for r in c["relationships"] if S.split_field(r["from"])[0] in sl and S.split_field(r["to"])[0] in sl]
@@ -244,7 +244,7 @@ def load_errors(root, c):
     try:
         res = run(root, lay if lay.exists() else None, contract=c, write=False, engine=False, force=True)
     except S.ContractError as e:                     # the made-up rows can't be made: said, and it blocks too
-        return {"errors": [str(e)], "kinds": {}}
+        return S.errors_of(e)                        # v1.13.18: every hard error, with the counts by kind
     load = res.get("load") or {}
     return {"errors": list(load.get("errors") or []), "kinds": dict(load.get("kinds") or {})}
 
@@ -463,11 +463,10 @@ def slice_check(source, measures=None, wireframe=None, out=None, engine=True):
     deadline = time.monotonic() + TIME_LIMIT_S
     said = []
     c = S.build_contract(source, notes=said.append)
-    from . import synthdates as SD                   # v1.13.17: no person to tick the date box here: checked as if
-    if SD.question(c) and SD.chosen(c) is None:      # ticked, and said (the approval window still asks)
-        SD.record(c, True)
-        cols = ", ".join(f"{x['table']}[{x['column']}]" for x in c["datePlaceholders"]["columns"])
-        said.append(f"checked as if the date box were ticked ({cols} from the date); the approval window asks")
+    from . import synthdates as SD                   # v1.13.18: no person here to pick: every open date-table column
+    left = [r["field"] for r in SD.open_rows(c)]     # is checked as it is (never guessed), and said
+    if left:
+        said.append(f"checked with {', '.join(left)} left as is (the approval window asks what each holds)")
     dep = S.deps_for(c) if engine else {"method": "text", "deps": None, "why": "the engine route wasn't asked for"}
     if wireframe:
         layout, words = wireframe_refs(wireframe)

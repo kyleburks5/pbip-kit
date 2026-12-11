@@ -2,45 +2,17 @@
 
 The structure comes from the model; only values are invented. This module reads what the model's own DAX expects:
 the literal values its measure filters and calculated columns compare with ("Y", "Drug", "Female"), the numbers they
-compare with (> 500), the years they name (2024, DATE ( 2023, 1, 1 ), a fixed CALENDAR), and gives small option
-columns realistic labels (tools/pbik/rules/labels.json), never "Gender 1". Nothing that looks like personal data is
-ever copied or labelled.
+compare with (> 500), the years they name (2024, DATE ( 2023, 1, 1 ), a fixed CALENDAR). Nothing that looks like
+personal data is ever copied. v1.13.18: the label list picked by a column's name is gone (no route used it since
+v1.13.17); a column's name never decides its values.
 """
-import datetime as dt, json, pathlib, re
+import datetime as dt, re
 
 from . import names as N, tmdl
 
-LABELS_FILE = pathlib.Path(__file__).resolve().parents[1] / "rules" / "labels.json"
 REF = r"('(?:[^']|'')+'|[A-Za-z_][\w.]*)?\s*\[([^\]]+)\]"
 STR = r'"((?:[^"]|"")*)"'
 NUM = r"(-?\d+(?:\.\d+)?)"
-_cache = {}
-
-
-def library():
-    if "lib" not in _cache:
-        _cache["lib"] = json.loads(LABELS_FILE.read_text(encoding="utf-8"))
-    return _cache["lib"]
-
-
-def is_personal_col(name):
-    """A column whose values would be personal data (names, contact details, dates of birth, IDs of people)."""
-    from . import personal as P
-    return bool(re.search(library()["personal"], name or "", re.I) or P.HARD_NAMES.search(name or ""))
-
-
-def label_entry(col, table=None):
-    """The library entry for a column ({labels, weights}), or None. Personal columns never get one."""
-    if is_personal_col(col):
-        return None
-    for e in library()["labels"]:
-        if re.search(e["match"], col, re.I):
-            return e
-    return None
-
-
-def is_flag(col):
-    return bool(re.search(library()["flags"]["match"], (col or "").strip(), re.I))
 
 
 def _clean(expr):
@@ -241,33 +213,6 @@ def fit_dates(c, g, today=None):
         g["dateRange"] = want
         return f"dates run {want[0]} to {want[1]}" + (f", covering the years the model names ({min(years)}"
                                                        f"-{max(years)})" if years else "")
-    return None
-
-
-def pool_for(col, table, literals, n_rows=None):
-    """(labels, weights) for a text column: its library labels (plus any filter value missing from them), a yes / no
-    flag's two values, or the filter values with made-up others beside them. None when nothing applies."""
-    lits = [v for v in (literals or {}).get("values", []) if isinstance(v, str)]
-    e = label_entry(col, table)
-    if e:
-        labels, weights = list(e["labels"]), list(e.get("weights") or [1] * len(e["labels"]))
-        for v in lits:
-            if v not in labels:
-                labels.append(v)
-                weights.append(sum(weights) / len(weights))
-        return labels, weights
-    yn = {"Y": "N", "N": "Y", "Yes": "No", "No": "Yes", "y": "n", "n": "y", "1": "0", "0": "1", "T": "F", "F": "T"}
-    if lits and all(v in yn for v in lits) and len(lits) <= 2:
-        yes = lits[0] if lits[0] in ("Y", "Yes", "y", "1", "T") else yn[lits[0]]
-        share = library()["flags"]["yes"]
-        return [yes, yn[yes]], [share, 100 - share]
-    if is_flag(col) and not lits:
-        share = library()["flags"]["yes"]
-        return ["Y", "N"], [share, 100 - share]
-    if lits:
-        others = [f"{col} {k}" for k in range(1, max(2, 5 - len(lits)) + 1)]
-        w_lit, w_other = 60 / len(lits), 40 / len(others)
-        return lits + others, [w_lit] * len(lits) + [w_other] * len(others)
     return None
 
 

@@ -79,7 +79,7 @@ def precheck(c):
     """{kind: {status: count}}, the unsupported reasons (kind words only) and ok (no unsupported item)."""
     out = {k: {s: 0 for s in STATUSES} for k in ("table sources", "formula forms", "column kinds",
                                                  "relationship kinds", "features")}
-    why, probs = [], {}
+    why, probs, named = [], {}, []
 
     def add(kind, status, reason="", problem="unsupported"):
         out[kind][status] += 1
@@ -111,7 +111,10 @@ def precheck(c):
                 add("formula forms", st, r)
             typ = col.get("type")
             if typ not in SP.KNOWN_TYPES:
-                add("column kinds", UNSUPPORTED, "a column whose type the script doesn't state")
+                out["column kinds"][UNSUPPORTED] += 1         # v1.13.18: one problem per column, never grouped
+                why.append("column kinds: a column whose type the script doesn't state")
+                named.append({"kind": "unknown type", "rule": "a column whose data type the script doesn't state",
+                              "where": f"{t}[{x}]", "counts": {}})
             elif col.get("parameterMetadata"):
                 add("column kinds", PROVEN)
                 add("features", PROVEN)                 # a field parameter
@@ -141,9 +144,11 @@ def precheck(c):
         b = c["tables"][tt]["columns"].get(tc, {}).get("type")
         fromc = str(r.get("fromCardinality") or _rel_prop(r, "fromCardinality") or "many")
         toc = str(r.get("toCardinality") or _rel_prop(r, "toCardinality") or "one")
-        if not IV.pair_ok(a, b):
-            add("relationship kinds", UNSUPPORTED, "a relationship between column types Desktop doesn't join",
-                "key types")                            # refusal R-03, caught before anything is built
+        if not IV.pair_ok(a, b):                        # refusal R-03, caught before anything is built; v1.13.18:
+            out["relationship kinds"][UNSUPPORTED] += 1  # one problem per relationship, never grouped
+            why.append("relationship kinds: a relationship between column types Desktop doesn't join")
+            named.append({"kind": "key types", "rule": "a relationship between column types Desktop doesn't join",
+                          "where": f"{ft}[{fc}] ({a}) -> {tt}[{tc}] ({b})", "counts": {}})
         elif fromc == "one" and toc == "one":
             add("relationship kinds", UNTESTED)
         else:
@@ -159,7 +164,7 @@ def precheck(c):
             add("features", UNTESTED)                   # the model's own DAX functions: copied as written
     unsupported = sum(v[UNSUPPORTED] for v in out.values())
     return {"items": out, "why": list(dict.fromkeys(why)), "ok": unsupported == 0, "unsupported": unsupported,
-            "problems": [{"kind": k, "rule": w, "counts": {"items": n}} for (k, w), n in probs.items()]}
+            "problems": [{"kind": k, "rule": w, "counts": {"items": n}} for (k, w), n in probs.items()] + named}
 
 
 def _rel_prop(r, key):

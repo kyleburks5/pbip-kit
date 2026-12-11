@@ -83,9 +83,12 @@ def made_up(root, layout=LAYOUT, date_range=("2022-01-01", "2026-11-30")):
             S.resolve(root, kind, res, every=True, out=lambda *a: None)
         except S.ContractError:
             pass
-    from pbikit import synthdates as SD          # v1.13.17: the person ticks the date box (the script gives no evidence)
-    cf = root / "design/specs/contract.json"
-    S.write_json(cf, SD.record(S.read_json(cf), True))
+    from pbikit import synthdates as SD          # v1.13.18: the person picks each date column (no evidence in the
+    cf = root / "design/specs/contract.json"     # script): Year the year, Month Number the month (Month follows it)
+    c_ = S.read_json(cf)
+    SD.pick(c_, "Date", "Year", "year")
+    SD.pick(c_, "Date", "Month Number", "month")
+    S.write_json(cf, c_)
     S.approve(root, "Test Person", ask=say("Made Up Health"), out=lambda *a: None)
     S.write_json(root / "design/specs/generate.json", {"seed": 3, "dateRange": list(date_range), "hints": {}, "rowsPerYear": 1200,
                                                       "plannedMeasures": {}, "deviations": []})
@@ -216,10 +219,6 @@ class Values(Tmp):
         ids = v["Age Band"]["AgeBandID"]
         self.assertEqual(len(set(zip(ids, v["Age Band"]["Age Band"]))), len(set(ids)))      # one label per ID
         self.assertGreater(len(set(v["Groups"]["Group Label"])), 1)
-        from pbikit import synthvalues as SV
-        self.assertEqual(SV.pool_for("Risk Band", "Risk", None)[0], ["Low", "Moderate", "High", "Very High"])
-        self.assertEqual(SV.pool_for("HCC Type", "HCC", None)[0][0], "Community")
-        self.assertIsNone(SV.pool_for("Member Name", "Members", None))    # never a person's name
 
     def test_personal_values_refused(self):
         from pbikit import synthvalues as SV
@@ -234,7 +233,9 @@ class Values(Tmp):
         _, g, v = values(self.root)
         d = v["Date"]
         self.assertEqual(len(set(d["DateKey"])), len(d["DateKey"]))     # v1.13.17: a unique key, never yyyymmdd
-        self.assertEqual(set(d["Year"]), {2022, 2023, 2024, 2025, 2026})  # by its name; Year from the ticked box
+        self.assertEqual(set(d["Year"]), {2022, 2023, 2024, 2025, 2026})  # v1.13.18: Year as the person picked
+        self.assertEqual(d["Month Number"], [x.month for x in d["Date"]])
+        self.assertEqual(d["Month"], [x.strftime("%B") for x in d["Date"]])   # sorted by Month Number: follows it
         keys = set(d["DateKey"])
         self.assertTrue(set(v["Claims"]["ServiceDateKey"]) <= keys)     # facts match the date table
         self.assertTrue(set(v["Claims"]["PaidDateKey"]) <= keys)
@@ -251,8 +252,6 @@ class Values(Tmp):
         SV.fit_dates(c3, g3, dt.date(2026, 12, 1))
         self.assertEqual(g3["dateRange"][0], "2020-01-01")               # the year a measure names is in the data
         from pbikit import synthgen as G
-        self.assertTrue(G.DATEID_RE.search("Service Dt SK") and G.DATEID_RE.search("DateKey"))
-        self.assertFalse(G.DATEID_RE.search("Member Key"))
 
 
 # ---------------------------------------------------------------- Group D: check before asking

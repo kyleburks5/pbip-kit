@@ -190,22 +190,34 @@ class WontLoad(Tmp):
         main.write_text(lay.read_text(encoding="utf-8"), encoding="utf-8")
         return main
 
-    # step I: one list of every hard error, before anything is written. v1.13.17 (the one route): of the fixture's
-    # three, only the join across types is still an error; the DAX table over the cap is shrunk through its inputs
-    # (the pipeline's ceiling) and words are never put in a whole-number column
-    def test_the_hard_error_is_listed_and_the_others_never_happen(self):
+    # step I: one list of every hard error, with the counts, before anything is written
+    def test_three_errors_are_listed_together(self):
+        """v1.13.18: restored at full strength: three hard errors of two kinds, every one listed with the counts."""
         lay = self.contract_only("three_errors", self.HINT)
         res = SC.run(self.root, lay, engine=False)
         errs = res["load"]["errors"]
-        self.assertEqual(len(errs), 1, errs)
-        self.assertIn("Sales Table[Product Key]", errs[0])
-        self.assertIn("joined across types", errs[0])
+        self.assertEqual(len(errs), 3, errs)
+        self.assertEqual(res["load"]["kinds"], {"notype": 1, "across": 2})
         text = G.refusal(errs, res["load"]["kinds"])
-        self.assertIn(f"1) {errs[0]}", text)
+        self.assertIn("3 problems (", text)
+        for words in ("1 column with no type", "2 joins across types"):
+            self.assertIn(words, text)
+        for words in ("Sales Table[Note]", "Sales Table[Product Key]", "Sales Table[Store Key]"):
+            self.assertTrue(any(words in x for x in errs), words)
+        for k, x in enumerate(errs, 1):
+            self.assertIn(f"{k}) {x}", text)
+        self.assertNotIn("more)", text)
 
     def test_nothing_is_written(self):
-        lay = self.contract_only("three_errors", self.HINT)
-        with self.assertRaises(S.ContractError):           # v1.13.17: `synth make` refuses; the writer refuses too
+        """v1.13.18: the writer's rows step itself refuses with all three (not only because nothing is approved)."""
+        self.contract_only("three_errors", self.HINT)
+        c = S.load_contract(self.root, need_approval=False)
+        g = dict(S.read_json(self.root / "design/specs/generate.json"), slice={t: {} for t in c["tables"]})
+        with self.assertRaises(S.HardErrors) as e:
+            G.generate_values(c, g, root=self.root)
+        self.assertEqual(len(e.exception.errors), 3)
+        self.assertEqual(e.exception.kinds, {"notype": 1, "across": 2})
+        with self.assertRaises(S.ContractError):
             G.generate(self.root, "Out")
         self.assertFalse((self.root / "Out.SemanticModel" / "definition" / "tables").exists())
 
@@ -216,7 +228,7 @@ class WontLoad(Tmp):
             S.approve(self.root, "Test Person", ask=lambda p: "x", out=lambda *a: None)
         msg = str(e.exception)
         self.assertIn("would not load in Desktop", msg)
-        self.assertIn("joined across types", msg)
+        self.assertIn("3 problems", msg)
         self.assertFalse(S.approved(S.read_json(self.root / "design/specs/contract.json")))
 
     def test_every_hard_error_blocks_not_only_two(self):
@@ -235,7 +247,7 @@ class WontLoad(Tmp):
         doc = GT.prepare("synth-approve", self.root)
         self.assertNotIn("Nothing needs you", doc["summary"])
         self.assertIn("can't be approved yet", doc["summary"])
-        self.assertIn("1 problem", doc["summary"])
+        self.assertIn("3 problems", doc["summary"])
         self.assertTrue(doc.get("blocked"))
         self.assertNotIn("Yes or No", GT.next_line(doc))
         self.assertIn("no Yes", GT.next_line(doc))

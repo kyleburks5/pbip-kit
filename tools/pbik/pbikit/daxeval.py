@@ -1677,4 +1677,11 @@ def why_blank(c, g, values, expr):
         if not any(cols.values()) and re.search(r"(?<![\w\[])(?:'" + re.escape(t.replace("'", "''")) + r"'|"
                                                  + re.escape(t) + r")(?![\w])", code):
             return f"{t} has no rows in the made-up data"
+    from . import synthdates as SD                   # v1.13.18: a date column left as is holds plain values, so a
+    for r in SD.open_rows(c):                        # measure comparing it with a year or month finds no row
+        if r["choice"] == SD.LEAVE and re.search(
+                r"(?:'" + re.escape(r["table"].replace("'", "''")) + r"'|(?<![\w'])" + re.escape(r["table"])
+                + r")\s*\[" + re.escape(r["column"]) + r"\]", code):
+            return (f"it reads {r['field']}, left as is (plain made-up values, not from the date): pick what it "
+                    "holds in the approval window")
     return UNKNOWN_CAUSE

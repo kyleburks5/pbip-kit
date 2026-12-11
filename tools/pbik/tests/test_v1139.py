@@ -201,9 +201,9 @@ class B6TableSizes(Tmp):
 
 
 class B7FactRows(Tmp):
-    def test_default_rows_per_year(self):
-        """v1.13.17: a fact's rows follow the plan's rowsPerYear for each year of the date range."""
-        self.assertEqual(G.FACT_ROWS_PER_YEAR, 1200)
+    def test_rows_per_year_sets_the_fact_size(self):
+        """v1.13.17: a fact's rows follow the plan's rowsPerYear for each year of the date range (the default with no
+        setting is checked in test_v11318 DefaultRows)."""
         c, g, v = self.values(self.project(gen={"rowsPerYear": 1200}))
         self.assertEqual(len(v["Claims"]["Paid Amount"]), 1200 * 5)
 

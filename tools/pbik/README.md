@@ -868,9 +868,20 @@ name: a value the formulas compare a column with is kept at a realistic share be
 query-loaded table on the many side only, with no numbers or dates of its own and no measure counting it, is a map (2
 rows per key of its lookup, said), not a fact; a fact short of the slicer floor grows straight to 3 x its one side's
 rows. Before building, the same named stops as `synth run` (a column whose type the script doesn't give; keys joined
-across types), and after it the same invariants, each naming the table and column. `synth slice-check` checks as if
-the date box were ticked when the script leaves it open, and says so. The kit's own date table (route C) works out
+across types), and after it the same invariants, each naming the table and column. `synth slice-check` (v1.13.18)
+checks the date table's open columns as they are, and says so. The kit's own date table (route C) works out
 Year, Month No, Month and Month Start from the date by formula.
+
+v1.13.18 (the v1.13.17 review's four points): every hard error is listed together with counts by kind, in the
+approval window, the refusal and the stop report (a column with no type hides nothing: "3 problems (1 column with
+no type, 2 joins across types)"). A made-up date table's whole-number and text columns are filled from the date only
+by the script's evidence (the query computes them, a label made from the date is sorted by them, or a text column is
+sorted by a column filled from the date), shown in the window as decided with the reason; every other column gets
+its own row in the approval window to pick: leave as is (the default), year, month number, month name (text columns
+only), quarter or day of month. Nothing is filled by a column's name or its position. The picks are recorded in the
+contract (`dateChoices`) before the approval and kept on the next run; `synth run` makes the rows again with them and
+checks every invariant again. A fact gets 3,000 rows in total by default (see the row counts above). The label list
+(rules/labels.json) and the name patterns no route used are gone.
 
 v1.13.16 (the independent review's five points): `synth run --layout` never changes a file outside the project (a
 layout from outside is copied to design/specs/synth-layout.json and the run works on the copy; the visual map is
@@ -878,9 +889,7 @@ always the project's own). A relationship whose many-side key the engine builds 
 calculated table) may have keys the one side lacks: a counted warning ("N keys don't match; Desktop adds a blank
 row"), not a stop; keys the kit makes must all match. A made-up date table's whole-number columns come from the date
 only on the script's evidence (pbikit/synthdates.py: the query computes them from the date, or a label computed from
-the date is sorted by them); with no evidence the approval window shows one unticked box ("fill these whole-number
-columns from the date column's year and month numbers?"), both answers are checked before it opens, and the answer is
-recorded in the contract (`datePlaceholders.choice`). A clean `--collect-all` says "diagnostic clean (not usable,
+the date is sorted by them). (v1.13.18 replaced the one box: see below.) A clean `--collect-all` says "diagnostic clean (not usable,
 cannot be approved)" (exit 5), never ok.
 
 v1.13.15, works in one run (pbikit/synthpipe.py, synthinvariants.py, synthrun.py; docs/design/synth-features.md):
@@ -892,6 +901,9 @@ DAX: built in the engine; measures only; calculation group), orders them by what
 order, never by name), makes dimensions before facts with every foreign key drawn from its one side's real keys, and
 builds each DAX table in the engine, reading its real rows. Hard rules (named constants, changed only by a release):
 no made-up table over 10,000 rows (a DAX table over it is shrunk through its inputs and built again, up to 4 rounds);
+row counts by default: a fact (a table only on the many side) gets 3,000 rows in total by default, a lookup 24, a map 2
+per key of its lookup, a typed-in table its own rows (generate.json `rowsPerYear` or a table's `rows` hint sets a
+fact's size instead);
 a table whose size the script fixes is never shrunk and is listed in the approval window with its rows; every slicer
 value appears at least 3 times in each fact; nothing is decided by a name; nothing is guessed (a stop report instead).
 The invariants (keys found, one side unique, key type pairs, column types, DAX table columns, sort order, size) are
@@ -931,7 +943,8 @@ relationship's direction and active state, data types (a DAX table's from its so
 (multi-line formulas under the column), DAX tables' own DAX, sort-by IDs (never rewritten). Values: the literals the
 measures filter on (`"Y"`, `"Drug"`) appear in realistic shares, option tables get real labels
 (tools/pbik/rules/labels.json; anything that looks personal is refused), years are real years and date ID columns
-yyyymmdd numbers.
+yyyymmdd numbers. (History: since v1.13.17 no column's values are picked by its name; v1.13.18 removed the label
+list.)
 
 ### `synth check [--layout layout.json] [--root .] [--force]` (refuses since v1.13.17)
 
