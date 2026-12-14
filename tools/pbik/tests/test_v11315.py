@@ -228,7 +228,9 @@ class RefusalCatalogueTests(unittest.TestCase):
                                     "\t\t\t\t\tsortByColumn: 'Region Key'", 1)
         c, vals, plan = build(text)
         self.assertEqual(IV.check(c, vals, plan)["violations"], [])
-        vals["Region"]["Region Name"][1] = vals["Region"]["Region Name"][0]
+        vals["Region"]["Region Name"][1] = vals["Region"]["Region Name"][0]      # v1.13.21: a repeated label is fine
+        self.assertEqual(IV.check(c, vals, plan)["violations"], [])               # (Desktop test, 2026-12-14)
+        c["tables"]["Region"]["columns"]["Region Name"]["sortBy"] = "Region Name"   # sorted by itself: refused
         self.assertIn("R-06", self.caught(IV.check(c, vals, plan)["violations"]))
 
     def test_r07_tables_in_a_circle(self):
@@ -266,6 +268,14 @@ def project(text, lay=None):
         lp = folder / "design" / "specs" / "layout.json"
         lp.write_text(json.dumps(lay), encoding="utf-8")
     return folder, src, lp
+
+
+def showing(lay, *fields):
+    """v1.13.21: the layout with a table that shows these fields too: the run builds only what the report needs."""
+    lay = json.loads(json.dumps(lay))
+    lay["visuals"].append(dict(lay["visuals"][0], id="P1-V99", name="v99", type="tableEx", y=900,
+                               bindings={"Values": list(fields)}))
+    return lay
 
 
 def names_of(text):
@@ -345,7 +355,7 @@ class OneRunTests(unittest.TestCase):
 
     def test_a_supported_model_goes_through_every_stage_with_no_stop(self):
         text, lay = SH.star([SH.with_typed_map, SH.with_derived_one_side, SH.with_fixed_calendar])
-        folder, res = self.run_it(text, lay)
+        folder, res = self.run_it(text, showing(lay, "'Long Calendar'[Date]"))
         self.assertTrue(res["ok"], res["lines"])
         stages = [s for s, _, _ in res["stages"]]
         for s in ("precheck", "contract", "build", "invariants", "approval", "write", "mirror check", "report",
@@ -369,7 +379,7 @@ class OneRunTests(unittest.TestCase):
     def test_a_violation_stops_before_approval_and_the_gate_has_no_yes(self):
         from pbikit import synthrun as SR, gates as GT
         text, lay = SH.star([SH.with_typed_one_side_repeated])
-        folder, res = self.run_it(text, lay)
+        folder, res = self.run_it(text, showing(lay, "'Status List'[Label]", "'Fact Visits'[Visits]"))
         self.assertEqual(res["stopped"], "invariants")
         self.assertNotIn("approval", [s for s, _, _ in res["stages"]])
         c = S.read_json(S.specs(folder) / "contract.json")
@@ -414,6 +424,7 @@ class CollectAllTests(unittest.TestCase):
     def test_problems_in_three_stages_come_back_in_one_list(self):
         from pbikit import synthrun as SR
         text, lay = SH.star([SH.with_unknown_function, SH.with_duplicate_columns])
+        lay = showing(lay, "'Odd Table'[Region Key]", "'Pairs Twice'[Region Key]")
         folder, src, lp = project(SH.with_decimal_key(text), lay)
         res = SR.run(src, folder, layout=lp, collect_all=True, open_desktop=False, today=TODAY,
                      approve=lambda *a: self.fail("collect-all never asks for approval"), out=lambda *a: None)

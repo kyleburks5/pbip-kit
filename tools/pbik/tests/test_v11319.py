@@ -261,8 +261,11 @@ class ColumnsBesideDates(unittest.TestCase):
         self.assertIn("Month List[Year] year of Month End", "\n".join(res["lines"]))
 
     def test_a_date_as_number_of_another_date(self):
-        text = self.text.replace("MIN ( 'Month List'[Month Start] )", "MIN ( 'Month List'[Start Day ID] )")
-        root, src, lp = folder_with(text, self.lay)
+        # v1.13.21: asked because a slicer shows it (a column a measure only takes the smallest of isn't)
+        lay = json.loads(json.dumps(self.lay))
+        lay["visuals"].append(dict(lay["visuals"][0], id="P9-V01", type="slicer",
+                                   bindings={"Values": ["'Month List'[Start Day ID]"]}))
+        root, src, lp = folder_with(self.text, lay)
         res = SR.run(src, root, layout=lp, approve=picker({"Month List[Start Day ID]": "yyyymmdd@Month Start"}),
                      open_desktop=False, today=TODAY, out=quiet)
         self.assertTrue(res["ok"], res["problems"])
@@ -364,9 +367,9 @@ class WindowAndStopReportAgree(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["stopped"], "approval")
         window = SL.counts_line(found["errors"], found["kinds"])
-        self.assertEqual(window, "2 problems (1 key not found, 1 label with more than one sort value)")
+        self.assertEqual(window, "2 problems (1 key not found, 1 sort column Desktop refuses)")   # v1.13.21: new words
         report = "\n".join(ST.read(root))
-        self.assertIn("2 problem(s): 1 key not found, 1 label with more than one sort value.", report)
+        self.assertIn("2 problem(s): 1 key not found, 1 sort column Desktop refuses.", report)
         for e in found["errors"]:
             self.assertIn(e, json.dumps([getattr(p, "where", None) or p.get("where") for p in res["problems"]]))
 
@@ -411,7 +414,8 @@ def broken_model():
     s.rel("Facts", "Area Key", "Area", "Area Key")
     text = s.text().replace("partition Area = m", "partition Area = entity")
     lay = _layout([("cardVisual", {"Data": ["[Total]"]}), ("cardVisual", {"Data": ["[Not In Model]"]}),
-                   ("advancedSlicerVisual", {"Values": ["Area[Area Name]"]})])
+                   ("advancedSlicerVisual", {"Values": ["Area[Area Name]"]}),
+                   ("tableEx", {"Values": ["Mixed[Either]"]})])       # v1.13.21: in the report's slice, so it is built
     return text, lay
 
 

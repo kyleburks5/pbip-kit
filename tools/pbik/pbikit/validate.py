@@ -301,7 +301,7 @@ def check_udf_cards(fd, rep, lay, project=None):
         tokens = U.load_tokens(root)
     except (OSError, ValueError):
         tokens = {}
-    tv = versions.target_for(root, project)[0].desktop
+    tv = versions.build_target(root, project)[0].desktop
     for v in cards:
         try:
             said = []

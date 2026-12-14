@@ -14,6 +14,13 @@ through a DAX table that copies it.
   told reads every column of its name in the tables the formula names.
 
     reads(c, used)      {(table, column)}: `used` [(table or None, name)] the layout's visuals name
+    grouped(c, used)    v1.13.21: of those, the columns whose values are shown, grouped, sorted by or joined on: a
+                        visual, a sort-by, a group-by, a hierarchy level, a relationship, or a formula that groups by
+                        them (GROUPS below), directly or through a DAX table's copy or a calculated column that is
+                        itself one. A column formulas only add up, count or compare with a value isn't. One a formula
+                        sets equal to another table's column that is itself shown or grouped (Days[Year] = MAX (
+                        Years[Year] ), the slicer's, also through a variable or a measure) is a key. A formula that
+                        can't be parsed counts every column it names: ask rather than skip.
 """
 import re
 
@@ -27,6 +34,9 @@ SAME_TABLE = {"FILTER", "CALCULATETABLE", "KEEPFILTERS", "DISTINCT", "VALUES", "
               "REMOVEFILTERS", "ADDMISSINGITEMS", "SUBSTITUTEWITHINDEX"}
 COMPARES = {"EXCEPT", "INTERSECT", "TOCSV", "TOJSON", "EVALUATEANDLOG", "CONTAINSROW"}   # every column's value counts
 JOINS = {"NATURALINNERJOIN", "NATURALLEFTOUTERJOIN"}                                    # the common columns count
+GROUPS = {"SUMMARIZE", "SUMMARIZECOLUMNS", "GROUPBY", "VALUES", "DISTINCT", "SELECTEDVALUE", "HASONEVALUE",
+          "HASONEFILTER", "ISINSCOPE", "NAMEOF", "TREATAS", "LOOKUPVALUE", "ORDERBY", "PARTITIONBY", "MATCHBY",
+          "ROLLUP", "ROLLUPGROUP", "ROLLUPADDISSUBTOTAL", "ROLLUPISSUBTOTAL"}     # the columns they are given directly
 _REF = re.compile(r"('(?:[^']|'')+'|[A-Za-z_][\w.]*)?\s*\[((?:[^\]]|\]\])+)\]")
 
 
@@ -53,8 +63,10 @@ class Reader:
     def __init__(self, c):
         self.c, self.tables = c, c["tables"]
         self.read, self.unresolved = set(), 0
+        self.groups = set()                               # v1.13.21: read as a group, a sort or a key (GROUPS)
         self.measures = {m.casefold() for tb in self.tables.values() for m in (tb.get("measures") or {})}
         self._lineage = {}
+        self.links, self._asking, self._behind = [], False, {}   # links: (columns set equal to, the columns behind it)
 
     # ---------------------------------------------------------------- names
     def table_of(self, name):
@@ -201,8 +213,53 @@ class Reader:
             if walk:
                 self.walk(ex, out)
             s = self.schema(ex, out)
-            out = out.with_var(name, s if s is not None else "scalar")
+            if s is None:                                 # a value: the columns it comes from (a tuple, never a table)
+                s = tuple(self.behind(ex, out)) if walk and not self._asking else ()
+            out = out.with_var(name, s)
         return out
+
+    def behind(self, node, env):
+        """The columns a value comes from, also through variables and measures."""
+        got, todo = set(self._of(node, env)), [node]
+        while todo:
+            n = todo.pop()
+            if isinstance(n, list):
+                todo += n
+            elif isinstance(n, tuple) and n:
+                if n[0] == "name":
+                    v = env.vars.get(str(n[1]).casefold())
+                    got |= set().union(*(lin for _, lin in v.values())) if isinstance(v, dict) else set(v or ())
+                elif n[0] == "col" and n[2].casefold() in self.measures:
+                    got |= self.behind_measure(n[2].casefold())
+                todo += [x for x in n[1:] if isinstance(x, (tuple, list))]
+        return got
+
+    def behind_measure(self, k):
+        if k not in self._behind:
+            from . import daxeval as DE
+            self._behind[k] = set()                       # a measure that reads itself ends here
+            for tb in self.tables.values():
+                for m, mm in (tb.get("measures") or {}).items():
+                    if m.casefold() != k:
+                        continue
+                    try:
+                        node = DE.parse(mm.get("expression") or "")
+                    except Exception:                     # noqa: BLE001  can't be parsed: its columns count as grouped
+                        continue
+                    was, self._asking = self._asking, False
+                    try:
+                        self._behind[k] = self.behind(node, _Env())
+                    finally:
+                        self._asking = was
+        return self._behind[k]
+
+    def link(self, one, other, env):
+        """one = other: when `one` is a column, what the other side comes from."""
+        if self._asking or not (isinstance(one, tuple) and one and one[0] == "col"):
+            return
+        cols = self._of(one, env)
+        if cols:
+            self.links.append((cols, self.behind(other, env)))
 
     def resolve(self, x, env):
         k = x.casefold()
@@ -220,6 +277,11 @@ class Reader:
         if not isinstance(node, tuple) or not node:
             return
         k = node[0]
+        if k == "in":
+            self.link(node[1], node[2], env)
+        elif k == "bin" and node[1] in ("=", "=="):
+            self.link(node[2], node[3], env)
+            self.link(node[3], node[2], env)
         if k == "col":
             if node[1]:
                 t = self.table_of(node[1])
@@ -241,9 +303,12 @@ class Reader:
             scopes, inner = [], env
             if fn == "GROUPBY" and args:
                 base = self.schema(args[0], env)
-                inner = env.with_var("__currentgroup", base if base is not None else "scalar")
+                inner = env.with_var("__currentgroup", base if base is not None else ())
             for i, a in enumerate(args):
-                self.walk(a, inner if fn in NO_ROW_FN else inner.with_rows(scopes))
+                here = inner if fn in NO_ROW_FN else inner.with_rows(scopes)
+                if fn in GROUPS and a and a[0] == "col" and (fn != "LOOKUPVALUE" or i % 2 == 1):
+                    self.groups |= self._of(a, here)      # LOOKUPVALUE ( result, search column, value, ... )
+                self.walk(a, here)
                 if fn not in NO_ROW_FN and _tableish(a):
                     scopes.append(self.schema(a, inner.with_rows(scopes)))
             if fn in COMPARES or fn in JOINS:
@@ -258,6 +323,8 @@ class Reader:
                         if common is None or kk in common:
                             for t, c in lin:
                                 self.add(t, c)
+                            if fn in JOINS:
+                                self.groups |= set(lin)
             return
         for child in node[1:]:
             if isinstance(child, tuple):
@@ -269,6 +336,16 @@ class Reader:
                     elif isinstance(x, list):
                         for y in x:
                             self.walk(y, env)
+
+    def _of(self, node, env):
+        """The columns one node reads, on their own."""
+        was, self.read = self.read, set()
+        asking, self._asking = self._asking, True
+        try:
+            self.walk(node, env)
+            return self.read
+        finally:
+            self.read, self._asking = was, asking
 
     def expr(self, text, home=None):
         """Read one DAX formula (home: the calculated column's own table)."""
@@ -286,6 +363,7 @@ class Reader:
     def text(self, text):
         """A formula the reader can't parse: qualified references as written, every unqualified one everywhere."""
         code = tmdl.strip_dax(text or "")[0]
+        was, self.read = self.read, set()
         for m in _REF.finditer(code):
             x = m.group(2).replace("]]", "]")
             t = self.table_of(tmdl.unquote(m.group(1))) if m.group(1) else None
@@ -293,6 +371,8 @@ class Reader:
                 self.add(t, x)
             else:
                 self.everywhere(x)
+        self.groups |= self.read                          # can't be told what for: ask rather than skip
+        self.read |= was
 
     # ---------------------------------------------------------------- DAX tables' columns: what they copy
     def lineage(self, t):
@@ -343,6 +423,26 @@ class Reader:
                     todo.append(src)
         return self.read
 
+    def close_groups(self):
+        """Follow every grouped column to what its values come from: the columns a DAX table's column copies, and every
+        column a calculated column reads."""
+        todo = list(self.groups)
+        while todo:
+            t, x = todo.pop()
+            tb = self.tables.get(t) or {}
+            src = set()
+            col = (tb.get("columns") or {}).get(x) or {}
+            if col.get("expression"):
+                was, self.read = self.read, set()
+                self.expr(col["expression"], home=t)
+                src, self.read = self.read, was
+            elif tb.get("source") == "calculated" and tb.get("expression"):
+                src = set(self.lineage(t).get(x, ()))
+            for p in src - self.groups:
+                self.groups.add(p)
+                todo.append(p)
+        return self.groups
+
 
 def _tableish(node):
     """A node that may be a table (its schema is worth asking for)."""
@@ -363,8 +463,34 @@ _SCALAR = _scalar_fns()
 
 def reads(c, used=()):
     """{(table, column)} something in the script or the layout reads (see the module notes)."""
+    return _read(c, used)[0].close()
+
+
+def grouped(c, used=()):
+    """{(table, column)} shown, grouped, sorted by or joined on (see the module notes)."""
+    r, named = _read(c, used)
+    r.groups |= named
+    got = r.close_groups()
+    while True:                                           # set equal to another table's shown or grouped column: a key
+        more = {p for cols, behind in r.links for p in cols
+                if p not in got and any(b in got and b[0] != p[0] for b in behind)}
+        if not more:
+            return got
+        r.groups |= more
+        got = r.close_groups()
+
+
+def _read(c, used):
+    """(the Reader after every formula, {(table, column)} the model's own settings and the layout name)."""
     from . import synthpipe as SP, synthprops as P
-    r = Reader(c)
+    r, named = Reader(c), set()
+
+    def name(t, x):
+        tt = r.table_of(t)
+        xx = r.column_of(tt, x) if tt else None
+        if xx:
+            named.add((tt, xx))
+            r.read.add((tt, xx))
     for t, tb in c["tables"].items():
         for mm in (tb.get("measures") or {}).values():
             r.expr(mm.get("expression"))
@@ -377,15 +503,15 @@ def reads(c, used=()):
             for key in ("sortBy", "groupBy"):
                 hit = N.find(tb["columns"], col.get(key) or "")
                 if hit:
-                    r.read.add((t, hit))
+                    name(t, hit)
             refs, dax = P.references(col.get("props"), t)
             for rt, rx in refs:
-                r.add(rt, rx)
+                name(rt, rx)
             for d in dax:
                 r.expr(d, home=t)
         refs, dax = P.references(tb.get("props"), t)
         for rt, rx in refs:
-            r.add(rt, rx)
+            name(rt, rx)
         for d in dax:
             r.expr(d)
         if tb.get("expression") and tb.get("source") == "calculated":
@@ -395,15 +521,17 @@ def reads(c, used=()):
             r.expr(it.get("formatString"))
         for levels in (tb.get("hierarchies") or {}).values():
             for _, colname in levels:
-                r.add(t, colname)
+                name(t, colname)
     for fn in (c.get("functionDefs") or {}).values():   # the model's own DAX functions: read as text
         r.text("\n".join(fn.get("lines") or []))
     for ft, fc, tt, tc, _ in SP.relations(c):
-        r.add(ft, fc)
-        r.add(tt, tc)
+        name(ft, fc)
+        name(tt, tc)
     for t, x in used or ():
         if t:
-            r.add(t, x)
+            name(t, x)
         elif x.casefold() not in r.measures:
-            r.everywhere(x)
-    return r.close()
+            r.unresolved += 1
+            for tt in r.tables:
+                name(tt, x)
+    return r, named

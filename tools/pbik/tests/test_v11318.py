@@ -132,10 +132,11 @@ def days_model(cols=(("Alpha", "int64"), ("Beta", "int64")), label=None, source=
         spec.append(label)
     s.table("Days", spec, source=source, lines=["dataCategory: Time"])
     s.table("Fact Lines", [("Order Date", "dateTime", []), ("Amount", "decimal", [])],
-            measures=[("Total", "SUM ( 'Fact Lines'[Amount] )")]       # v1.13.19: only a column something reads
-            + [(f"Count {i}", f"DISTINCTCOUNT ( Days[{x}] )") for i, (x, _) in enumerate(cols)])  # is asked
+            measures=[("Total", "SUM ( 'Fact Lines'[Amount] )")]       # v1.13.21: only a column something groups by
+            + [(f"Count {i}", f"COUNTROWS ( VALUES ( Days[{x}] ) )") for i, (x, _) in enumerate(cols)])  # is asked
     s.rel("Fact Lines", "Order Date", "Days", "Date")
-    lay = _layout([("cardVisual", {"Data": ["[Total]"]}), ("slicer", {"Values": [f"'Days'[{cols[0][0]}]"]})])
+    lay = _layout([("cardVisual", {"Data": ["[Total]"]}), ("slicer", {"Values": [f"'Days'[{cols[0][0]}]"]}),
+                   ("tableEx", {"Values": [f"[Count {i}]" for i in range(len(cols))]})])  # v1.13.21: in the slice
     return s.text(), lay
 
 

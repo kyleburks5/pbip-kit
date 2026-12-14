@@ -1323,18 +1323,77 @@ def with_planned_columns(c, g):
     return c
 
 
-def slice_contract(c, layout, planned=None, deps=None, used=None):
+def report_slice(root, c, layout):
+    """v1.13.21: what `synth run` makes for a layout: slice_contract's tables, columns and measures, plus every column
+    a formula in it reads without naming its table (synthreads: [Name] inside FILTER ( Table, ... )), the columns its
+    DAX tables copy and its tables' marked keys. None when the layout names no field of the model."""
+    from . import synthreads as RD, synthprops as P
+    if not isinstance(layout, dict) or not (layout_refs(layout) or date_level_refs(layout)):
+        return None
+    planned = report_measures(root, layout, c)
+    also = [split_field(ref) for ref, _ in date_level_refs(layout)]
+    also = [(tmdl.unquote((t or "").strip()), x) for t, x in also]
+    while True:
+        sl, _ = slice_contract(c, layout, planned, also=also)
+        if not sl:
+            return None
+        r = RD.Reader(c)
+        for m in planned.values():
+            r.expr(m.get("expression"))
+        more = []
+        for t, e in sl.items():
+            tb = c["tables"][t]
+            for m in e["measures"]:
+                r.expr((tb["measures"].get(m) or {}).get("expression"))
+                for d in P.references((tb["measures"].get(m) or {}).get("props"), t)[1]:
+                    r.expr(d)
+            for x in e["columns"]:
+                if tb["columns"][x].get("expression"):
+                    r.expr(tb["columns"][x]["expression"], home=t)
+            if tb.get("source") == "calculated" and tb.get("expression") and not tb.get("calculationGroup"):
+                r.expr(tb["expression"])
+                more += [p for src in r.lineage(t).values() for p in src]
+            more += [(t, x) for x, col in tb["columns"].items() if col.get("isKey")]
+            more += [(t, d) for row in (c.get("dateChoices") or {}).get("columns") or []      # a year needs its date
+                     if row["table"] == t and row["column"] in e["columns"] for d in row.get("dates") or [row["from"]]]
+        more = [(t, x) for t, x in sorted(set(more) | r.read)
+                if t in sl and x in c["tables"][t]["columns"] and x not in sl[t]["columns"]]
+        if not more:
+            return sl
+        also = also + more
+
+
+def cut(c, sl):
+    """A copy of contract c with only the slice `sl`'s tables, columns and measures, the relationships between them, and
+    the flags and date choices about them (sl None: the whole contract)."""
+    sub = json.loads(json.dumps(c))
+    if sl is None:
+        return sub
+    sub["tables"] = {t: v for t, v in sub["tables"].items() if t in sl}
+    for t, tb in sub["tables"].items():
+        keep = set(sl[t]["columns"])
+        tb["columns"] = {x: v for x, v in tb["columns"].items() if x in keep}
+        tb["measures"] = {m: v for m, v in (tb.get("measures") or {}).items() if m in sl[t]["measures"]}
+    sub["relationships"] = [r for r in sub["relationships"] if all(
+        x in (sub["tables"].get(t) or {"columns": {}})["columns"] for t, x in map(split_field, (r["from"], r["to"])))]
+    sub["flags"] = [f for f in sub.get("flags") or [] if not f.get("table") or f["table"] in sl]
+    from . import synthdates as SD
+    SD.narrow(sub, sl)
+    return sub
+
+
+def slice_contract(c, layout, planned=None, deps=None, used=None, also=()):
     """{table: {columns, measures}}: the fields layout.json uses, the measures they need, keys and sort-by columns.
     Also returns names layout.json uses that are in neither the contract nor the planned measures. v1.13.7: `deps`, the
     engine's dependency map (enginedeps.read), replaces reading the DAX text for every object it covers; an object it
     doesn't cover (one the engine couldn't resolve) is read from the text. `used`, a list, is told each object read
-    from the text while `deps` was given."""
+    from the text while `deps` was given. `also` (v1.13.21): [(table, column)] to follow beside the layout's."""
     bad = sorted({p.get("table") for p in (planned or {}).values() if p.get("table") and p["table"] not in c["tables"]})
     if bad:                                          # a planned measure's home table must be in the model (v1.12)
         raise ContractError(f"planned measures name table(s) the model doesn't have: {', '.join(bad)}; give them a table "
                             f"the model has (layout.json measureTable, e.g. {next(iter(c['tables']), '?')})")
     ix, out, missing, todo = Index(c, planned), {}, [], []
-    for table, name in layout_refs(layout):
+    for table, name in list(layout_refs(layout)) + list(also):
         hit = ix.resolve(table, name)
         if not hit:
             missing.append(f"{table}[{name}]" if table else f"[{name}]")

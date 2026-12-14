@@ -1677,11 +1677,24 @@ def why_blank(c, g, values, expr):
         if not any(cols.values()) and re.search(r"(?<![\w\[])(?:'" + re.escape(t.replace("'", "''")) + r"'|"
                                                  + re.escape(t) + r")(?![\w])", code):
             return f"{t} has no rows in the made-up data"
-    from . import synthdates as SD                   # v1.13.18: a date column left as is holds plain values, so a
-    for r in SD.open_rows(c):                        # measure comparing it with a year or month finds no row
-        if r["choice"] == SD.LEAVE and re.search(
-                r"(?:'" + re.escape(r["table"].replace("'", "''")) + r"'|(?<![\w'])" + re.escape(r["table"])
-                + r")\s*\[" + re.escape(r["column"]) + r"\]", code):
+    return left_column(c, code) or UNKNOWN_CAUSE
+
+
+def left_column(c, code):
+    """The column beside a date, left as is, that a formula reads (v1.13.18), or None: it holds plain values, so a
+    measure comparing it with a year or a month finds no row."""
+    from . import synthdates as SD
+
+    def reads(t, x):
+        return re.search(r"(?:'" + re.escape(t.replace("'", "''")) + r"'|(?<![\w'])" + re.escape(t) + r")\s*\["
+                         + re.escape(x) + r"\]", code)
+    for r in SD.open_rows(c):
+        if r["choice"] == SD.LEAVE and reads(r["table"], r["column"]):
             return (f"it reads {r['field']}, left as is (plain made-up values, not from the date): pick what it "
                     "holds in the approval window")
-    return UNKNOWN_CAUSE
+    for t, xs in ((c.get("dateChoices") or {}).get("unreadIn") or {}).items():
+        for x in xs:                                     # v1.13.21: not asked, as nothing shows or groups by it
+            if reads(t, x):
+                return (f"it reads {t}[{x}], left as is (plain made-up values, not from the date); the window doesn't "
+                        "ask about it, as nothing shows, groups, sorts or joins by it")
+    return None

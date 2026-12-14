@@ -10,10 +10,15 @@ name the report uses found), open (Desktop opens the report; the first open is t
 open Desktop: every table's rows, every key found, every measure's value, every slicer changes a number). One summary
 at the end with the time of every stage.
 
-It stops with a stop report (synthstop.py) on the first thing it can't do and never works around anything.
---collect-all runs every stage anyway (v1.13.19: every one, to the slicer checks), recording each problem and using a
-labelled stand-in for what failed: a table the kit can't make or that failed gets one row of the same columns and
-types; a column with no type a text type, marked. It ends with one name-free list of every problem with counts by
+v1.13.21: with a layout only the report's slice is made (synth.report_slice: the fields the layout shows and everything
+they depend on); the contract keeps the whole model. Without one the whole model is made, and the run says so.
+
+It stops with a stop report (synthstop.py) on the first thing it can't do and never works around anything. v1.13.21: a
+stage that fails in any way, a "not found" that ends the program included, is a recorded stop with its stop report and
+run log, never a silent end.
+--collect-all runs every stage anyway (v1.13.19: every one, to the slicer checks), recording each problem. A table the
+kit can't make or that failed is left empty and listed (v1.13.21: never a placeholder row); a column with no type gets
+a text type, marked as a stand-in. It ends with one name-free list of every problem with counts by
 kind, and says which stages ran and which were skipped, and why. It is diagnostic only: it is never approved (the
 approval stage runs the window's own checks and approves nothing), its model and report are written apart
 (.pbik/diagnostic/) with a mark saying so, and the Desktop window it opens on them is closed again after the checks.
@@ -21,10 +26,14 @@ approval stage runs the window's own checks and approves nothing), its model and
 The run log (design/reviews/synth-run-log.json) keeps each stage's time and result, and no names. The contract
 records the kit and Desktop versions it was made with; a machine with other versions is warned about.
 """
+import contextlib
 import datetime as dt
+import io
 import json
 import pathlib
+import shutil
 import subprocess
+import sys
 import time
 
 from . import synth as S, synthpipe as SP, synthinvariants as IV, synthstop as ST, refusals as RF, synthdates as SD
@@ -125,6 +134,58 @@ def inside_layout(root, layout):
                   f"{LAYOUT_COPY}) and the run works on the copy; the original is never changed.")
 
 
+UNFINISHED = "stage didn't finish"
+
+
+def unfinished(nm, e, said=""):
+    """v1.13.21: a stage that crashed or ended the program, as a problem: the rule names no file or field (it goes in
+    the stop report, which may go home); what it said goes in `where` (the names file, this computer only)."""
+    how = "it ended the program" if isinstance(e, SystemExit) else type(e).__name__
+    own = "" if isinstance(e, SystemExit) and not isinstance(e.code, str) else str(e)
+    return {"kind": UNFINISHED, "rule": f"the {nm} stage didn't finish ({how})", "stage": nm, "counts": {},
+            "where": " ".join(x for x in (own, " ".join(said.split())[-1000:]) if x)}
+
+
+NEVER_COPIED = {"model", "reference", "data", ".git", ".pbik"}       # a project's top folders that may hold data
+DESIGN_LEFT = {"reference", "reviews", "specs"}                      # design folders the report stage never reads
+
+
+def copy_design(root, base, layout):
+    """v1.13.21: the files of the project the report stage reads (its design folder: tokens, themes, templates,
+    images; project.json; every file the layout names by a relative path), copied beside the diagnostic model. The old
+    copy is cleared first, so it never hides a file the project no longer has. Never references, reviews or data."""
+    root, base = pathlib.Path(root).resolve(), pathlib.Path(base).resolve()
+    shutil.rmtree(base / "design", ignore_errors=True)
+    for d in sorted((root / "design").glob("*")):
+        if d.is_dir() and d.name.lower() not in DESIGN_LEFT:
+            shutil.copytree(d, base / "design" / d.name, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("node_modules", ".git", "__pycache__"))
+        elif d.is_file():
+            (base / "design").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(d, base / "design" / d.name)
+    named = [pathlib.Path("design") / "specs" / "project.json", pathlib.Path(".pbik") / "kit.json"]
+
+    def walk(x):
+        for v in x.values() if isinstance(x, dict) else x if isinstance(x, list) else ():
+            if isinstance(v, (dict, list)):
+                walk(v)
+            elif isinstance(v, str) and 2 < len(v) < 260 and "." in v and "\n" not in v:
+                named.append(pathlib.Path(v))
+    walk(layout or {})
+    for rel in named:
+        try:
+            src = (root / rel).resolve()
+            inside = src.relative_to(root)
+            if rel.is_absolute() or not src.is_file():
+                continue
+        except (OSError, ValueError):                    # not a path, or outside the project: the build says so
+            continue
+        if inside.parts[0].lower() in NEVER_COPIED and inside.as_posix() != ".pbik/kit.json":
+            continue
+        (base / inside).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, base / inside)
+
+
 def default_approve(root, out):
     """The person-only window, unchanged: opened by the agent, answered by the person."""
     from . import gates as GT
@@ -141,19 +202,19 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
     root = pathlib.Path(root).resolve()
     S.specs(root).mkdir(parents=True, exist_ok=True)
     res = {"ok": False, "stages": [], "problems": [], "diagnostic": collect_all, "lines": [], "warnings": [],
-           "openSeconds": None}
-    layout, copied = inside_layout(root, layout)          # v1.13.16: never a file outside the project
-    if copied:
-        res["lines"].append(copied)
-    lay = json.loads(layout.read_text(encoding="utf-8")) if layout else None
+           "openSeconds": None, "noLayout": not layout}
+    asked, layout, lay, c = layout, None, None, None
     now = versions()
     started = time.time()
     ctx = {}
 
     def stage(nm, fn):
-        t0 = time.time()
+        t0, err = time.time(), io.StringIO()
         try:
-            r = fn()
+            with contextlib.redirect_stderr(err):        # what a stage says as it ends the program is kept (v1.13.21)
+                r = fn()
+            if err.getvalue():
+                sys.stderr.write(err.getvalue())
             res["stages"].append((nm, round(time.time() - t0, 2), r if isinstance(r, str) else "done"))
             return r
         except RunStop as e:
@@ -174,25 +235,49 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             if not collect_all:
                 raise RunStop(nm, [e])
             return None
-        except Exception as e:                           # noqa: BLE001  v1.13.19: collect-all carries on, said
-            if not collect_all:
-                raise
+        except (Exception, SystemExit) as e:             # noqa: BLE001  v1.13.21: in both modes, recorded and said
             res["stages"].append((nm, round(time.time() - t0, 2), "stopped"))
-            res["problems"].append({"kind": "stage didn't finish", "rule": f"the {nm} stage didn't finish ("
-                                    + (str(e).splitlines()[0][:200] if str(e) else type(e).__name__) + ")",
-                                    "stage": nm, "counts": {}})
+            p = unfinished(nm, e, err.getvalue())
+            res["problems"].append(p)
+            if not collect_all:
+                raise RunStop(nm, [p])
             return None
 
     def skip(nm, why):
         res["stages"].append((nm, 0.0, f"skipped: {why}"))
 
+    def sliced(cc):
+        """v1.13.21: the report's slice of a contract ({table: {columns, measures}}), or None for the whole model."""
+        if lay is None:
+            return None
+        try:
+            return S.report_slice(root, cc, lay)
+        except S.ContractError:
+            from . import synthload as SL
+            if SL.sort_problems(cc):                     # a sort column that isn't there: the invariants list it
+                return None
+            raise
+
     diag = root / DIAGNOSTIC
 
     try:
+        # ---------------------------------------------------------------- layout (a stage only when it can't be read)
+        def read_layout():
+            lp, copied = inside_layout(root, asked)      # v1.13.16: never a file outside the project
+            got = json.loads(lp.read_text(encoding="utf-8")) if lp else None
+            if copied:
+                res["lines"].append(copied)
+            return lp, got
+        if asked:
+            got = stage("layout", read_layout)
+            if got:
+                layout, lay = got
+                res["stages"].pop()
+
         # ---------------------------------------------------------------- precheck
         def precheck():
             c0 = S.build_contract(str(source), str(root))
-            pc = ST.precheck(c0)
+            pc = ST.precheck(S.cut(c0, sliced(c0)))      # v1.13.21: what the report needs, and no more
             ctx["precheck"] = pc
             if not pc["ok"]:
                 raise RunStop("precheck", [dict(x) for x in pc["problems"]])
@@ -204,35 +289,48 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             before = S.read_json(S.specs(root) / "contract.json") or {}
             c, _ = S.contract(str(source), str(root), notes=lambda *a: None, layout=lay or {})
             c = _resolve_flags(root)
+            sl = sliced(c)
+            SD.narrow(c, sl)                             # v1.13.21: nothing asked about a table it doesn't make
             if before.get("approval") and not c.get("approval"):   # the same model again: the approval holds
                 c["approval"] = before["approval"]                  # (it names the content it approved, so any
+                kept = [t for t, tb in (before.get("tables") or {}).items() if tb.get("rows") and any(
+                    f.get("table") == t and f.get("resolution") == S.KEEP_ROWS for f in c["flags"])]
+                for t in kept:                                      # v1.13.21: the labels the approval recorded, read
+                    c["tables"][t]["rows"] = S.kept_rows(c, root, t)   # again from the script: changed ones ask again
                 if not S.approved(c):                               # change still asks again)
                     c["approval"] = None
+                    for t in kept:
+                        c["tables"][t].pop("rows", None)
             warn = stamp_warning(c, now)
             if warn:
                 res["lines"].append(warn)
             c["stamp"] = now
             S.write_json(S.specs(root) / "contract.json", c)
-            ctx["c"] = c
-            return f"{len(c['tables'])} table(s), {len(c['relationships'])} relationship(s)"
+            ctx["c"], ctx["slice"] = c, sl
+            n, every = len(c["tables"] if sl is None else sl), len(c["tables"])
+            res["tables"] = {"built": n, "inModel": every, "only": None if sl is None else "the report's"}
+            return f"{every} table(s), {len(c['relationships'])} relationship(s)"
         stage("contract", contract)
-        c = ctx.get("c") or S.read_json(S.specs(root) / "contract.json")
+        c = ctx.get("c")
 
         # ---------------------------------------------------------------- build
         def build():
-            cm = json.loads(json.dumps(c))
+            cm = S.cut(c, ctx["slice"])
             collect = [] if collect_all else None
             if collect_all:                              # v1.13.19: a column with no type gets a labelled stand-in
                 ctx["stand_in_cols"] = SP.stand_in_types(cm)   # type (its problem is the precheck's own)
             vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine, collect=collect)
             if collect_all:
-                res["problems"] += [dict(ST._plain(p), stage="build") for p in _dedupe(collect)
+                res["problems"] += [dict(ST._plain(p), stage="build", where=p.where) for p in _dedupe(collect)
                                     if p.kind != "unsupported table source"]    # the precheck's own problem
                 ctx["stand_ins"] = plan.stand_ins
             ctx.update(cm=cm, vals=vals, plan=plan)
             s = SP.summary(plan)
             return f"{s['tables']} table(s), {s['rows']:,} row(s), largest {s['largest']:,}"
-        stage("build", build)
+        if c is not None:
+            stage("build", build)
+        else:
+            skip("build", "no contract was made")
 
         # ---------------------------------------------------------------- invariants
         def invariants():
@@ -268,7 +366,11 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                 raise RunStop("approval", found or [{"kind": "not approved", "rule": "the person didn't approve "
                                                      "the made-up model", "counts": {}}])
             return "approved"
-        stage("approval", approval)
+        if c is not None:
+            stage("approval", approval)
+        else:
+            skip("approval", "no contract was made")
+
         def date_picks():                                # v1.13.18: the person's picks: the rows made again with
             c = S.read_json(S.specs(root) / "contract.json")   # them and every invariant checked again
             got = SD.picks(c)
@@ -276,15 +378,20 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                 return "none picked" + (": collect-all asks nobody, every column beside a date is left as is"
                                         if collect_all else "")
             if got != SD.picks(ctx.get("cm") or {}):
-                cm = json.loads(json.dumps(c))
+                cm = S.cut(c, ctx["slice"])
+                collect = [] if collect_all else None
                 if collect_all:
                     SP.stand_in_types(cm)
-                vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine,
-                                      collect=[] if collect_all else None)
+                vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine, collect=collect)
                 inv = IV.check(cm, vals, plan)
-                if inv["violations"]:
-                    raise RunStop("date picks", [dict(v, counts={"count": v["count"]}) for v in inv["violations"]])
-                ctx.update(cm=cm, vals=vals, plan=plan, inv=inv)
+                known_ = {(_kind_of(p), _where_of(p)) for p in res["problems"]}   # v1.13.21: what only the picks'
+                found = [p for p in _dedupe(collect or []) if (p.kind, p.where) not in known_]    # build found is
+                found += [dict(v, counts={"count": v["count"]}) for v in inv["violations"]        # listed too
+                          if (v["kind"], v["where"]) not in known_]
+                if not found or collect_all:
+                    ctx.update(cm=cm, vals=vals, plan=plan, inv=inv, stand_ins=plan.stand_ins)
+                if found:
+                    raise RunStop("date picks", found)
             res["lines"].append("The columns beside dates were filled as you picked: "
                                 + "; ".join(f"{f} {SD.words_of(p)}" for f, p in got.items()) + ".")
             return "done"
@@ -305,7 +412,9 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                               "approved, not a usable model\n", encoding="utf-8")
                 (folder / "DIAGNOSTIC-ONLY.txt").write_text(
                     "Written by pbik synth run --collect-all. Diagnostic only: never approved, not a usable model. "
-                    "Stand-in tables (one row) replace every table that failed.\n", encoding="utf-8")
+                    "A table that couldn't be made is empty (never a placeholder row) and named in the list on this "
+                    "computer. Stand-in types (text) are used for columns whose type the script doesn't state.\n",
+                    encoding="utf-8")
             ctx["folder"], ctx["g"] = folder, g
             return f"{len(list((folder / 'definition' / 'tables').glob('*.tmdl')))} table file(s)"
         if "vals" in ctx:
@@ -317,8 +426,9 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         def mirror():
             from . import synthmirror as MI
             errs, notes = MI.check(root, ctx["folder"], c, ctx["g"])
-            stand = set(ctx.get("stand_ins") or {}) | {f"{t}[{x}]" for t, x in ctx.get("stand_in_cols") or []}
-            errs = [e for e in errs if not any(f"{t}" in e for t in stand) and DIAG_MARK not in e]
+            stand = [p for t in ctx.get("stand_ins") or {} for p in (f"{t}[", f"{t}:", f"{t} ", f"table {t}:")]
+            stand += [f"{t}[{x}]" for t, x in ctx.get("stand_in_cols") or []]      # v1.13.21: that table, never
+            errs = [e for e in errs if not e.startswith(tuple(stand)) and DIAG_MARK not in e]   # one named like it
             if errs:
                 raise RunStop("mirror check", [{"kind": "mirror difference", "rule": "the made-up model must copy "
                                                 "every property of the script", "counts": {"differences": len(errs)},
@@ -331,9 +441,11 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
 
         # ---------------------------------------------------------------- report and bind map
         def report():
-            from . import build as B, newreport as NR
+            from . import build as B, newreport as NR, versions as V
             if collect_all:                              # v1.13.19: built too, beside the diagnostic model
-                base = diag
+                base = diag                              # v1.13.21: from a fresh copy of the project's design files
+                copy_design(root, base, lay)
+                shutil.rmtree(base / f"{name}.Report", ignore_errors=True)
                 (S.specs(base)).mkdir(parents=True, exist_ok=True)
                 S.write_json(S.specs(base) / "contract.json", c)
                 lp = S.specs(base) / "layout.json"
@@ -341,20 +453,24 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             else:
                 base, lp = root, layout
             rep = base / f"{name}.Report"
-            NR.ensure(rep, quiet=True)
-            import contextlib, io
+            target = V.oldest_named(root, now.get("desktop"))   # v1.13.21: the oldest Desktop it must open in
+            res["target"] = target
             left, said = [], []
             while True:
                 buf = io.StringIO()
                 try:
-                    with contextlib.redirect_stdout(buf):
-                        B.build(str(rep), str(lp), map_path=str(S.specs(base) / "visual-map.json"))
+                    with contextlib.redirect_stdout(buf), V.building_for(target):
+                        NR.ensure(rep, quiet=True, target=target)
+                        B.build(str(rep), str(lp), map_path=str(S.specs(base) / "visual-map.json"), root=base)
                     break
-                except SystemExit:
+                except SystemExit as e:
                     errs = [x[len("error: "):] for x in buf.getvalue().splitlines() if x.startswith("error: ")]
-                    bad = {e.split(":", 1)[0] for e in errs}
-                    if not collect_all or not errs or not bad - set(left):
-                        raise
+                    bad = {x.split(":", 1)[0] for x in errs}
+                    if errs and not collect_all:                     # v1.13.21: each visual's reason is recorded
+                        said += errs
+                        break
+                    if not errs or not bad - set(left):
+                        raise e
                     left += sorted(bad - set(left))    # v1.13.19: collect-all leaves out the visuals the build
                     said += errs                       # refused (each listed) and builds the rest, so every
                     keep = dict(lay)                   # later stage still runs
@@ -369,7 +485,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                 raise RunStop("report", ctx["report_problems"])
             return f"{n} visual(s)"
         if not layout:
-            skip("report", "no layout given")
+            skip("report", "the layout couldn't be read" if asked else "no layout given")
         elif "folder" not in ctx:
             skip("report", "no model was written")
         else:
@@ -458,11 +574,15 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
     res["desktop"] = ctx.get("desktop")
     res["fixed"] = sorted(((t, n) for t, n in (ctx["plan"].rows.items() if "plan" in ctx else [])
                            if ctx["plan"].fixed.get(t) and ctx["plan"].kinds.get(t) != SP.MEASURES), key=lambda x: -x[1])
-    if res["problems"]:
-        res["stopLines"] = ST.write(root, res["problems"], ctx.get("cm") or c if ctx.get("c") else None, str(source),
-                                    stage=res.get("stopped") or "all stages", diagnostic=collect_all)
-        _save_stop(root, res, collect_all)
-    _write_log(root, res, now)
+    try:
+        if res["problems"]:
+            res["stopLines"] = ST.write(root, res["problems"], ctx.get("cm") or c, str(source),
+                                        stage=res.get("stopped") or "all stages", diagnostic=collect_all)
+            _save_stop(root, res, collect_all)
+        else:
+            (root / ST.NAMES_FILE).unlink(missing_ok=True)     # the last stop's names: nothing stopped this time
+    finally:                                             # v1.13.21: the run log is written whatever happened
+        _write_log(root, res, now)
     res["lines"] += summary_lines(res)
     return res
 
@@ -575,9 +695,10 @@ def _write_log(root, res, now):
     f.parent.mkdir(parents=True, exist_ok=True)
     doc = {"at": dt.datetime.now().isoformat(timespec="seconds"), "versions": now, "diagnostic": res["diagnostic"],
            "ok": res["ok"], "result": result_word(res), "stopped": res.get("stopped"), "seconds": res["seconds"],
-           "stages": [{"stage": s, "seconds": t, "result": r if s not in ("contract",) else "done"}
+           "stages": [{"stage": s, "seconds": t, "result": r if s != "contract" or r == "stopped" else "done"}
                       for s, t, r in res["stages"]],
-           "problems": _kinds(res["problems"]), "summary": res.get("summary"),
+           "problems": _kinds(res["problems"]), "summary": res.get("summary"), "tables": res.get("tables"),
+           "reportFor": res.get("target"),
            "refusalsCaught": RF.caught(res["problems"]), "refusalCatalogue": len(RF.CATALOGUE),
            "openSeconds": res.get("openSeconds"), "openTargetSeconds": FIRST_OPEN_LIMIT_S,
            "warnings": _kinds(res.get("warnings") or [])}
@@ -623,8 +744,20 @@ def summary_lines(res):
     for s, t, r in res["stages"]:
         out.append(f"  {s:<20} {t:>7.1f} s  {r}")
     out.append(stages_line(res))
+    tb = res.get("tables")
     if res.get("summary"):
         s = res["summary"]
+        if tb and tb["only"]:                            # v1.13.21: the report's slice, or the whole model: said
+            out.append(f"Built only what the report needs: {tb['built']} of the model's {tb['inModel']} tables (the "
+                       "fields the layout shows and everything they depend on).")
+        elif tb:
+            why = "No layout given" if res.get("noLayout") else "The layout couldn't be cut down to its own tables"
+            out.append(f"{why}: built the whole model, {tb['inModel']} tables.")
+        if s.get("standIns"):
+            n = s["standIns"]
+            out.append(f"{n} table{'s' if n != 1 else ''} not made: left empty in the diagnostic copy (never a "
+                       f"placeholder row), listed as {'problems' if n != 1 else 'a problem'}, named in the list on this "
+                       "computer.")
         out.append(f"Tables: {s['tables']} ({', '.join(f'{n} {k}' for k, n in s['byKind'].items())}); "
                    f"{s['rows']:,} made-up rows, the largest table {s['largest']:,}; {s['fixedByScript']} fixed by the "
                    f"script; {s['shrunk']} shrunk; {s['estimateBugs']} estimate bug(s).")
@@ -782,7 +915,8 @@ def verify(query, root, c, plan, layout, chunk=60):
         row = query(root, "EVALUATE ROW ( " + ", ".join(f'"c{k}", COUNTROWS ( {_q(t)} ) + 0' for k, t in enumerate(part))
                     + " )")
         got.update({t: _int(v) for t, v in zip(part, row[0])})
-    off = [t for t in tables if got.get(t) != plan.rows.get(t) and t not in plan.stand_ins]
+    gone = SP.not_made(c, plan)                          # v1.13.21: a table that wasn't made is listed already
+    off = [t for t in tables if got.get(t) != plan.rows.get(t) and t not in gone]
     over = [t for t in tables if (got.get(t) or 0) > SP.CEILING and not plan.fixed.get(t)]
     if off:
         problems.append({"kind": "rows differ in Desktop", "rule": "every table must have in Desktop the rows the "
@@ -791,7 +925,7 @@ def verify(query, root, c, plan, layout, chunk=60):
     if over:
         problems.append({"kind": "over the ceiling in Desktop", "rule": f"no made-up table over {SP.CEILING:,} rows",
                          "counts": {"tables": len(over)}, "where": "; ".join(over[:20])})
-    rels = SP.relations(c)
+    rels = [r for r in SP.relations(c) if r[0] not in gone and r[2] not in gone]
     miss, eng = [], []
     for part in _chunks(rels, chunk):
         exprs = []

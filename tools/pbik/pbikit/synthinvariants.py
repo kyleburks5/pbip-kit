@@ -7,13 +7,17 @@ Every one is measured on the rows the build made (synthpipe.build) and the scrip
   key types       the two sides of a join are a pair Desktop joins (KEY_PAIRS below);
   column types    every column's values fit the type the script states;
   DAX tables      every calculated table built every column the script declares, each of its declared type;
-  sort order      a sort-by column has one sort value per value;
+  sort order      a sort-by column is there, isn't the column itself, and isn't sorted by it or made from it
+                  (v1.13.21, Desktop tests: a label repeated with different sort values is accepted);
   size            every table at or under the ceiling, except the tables the script fixes (synthpipe rule 2).
 
 Keys found (v1.13.16, review 3): a hard rule for every key the kit makes. A many-side key the engine builds (a
 calculated column, or a column of a calculated table) comes from the script's own formula: when some of its keys
 aren't on the one side, that is a counted warning ("N keys don't match; Desktop adds a blank row"), not a stop,
 because Desktop accepts the model and shows those rows under a blank one-side row.
+
+A table that couldn't be made (collect-all only, v1.13.21) is left empty and is a problem of its own: the joins that
+touch it, or a DAX table that reads it, aren't checked for keys, so one failure is never listed as several.
 
 Any violation is a hard error: the approval window opens with no Yes. Each violation has a kind, the rule in plain
 words, a count, and (for this machine only) where it is; reports that leave the machine use the kind and counts only.
@@ -27,9 +31,16 @@ KINDS = {
                  "fixed decimal (only with fixed decimal), text only with text, and whole number with text",
     "column types": "every value must fit the type the script gives its column",
     "DAX table columns": "a calculated table must build every column the script declares, of its declared type",
-    "sort order": "a sort-by column must have one sort value for each value",
+    "sort order": "a column must be sorted by another column of its table, one that is there and isn't sorted by it in "
+                  "turn (a label repeated with different sort values is fine)",
     "size": f"no made-up table may have more than {SP.CEILING:,} rows unless the script fixes its size",
 }
+# v1.13.21: what Desktop opens but can never use (not a refusal, so not in the refusal catalogue): a stop all the same
+STOPS = {
+    "sort made from its label": "a sort column is worked out from the column it sorts, so Desktop can't work the table "
+                                "out: it opens, but the table never fills",
+}
+SORT_KINDS = {"sort": "sort order", "sort-loop": "sort made from its label"}      # synthload.sort_problems
 NUMBER = {"int64", "double"}
 ENGINE_KEYS = "engine keys don't match"
 
@@ -81,14 +92,17 @@ def check(c, vals, plan):
     counts = {"relationships": 0, "keys checked": 0, "tables": 0, "columns": 0, "fixed by the script": 0}
 
     def bad(kind, where, n=1):
-        out.append({"kind": kind, "rule": KINDS[kind], "where": where, "count": n})
+        out.append({"kind": kind, "rule": KINDS.get(kind) or STOPS[kind], "where": where, "count": n})
 
+    empty = SP.not_made(c, plan)
     for ft, fc, tt, tc, r in SP.relations(c):
         counts["relationships"] += 1
         a = c["tables"][ft]["columns"].get(fc, {}).get("type")
         b = c["tables"][tt]["columns"].get(tc, {}).get("type")
         if not pair_ok(a, b):
             bad("key types", f"{ft}[{fc}] ({a}) -> {tt}[{tc}] ({b})")
+        if ft in empty or tt in empty:
+            continue
         many = _column(c, vals, ft, fc, cache)
         one = _column(c, vals, tt, tc, cache)
         if many is None or one is None:
@@ -133,14 +147,8 @@ def check(c, vals, plan):
             if wrong:
                 bad("DAX table columns" if kind == SP.CALC else "column types",
                     f"{t}[{x}]: {wrong} value(s) not {col.get('type')}", wrong)
-            sb = SP.N.find(tb["columns"], col.get("sortBy") or "")
-            if sb and sb in tv:
-                per = {}
-                for a_, b_ in zip(v, tv[sb]):
-                    per.setdefault(_jk(a_), set()).add(_jk(b_))
-                clash = sum(1 for s in per.values() if len(s) > 1)
-                if clash:
-                    bad("sort order", f"{t}[{x}] by {sb}", clash)
+    for p in SL.sort_problems(c):                        # v1.13.21: what Desktop refuses, or can never fill
+        bad(SORT_KINDS[p["kind"]], f"{p['where']}: {p['why']}")
     return {"violations": out, "counts": counts, "warnings": warn}
 
 

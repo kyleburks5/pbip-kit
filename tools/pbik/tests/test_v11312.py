@@ -251,10 +251,11 @@ class CopyRules(Tmp):
         text = FX.formats()[0].replace("formatString: #,0.000", "formatString: #,0.000\n\t\t\t\t\tsortByColumn: Ghost")
         src, lay = FX.write(self.root / "ref", "formats")
         src.write_text(text, encoding="utf-8")
-        self.project_from(src)
-        with self.assertRaises(S.ContractError) as e:
+        with self.assertRaises(S.ContractError) as e:        # v1.13.21: already refused at the approval, as Desktop
+            self.project_from(src)                            # refuses a sort column that isn't there
             S.slice_(self.root, lay)
-        self.assertIn("Fact Table[Ghost]", str(e.exception))
+        self.assertIn("Fact Table[Weight]", str(e.exception))
+        self.assertIn("Ghost", str(e.exception))
 
     def project_from(self, src):
         c = S.contract(str(src), self.root)[0]

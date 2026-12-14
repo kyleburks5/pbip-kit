@@ -141,6 +141,8 @@ class EngineKeyTests(unittest.TestCase):
         text, lay = SH.star([with_calc_table_key])
         folder, src = project(text)
         lp = folder / "design" / "specs" / "layout.json"
+        lay["visuals"].append(dict(lay["visuals"][0], id="P1-V99", name="v99", type="tableEx", y=900,     # v1.13.21:
+                                   bindings={"Values": ["'Shifted Keys'[Shifted]", "Region[Region Name]"]}))   # in the slice
         lp.write_text(json.dumps(lay), encoding="utf-8")
         res = SR.run(src, folder, layout=lp, approve=lambda *a: True, open_desktop=False, today=TODAY,
                      out=lambda *a: None)

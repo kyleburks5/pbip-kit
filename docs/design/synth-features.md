@@ -44,12 +44,12 @@ by a table or column name; nothing is guessed (a stop report instead).
 |---|---|
 | Whole number, decimal, fixed decimal, text, date, true/false | supported and proven (values from the type and the format string: a percent 0 to 1, a currency positive, a count small and positive) |
 | Calculated columns | supported and proven (worked out by the engine) |
-| Sort-by columns | supported and proven (one sort value per value) |
+| Sort-by columns | supported and proven, with a label repeated under different sort values too (v1.13.21, as Desktop accepts it); a sort column that isn't there, the column itself, or two columns that sort each other is refused (R-06); a sort column made from its label stops (the table would never fill) |
 | A made-up date table's whole-number columns (v1.13.16) | supported, kit-tested: filled from the date only on the script's evidence (the table's query computes the column with Date.Year / Date.Month / Date.QuarterOfYear / Date.Day, or a label computed from the date with a one-part format string is sorted by it); with no evidence, one grouped choice in the approval window, unticked (plain numbers) by default, recorded in the contract; never by name. Desktop check: see the v1.13.16 release row |
 | Field-parameter columns | supported and proven |
 | Group-by columns (relatedColumnDetails) | copied, untested |
 | A column whose type the script doesn't state (v1.13.19) | supported, kit-tested: it takes the type of the column or value it comes from, worked out from the formula before the first check (a table constructor's values, SELECTCOLUMNS / ADDCOLUMNS / SUMMARIZECOLUMNS expressions, a UNION's first branch widened by the others, DATATABLE's stated types, a calculated column's arithmetic); a type that truly can't be worked out still stops, named |
-| Whole-number or text columns beside a date on any table (v1.13.19) | supported, kit-tested: on any table with a date column, not only a marked date table, each such column something reads (a measure, a DAX table, a sort-by, a relationship, a visual) is one row in the approval window: leave as is (default), or a part of a date column the person picks (year, month number, quarter, day of month, year-month number yyyymm, date as number yyyymmdd; month name for text); a calculated column that combines it with a date part is shown as a hint, never picked for the person; unread columns are left as is and counted |
+| Whole-number or text columns beside a date on any table (v1.13.19) | supported, kit-tested: on any table with a date column, not only a marked date table, each such column something groups by (v1.13.21: a group-by in a measure or a DAX table, a slicer, an axis or any other place in the layout, a sort-by, a relationship key) is one row in the approval window; a count or flag column that measures only add up, count or compare is left as is and counted, never asked: leave as is (default), or a part of a date column the person picks (year, month number, quarter, day of month, year-month number yyyymm, date as number yyyymmdd; month name for text); a calculated column that combines it with a date part is shown as a hint, never picked for the person; unread columns are left as is and counted |
 
 ## Relationships
 
@@ -57,7 +57,8 @@ by a table or column name; nothing is guessed (a stop report instead).
 |---|---|
 | Many to one, single or both directions, active or not | supported and proven |
 | A many-side key the engine builds (a calculated column, or a calculated table's column) with keys the one side lacks (v1.13.16) | supported, kit-tested: a counted warning ("N keys don't match; Desktop adds a blank row"), in the approval window, the summary and the Desktop check, never a stop. Keys the kit makes must all match: a hard rule |
-| Whole number with decimal number, whole number with text, same types | supported and proven |
+| Whole number with decimal number, same types | supported and proven |
+| Whole number with text (v1.13.21) | supported and proven: the text side's codes are plain digits ("1", "2", no letters, no ".0", no leading zeros) equal to the number side's values, also when the number side is a summarised DAX table; Desktop itself also matches "02" and "3.0" (typed-in rows keep them), never a code with letters |
 | One to one | copied, untested |
 | Fixed decimal with anything but fixed decimal; text with a decimal number; a date with text | unsupported (refusal R-03) |
 
@@ -78,8 +79,8 @@ each with its own test.
 
 | Command | What it does |
 |---|---|
-| `pbik synth run` | pre-check, contract, ordered build, invariants, approval (a person's window), write, mirror check, report, bind map, open in Desktop, known-number check; one summary with stage times; stops with a stop report on the first problem |
-| `pbik synth run --collect-all` | every stage, every problem in one list, stand-ins for failed tables; diagnostic only (never approved, never a usable model) |
+| `pbik synth run` | pre-check, contract, ordered build, invariants, approval (a person's window), write, mirror check, report, bind map, open in Desktop, known-number check; one summary with stage times; stops with a stop report on the first problem. v1.13.21: with `--layout` it builds only the report's slice (the tables its visuals use and everything those depend on) and says "N of the model's M tables"; without one it builds the whole model and says so. The report is made for the Desktop the project names (the oldest, when it names more). Any failure in a stage, an exit too, is caught, written to the run log and reported |
+| `pbik synth run --collect-all` | every stage, every problem in one list, a table that failed left empty and listed (v1.13.21: never a placeholder row); diagnostic only (never approved, never a usable model) |
 | `pbik synth pieces` | each table built alone with only what it reads: pass or fail per table, with reasons |
 | `pbik synth precheck` | counts by kind as above |
 | `pbik synth stop-report` | the last stop report (no names) and its made-up fixture |

@@ -10,7 +10,9 @@ real names, IDs, values or sources).
   field parameter, with a page that slices by them;
 - large() also has the v1.13.19 work shapes (work_shapes: 16 incremental-refresh facts, three formula tables with
   untyped columns, a month table and a reporting-period table not marked as date tables, a year slicer; v1.13.20:
-  a measure reading the month table's Year without its table name, inside FILTER);
+  a measure reading the month table's Year without its table name, inside FILTER; v1.13.21: a typed-in option table
+  with repeated labels and different order numbers, a summarised fact whose whole-number key joins text codes, count
+  and flag columns on a fact, and a layout that names the project's own theme);
 - star(): a small star (one fact, four lookups, a typed-in list);
 - snowflake(): a wide snowflake (lookup chains three deep, two wide facts of 40+ columns, shared lookups).
 """
@@ -131,6 +133,10 @@ def work_shapes(text, lay):
     sh.add_param(s, ["Activity A Amount", "Activity A Quantity", "Activity C Amount", "Month Amount", "Year Amount"])
     sh.add_summary(s)
     sh.add_display(s)
+    sh21 = _load("shapes21", HERE.parent / "synth_11321" / "shapes.py")      # v1.13.21: repeated labels with other
+    sh21.add_choices(s)                                                       # order numbers, a whole-number key on a
+    sh21.add_text_codes(s)                                                    # summarised fact joined to text codes,
+    sh21.add_visits(s)                                                        # count and flag columns on a fact
     s.rel("Month Facts", "Month End", "Month List", "Month End")
     s.rel("Month Facts", "Month Start", "Month List", "Month Start", "isActive: false")
     s.rel("Month Facts", "Area Key", "Area", "Area Key")
@@ -159,7 +165,17 @@ def work_shapes(text, lay):
                                                            "[Summary B]", "[Ledger 02 Amount]"]}, 8),
           _visual("P24-V09", "P24", "cardVisual", {"Data": ["[Months Of 2024]"]}, 9)]
     lay["visuals"] += vs
+    vs = [_visual("P25-V01", "P25", "slicer", {"Values": ["'Choice List'[Choice]"]}, 1),
+          _visual("P25-V02", "P25", "slicer", {"Values": ["Visits[Visit Band]"]}, 2),
+          _visual("P25-V03", "P25", "cardVisual", {"Data": ["[Depot Cost]"]}, 3),
+          _visual("P25-V04", "P25", "cardVisual", {"Data": ["[Month Cost Total]"]}, 4),
+          _visual("P25-V05", "P25", "cardVisual", {"Data": ["[Visit Rows]"]}, 5),
+          _visual("P25-V06", "P25", "tableEx", {"Values": ["'Depot List'[Depot Name]", "[Depot Cost]",
+                                                           "[Month Cost Total]"]}, 7)]
+    lay["visuals"] += vs
     lay["pages"]["P24"] = {"displayName": "Work shapes"}
+    lay["pages"]["P25"] = {"displayName": "More work shapes"}
+    lay["theme"] = sh21.THEME                          # the project's own theme, by its relative path
     return text, lay
 
 
@@ -242,4 +258,6 @@ if __name__ == "__main__":
         text, lay = SHAPES[name]()
         (out / f"{name}.tmdl").write_text(text, encoding="utf-8")
         (out / f"{name}-layout.json").write_text(json.dumps(lay, indent=1), encoding="utf-8")
+        if lay.get("theme"):                           # v1.13.21: the theme the layout names, in the project
+            _load("shapes21", HERE.parent / "synth_11321" / "shapes.py").write_theme(out)
         print(name, json.dumps(scale.counts(text)))

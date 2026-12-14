@@ -87,7 +87,7 @@ def reads_any_table(c, t):
 
 def classify(c, collect=None):
     """{table: kind} from how the script defines each table. Raises Stop for a source the kit can't make; with
-    `collect` (collect-all) records it and makes the table a query table that gets a stand-in (v1.13.19)."""
+    `collect` (collect-all) records it and takes the table as a query table that is left empty (v1.13.21)."""
     out = {}
     for t, tb in c["tables"].items():
         src = tb.get("source")
@@ -109,7 +109,7 @@ def classify(c, collect=None):
                 raise s_
             collect.append(s_)
             out[t] = QUERY
-            tb["standIn"] = s_.kind
+            tb["notMade"] = s_.kind
     return out
 
 
@@ -192,11 +192,93 @@ def order(c, kinds):
         if kinds[tt] == CALC and ft in _reach(c, tt, tdeps):
             continue                                      # the one side's keys come from the many side itself
         tdeps[ft].add(tt)
+    for (t, x), (tt, tc) in drawn_from(c, kinds).items():    # v1.13.21: a fact summarised by a DAX table, whose key
+        if tt != t and t not in _reach(c, tt, tdeps):        # joins a lookup of the other type: the lookup first
+            tdeps[t].add(tt)
     done, out, busy = set(), [], []
     pos = {t: k for k, t in enumerate(c["tables"])}     # ties: the script's own order, never a name
     for t in sorted(c["tables"], key=lambda x: (len(tdeps[x]), pos[x])):
         _visit(t, tdeps, done, out, busy, c)
     return out, tdeps
+
+
+# ---------------------------------------------------------------- a whole number joined to text (v1.13.21)
+DIGITS = re.compile(r"0|[1-9]\d*")           # a code equal to a whole number: no letters, no ".0", no leading zeros
+
+
+def _typ(c, t, x):
+    return ((c["tables"].get(t) or {}).get("columns", {}).get(x) or {}).get("type")
+
+
+def _cross_joins(c):
+    """The relationships between a whole-number column and a text one."""
+    return [(ft, fc, tt, tc) for ft, fc, tt, tc, _ in relations(c)
+            if {_typ(c, ft, fc), _typ(c, tt, tc)} == {"int64", "string"}]
+
+
+def _copied(c):
+    """{(DAX table, column): {(table, column) it copies}} (synthreads: by the formula, never by a name)."""
+    from . import synthreads as RD
+    r, out = RD.Reader(c), {}
+    for t, tb in c["tables"].items():
+        if tb.get("source") == "calculated" and tb.get("expression") and not tb.get("calculationGroup"):
+            for x, src in r.lineage(t).items():
+                out[(t, x)] = set(src)
+    return out
+
+
+def number_texts(c):
+    """{(table, text column)} whose values must be whole numbers written as text: every text column that meets a
+    whole-number one, through relationships and the columns DAX tables copy. Empty when no join crosses the types."""
+    cross = _cross_joins(c)
+    if not cross:
+        return set()
+    near = {}
+    edges = [((ft, fc), (tt, tc)) for ft, fc, tt, tc, _ in relations(c)]
+    edges += [(a, b) for a, bs in _copied(c).items() for b in bs]
+    for a, b in edges:
+        near.setdefault(a, set()).add(b)
+        near.setdefault(b, set()).add(a)
+    seen, todo = set(), [p for ft, fc, tt, tc in cross for p in ((ft, fc), (tt, tc))]
+    while todo:
+        p = todo.pop()
+        if p not in seen:
+            seen.add(p)
+            todo += list(near.get(p, ()))
+    return {(t, x) for t, x in seen if _typ(c, t, x) == "string"}
+
+
+def drawn_from(c, kinds):
+    """{(query table, column): (lookup table, key column)}: a plain column that a DAX table copies into a key joined to
+    a lookup of the other type: its values are drawn from that lookup's keys, so every key of the summarised fact
+    matches (the kit can't change the DAX table's own rows)."""
+    out, copied = {}, None
+    for ft, fc, tt, tc in _cross_joins(c):
+        if kinds.get(ft) != CALC or tt == ft:
+            continue
+        copied = _copied(c) if copied is None else copied
+        seen, todo = set(), [(ft, fc)]
+        while todo:
+            p = todo.pop()
+            if p in seen:
+                continue
+            seen.add(p)
+            if kinds.get(p[0]) == CALC:
+                todo += list(copied.get(p, ()))
+            elif kinds.get(p[0]) == QUERY and p[0] != tt and \
+                    not (c["tables"][p[0]]["columns"].get(p[1]) or {}).get("expression"):
+                out.setdefault(p, (tt, tc))
+    return out
+
+
+def not_made(c, plan):
+    """Tables collect-all left empty because they couldn't be made, and the DAX tables that read one of them: what is
+    wrong with those rows is already listed, once (v1.13.21)."""
+    bad = set(plan.stand_ins)
+    if not bad:
+        return bad
+    deps = formula_deps(c, plan.kinds)
+    return bad | {t for t in c["tables"] if plan.kinds.get(t) == CALC and bad & _reach(c, t, deps)}
 
 
 def _visit(t, deps, done, out, busy, c):
@@ -289,8 +371,9 @@ def mixed(r, lits, fill, n):
             for k in range(n)]
 
 
-def key_values(typ, n, dates, domain=()):
-    """n unique keys of the key column's own type; literal values the formulas compare with come first."""
+def key_values(typ, n, dates, domain=(), digits=False):
+    """n unique keys of the key column's own type; literal values the formulas compare with come first. `digits`
+    (v1.13.21): a text key joined to a whole number: "1", "2", ... (number_texts)."""
     lead = list(dict.fromkeys(v for v in domain if v is not None))[:n]
     out, k = list(lead), 1
     seen = set(map(_jk, lead))
@@ -303,7 +386,7 @@ def key_values(typ, n, dates, domain=()):
                            counts={"keys needed": n, "days": len(dates)})
             v = dates[i]
         elif typ == "string":
-            v = f"K{k:05d}"
+            v = str(k) if digits else f"K{k:05d}"
         elif typ == "int64":
             v = k
         elif typ in ("double", "decimal"):
@@ -337,8 +420,9 @@ def convert_key(v, typ):
             return str(int(v))
         return str(v)
     if typ == "int64":
-        if isinstance(v, str):
-            return int(v) if re.fullmatch(r"-?\d+", v) else None
+        if isinstance(v, str):                            # v1.13.21: the codes Desktop matches (its test: "02", "3.0"
+            m = re.fullmatch(r"\s*(-?\d+)(?:\.0+)?\s*", v)   # and " 4" match 2, 3 and 4; a code with a letter never)
+            return int(m.group(1)) if m else None
         if isinstance(v, float):
             return int(v) if v.is_integer() else None
         return v
@@ -523,8 +607,10 @@ def slicer_fields(c, layout=None):
     return list(dict.fromkeys(out))
 
 
-def make_table(c, g, t, kinds, vals, n, lits, dates, seed):
-    """{column: [values]} for one query-loaded table of n rows, name-free."""
+def make_table(c, g, t, kinds, vals, n, lits, dates, seed, digits=(), drawn=None, empty=()):
+    """{column: [values]} for one query-loaded table of n rows, name-free. v1.13.21: `digits` the text columns whose
+    values are whole numbers as text (number_texts), `drawn` the columns drawn from a lookup's keys (drawn_from),
+    `empty` the tables that couldn't be made (their keys say nothing)."""
     tb = c["tables"][t]
     cols = {x: v for x, v in tb["columns"].items() if not v.get("expression")}
     ones = one_sides(c).get(t, [])
@@ -546,15 +632,18 @@ def make_table(c, g, t, kinds, vals, n, lits, dates, seed):
         if x in many:                                     # a foreign key: the one side's real keys, never made up
             pool = None
             for tt, tc in many[x]:
-                if tt not in vals:
+                if tt not in vals or tt in empty:
                     continue                              # a one side built later from this table (order())
                 ks = [convert_key(k, typ) for k in vals[tt].get(tc, [])]
                 ks = [k for k in dict.fromkeys(ks) if k is not None]
                 pool = ks if pool is None else [k for k in pool if _jk(k) in {_jk(y) for y in ks}]
             if pool is None:
-                pool = key_values(typ, min(DIM_ROWS, n), dates, lits.get((t, x), ()))
+                pool = key_values(typ, min(DIM_ROWS, n), dates, lits.get((t, x), ()), (t, x) in digits)
             if not pool:
-                raise Stop("no common key", "a column joined to tables that have no key in common", f"{t}[{x}]")
+                raise Stop("no common key", "a column joined to a table that holds no key it can match (a whole number "
+                           "never matches a code with letters), or to tables with no key in common", f"{t}[{x}]",
+                           {"tables": [{"kind": QUERY, "key type": typ, "one side": kinds.get(tt), "its key type":
+                                        _typ(c, tt, tc)} for tt, tc in many[x]]})
             out[x] = cyclic(pool, n, r)
             if typ == "dateTime" and shaped_dates(g, t, x):   # v1.13.17: the plan's shape, on the one side's dates
                 from . import synthgen as G
@@ -562,14 +651,27 @@ def make_table(c, g, t, kinds, vals, n, lits, dates, seed):
                 want = G.fact_dates(rng(seed, t, x, "shape"), g, (g.get("hints") or {}).get(t) or {}, n, x)
                 out[x] = [have.get((d.year, d.month, d.day), o) for d, o in zip(want, out[x])]
         elif x in ones:                                   # a key other tables join to: unique, of its own type
-            out[x] = key_values(typ, n, dates, lits.get((t, x), ()))
+            out[x] = key_values(typ, n, dates, lits.get((t, x), ()), (t, x) in digits)
+        elif (drawn or {}).get((t, x)) and drawn[(t, x)][0] in vals and drawn[(t, x)][0] not in empty:
+            tt, tc = drawn[(t, x)]                        # v1.13.21: a DAX table copies it into a key of the other
+            pool = [k for k in dict.fromkeys(convert_key(k, typ) for k in vals[tt].get(tc, [])) if k is not None]
+            if not pool:                                  # type: only that lookup's keys can match
+                raise Stop("no common key", "a column a DAX table copies into a key holds no value its lookup table can "
+                           "match (a whole number never matches a code with letters)", f"{t}[{x}]",
+                           {"tables": [{"kind": QUERY, "key type": typ, "one side": kinds.get(tt),
+                                        "its key type": _typ(c, tt, tc)}]})
+            out[x] = cyclic(pool, n, r)
+        elif (t, x) in digits:
+            pool = list(dict.fromkeys(list(lits.get((t, x), ())) + [str(k) for k in range(1, VALUE_DOMAIN + 1)]))
+            out[x] = [pool[k] if k < len(pool) else r.choice(pool) for k in range(n)]
         elif typ == "dateTime" and shaped_dates(g, t, x):     # v1.13.17: the plan's trend / month-end setting
             from . import synthgen as G
             out[x] = [dt.datetime(d.year, d.month, d.day) for d in
                       G.fact_dates(r, g, (g.get("hints") or {}).get(t) or {}, n, x)]
         else:
             out[x] = plain_values(r, typ, fmt_of(col), n, lits.get((t, x), ()), dates, "Value")
-    for x, col in cols.items():                         # sort-by columns: one sort value per value (a Desktop rule)
+    for x, col in cols.items():                         # sort-by columns: one sort value per value, as a real label
+        # has (the kit's own made-up rows only: Desktop also accepts a repeated label, so typed-in rows stay as written)
         sb = N.find(cols, col.get("sortBy") or "")
         if sb and sb in out and x in out and sb not in ones and sb not in many:
             order_ = list(dict.fromkeys(sorted(set(out[x]), key=lambda v: (v is None, str(v)))))
@@ -581,8 +683,8 @@ def make_table(c, g, t, kinds, vals, n, lits, dates, seed):
             by = {}
             for a, b in zip(out[sb], out[x]):
                 by.setdefault(_jk(a), b)
-            if len(set(map(_jk, by.values()))) < len(by):   # two sort values share a label: Desktop refuses (R-06),
-                fresh = key_values(col.get("type"), len(by), dates, lits.get((t, x), ()))   # so one label each
+            if len(set(map(_jk, by.values()))) < len(by):   # two sort values share a label: one label each
+                fresh = key_values(col.get("type"), len(by), dates, lits.get((t, x), ()), (t, x) in digits)
                 by = {a: fresh[i] for i, a in enumerate(by)}
             out[x] = [by[_jk(a)] for a in out[sb]]       # a label follows its sort key
     _fill_date_parts(c, t, cols, out)                   # v1.13.19: any table with a date column, as picked
@@ -764,8 +866,9 @@ def base_rows(c, kinds, t, ones, many):
 
 def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=None, today=None, override=None,
           extra=None, hints=None, rows_per_year=None):
-    """Run steps (a) to (e). Returns (vals, plan). `collect` (a list) turns stops into problems recorded with a
-    stand-in table (same columns and types, one row), so later tables still build (collect-all, diagnostic only).
+    """Run steps (a) to (e). Returns (vals, plan). `collect` (a list) turns stops into problems: each is recorded and
+    its table is left empty (v1.13.21: never a placeholder row; plan.stand_ins names them), so later tables still
+    build (collect-all, diagnostic only).
     `extra` (v1.13.17) {(table, column): [values]}: values the plan needs in the rows (the layout's filter values, a
     fix's values), added to the values the script's own formulas name. `hints` (v1.13.17) generate.json's settings
     per table, each for the table and column the plan names (never a name match): `rows` (that table's row count),
@@ -777,9 +880,14 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
     plan.engine = engine.name
     kinds = classify(c, collect)
     plan.kinds = kinds
-    for t, tb in c["tables"].items():                 # v1.13.19: collect-all's stand-ins for a source it can't make
-        if tb.get("standIn"):
-            plan.stand_ins[t] = tb["standIn"]
+
+    def give_up(t, stop):                             # v1.13.21: collect-all: the problem listed, the table left empty
+        collect.append(stop)
+        plan.stand_ins[t] = c["tables"][t]["notMade"] = stop.kind
+        return empty_table(c, t)
+    for t, tb in c["tables"].items():                 # v1.13.19: collect-all, a source the kit can't make
+        if tb.get("notMade"):
+            plan.stand_ins[t] = tb["notMade"]
     g = {"slice": whole_slice(c), "seed": seed, "dateRange": date_range or default_range(c, today),
          "plannedMeasures": {}, "hints": dict(hints or {})}
     dates = date_list(g)
@@ -803,6 +911,11 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
             dom += [f"Value {i}" for i in range(1, VALUE_DOMAIN + 1) if f"Value {i}" not in dom]
         elif fresh and typ == "int64":
             dom += [i for i in range(1, VALUE_DOMAIN * 3 + 1) if i not in dom]
+    digits = number_texts(c)
+    for k in digits & set(lits):                      # v1.13.21: a text code joined to a whole number: a word a formula
+        lits[k] = [v for v in lits[k] if DIGITS.fullmatch(str(v))]   # compares it with can never match, so it stays out
+        if not lits[k]:
+            del lits[k]
     ones, many = one_sides(c), many_sides(c)
     typed = {}
     for t in c["tables"]:                            # typed-in rows first: a one side must hold every key they use
@@ -812,9 +925,7 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
             except Stop as s_:
                 if collect is None:
                     raise
-                collect.append(s_)
-                typed[t] = stand_in(c, t, dates)
-                plan.stand_ins[t] = s_.kind
+                typed[t] = give_up(t, s_)
     for ft, fc, tt, tc, r in relations(c):
         if ft in typed and kinds[tt] == QUERY and fc in typed[ft]:
             typ = c["tables"][tt]["columns"].get(tc, {}).get("type")
@@ -822,6 +933,7 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
             dom = lits.setdefault((tt, tc), [])
             dom += [v for v in dict.fromkeys(need) if v is not None and v not in dom]
     plan.order, deps = order(c, kinds)
+    plan.digits, plan.drawn = digits, drawn_from(c, kinds)
     plan.typed = typed
     plan.timings["read and order"] = time.time() - t0
     for t in c["tables"]:
@@ -856,17 +968,12 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
             if lk and lk in vals and not (hints or {}).get(t, {}).get("rows") and t not in (override or {}):
                 target[t] = MAP_ROWS_PER_KEY * max((len(x) for x in vals[lk].values()), default=1)
             try:
-                if t in plan.stand_ins and c["tables"][t].get("standIn"):
-                    raise _AlreadyStandIn()
-                made = _make_one(c, g, t, kinds, vals, target, lits, dates, seed, engine, plan, source)
-            except _AlreadyStandIn:
-                made = stand_in(c, t, dates)
+                made = empty_table(c, t) if t in plan.stand_ins else \
+                    _make_one(c, g, t, kinds, vals, target, lits, dates, seed, engine, plan, source)
             except Stop as s:
                 if collect is None:
                     raise
-                collect.append(s)
-                made = stand_in(c, t, dates)
-                plan.stand_ins[t] = s.kind
+                made = give_up(t, s)
             if made is not None:
                 vals[t] = made
                 plan.rows[t] = plan.skipped.pop(t, None) or max((len(v) for v in made.values()), default=0)
@@ -875,22 +982,32 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
                 over = t
                 break
         plan.timings[f"make (round {round_ + 1})"] = time.time() - t1
-        if over is None:
-            pass
-        elif round_ == SHRINK_ROUNDS:
+        s = None
+        if over and round_ == SHRINK_ROUNDS:
             s = Stop("over the ceiling", f"a DAX table built from made-up tables has more than {CEILING:,} rows even "
                      f"after {SHRINK_ROUNDS} rounds of shrinking the tables it reads", over,
                      {"tables": [{"kind": CALC, "form": form_of(c["tables"][over].get("expression"))}]},
                      {"rows built": plan.rows[over], "ceiling": CEILING})
+        elif over:
+            try:
+                shrink(c, kinds, over, plan.rows[over], deps, target, plan)
+                continue
+            except Stop as e:                         # nothing to shrink
+                s = e
+        if s is not None:
             if collect is None:
                 raise s
-            collect.append(s)
-            plan.stand_ins[over] = s.kind
-            vals[over] = stand_in(c, over, dates)
-            plan.rows[over] = 1
-        else:
-            shrink(c, kinds, over, plan.rows[over], deps, target, plan)
-            continue
+            vals[over] = give_up(over, s)
+            plan.rows[over] = 0
+            for t in plan.order[plan.order.index(over) + 1:]:   # the rest are still made (v1.13.21)
+                try:
+                    made = empty_table(c, t) if t in plan.stand_ins else \
+                        _make_one(c, g, t, kinds, vals, target, lits, dates, seed, engine, plan, source)
+                except Stop as s2:
+                    made = give_up(t, s2)
+                if made is not None:
+                    vals[t] = made
+                    plan.rows[t] = max((len(v) for v in made.values()), default=0)
         if slicers is None:
             slicers = auto_slicers(c, vals, ones)
         short = floor_check(c, vals, slicers, kinds, plan)
@@ -934,7 +1051,8 @@ def _make_one(c, g, t, kinds, vals, target, lits, dates, seed, engine, plan, sou
     if k == TYPED:
         return plan_typed.get(t) if plan_typed.get(t) is not None else typed_rows(c, source, t)
     if k == QUERY:
-        return make_table(c, g, t, kinds, vals, target[t], lits, dates, seed)
+        return make_table(c, g, t, kinds, vals, target[t], lits, dates, seed, getattr(plan, "digits", ()),
+                          getattr(plan, "drawn", None), not_made(c, plan))
     from . import synthload as SL                    # CALC: estimate first (a safety check), then the engine
     est = SL.estimate(c, g, t, vals)
     plan.estimates[t] = est
@@ -950,20 +1068,10 @@ def _make_one(c, g, t, kinds, vals, target, lits, dates, seed, engine, plan, sou
     return built
 
 
-class _AlreadyStandIn(Exception):
-    """A table collect-all already stood in for (its problem is recorded once)."""
-
-
-def stand_in(c, t, dates):
-    """A clearly labelled stand-in for a table that failed (collect-all only): same columns and types, one row."""
-    out = {}
-    for x, col in c["tables"][t]["columns"].items():
-        if col.get("expression"):
-            continue
-        typ = col.get("type")
-        out[x] = [{"int64": 1, "double": 1.0, "decimal": 1.0, "string": "stand-in", "boolean": True,
-                   "dateTime": dates[0]}.get(typ, "stand-in")]
-    return out
+def empty_table(c, t):
+    """A table that couldn't be made (collect-all only): its columns and no rows, never a placeholder row, so nothing
+    in the copy looks made when it isn't (v1.13.21)."""
+    return {x: [] for x, col in c["tables"][t]["columns"].items() if not col.get("expression")}
 
 
 def shrink(c, kinds, t, rows, deps, target, plan):
@@ -1004,13 +1112,13 @@ def auto_slicers(c, vals, ones):
 def floor_check(c, vals, slicers, kinds, plan):
     """Rule 1 floor: in each made-up fact, every value of every slicer field it reaches appears FLOOR_REPEATS times.
     Returns [(fact, one side, slicer column, values short)] (measured; build() raises the fact's rows and retries)."""
-    problems, maps = [], {}
+    problems, maps, gone = [], {}, not_made(c, plan)
     for ft, fc, tt, tc, r in relations(c):
         if r.get("active") is False or ft not in vals or tt not in vals or kinds.get(ft) != QUERY or \
                 ft in (getattr(plan, "maps", None) or {}):        # a map isn't a fact: the floor is for facts
             continue
-        if ft in plan.stand_ins or tt in plan.stand_ins:  # v1.13.18: a one-row stand-in for a table that stopped
-            continue                                      # says nothing about the floor (its own stop is listed)
+        if ft in gone or tt in gone:                      # v1.13.18: a table that wasn't made says nothing about the
+            continue                                      # floor (its own stop is listed)
         fk = vals[ft].get(fc)
         if fk is None:
             continue

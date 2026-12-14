@@ -7,7 +7,8 @@ written (and before the approval window opens) the made-up rows are checked the 
 - every value against its column's type (a whole-number column holds whole numbers, a date column dates, ...);
 - every relationship: the one side's keys unique and not blank, every key of the many side found on the one side,
   both sides of one type;
-- every sort-by column: one sort value per value;
+- every sort-by column (sort_problems, v1.13.21): it is there, isn't the column itself, and the two don't sort or
+  make each other (a label repeated with different sort values is fine: Desktop accepts it);
 - every table, the DAX-built ones estimated from their DAX without building them, under the row cap (default
   500,000 rows, generate.json `maxTableRows`), the table named when one isn't.
 
@@ -281,6 +282,62 @@ def _and_parts(cond):
     return [cond]
 
 
+# ---------------------------------------------------------------- sort-by columns
+def sort_problems(c, tables=None):
+    """v1.13.21: [{"kind", "where", "why"}] for the sort-by columns that can't work, from the script alone. Desktop
+    tests of 2026-12-14 (2.160.1233.0, made-up tables): a label repeated with different sort values opens and
+    refreshes, so the rows are never a reason to refuse. Desktop refuses (kind "sort") a sort column that isn't
+    there, a column sorted by itself and columns that sort each other. It opens a model whose sort column is worked out
+    from the label it sorts, but the table never fills (kind "sort-loop")."""
+    from . import tmdl
+    out = []
+    for t in (c["tables"] if tables is None else tables):
+        tb = c["tables"].get(t) or {}
+        cols = tb.get("columns") or {}
+        sorts, reads = {}, {}
+        for x, col in cols.items():
+            if col.get("sortBy"):
+                sb = N.find(cols, col["sortBy"])
+                if not sb:
+                    out.append({"kind": "sort", "where": f"{t}[{x}]",
+                                "why": f"it is sorted by {col['sortBy']}, a column the table doesn't have"})
+                else:
+                    sorts[x] = sb
+            if col.get("expression"):
+                reads[x] = set()
+                for rt, rx in tmdl.references(col["expression"])[0]:
+                    hit = N.find(cols, rx) if not rt or N.same(rt, t) else None
+                    if hit and hit != x:
+                        reads[x].add(hit)
+        rings = set()
+        for x, sb in sorts.items():
+            if sb == x:
+                out.append({"kind": "sort", "where": f"{t}[{x}]", "why": "it is sorted by itself"})
+                continue
+            ring, y = [x], sb                            # columns that sort each other, all the way round
+            while y in sorts and y not in ring:
+                ring.append(y)
+                y = sorts[y]
+            if y == x:
+                if frozenset(ring) not in rings:
+                    rings.add(frozenset(ring))
+                    out.append({"kind": "sort", "where": f"{t}[{x}]",
+                                "why": "it and the column it is sorted by sort each other, in a circle"})
+                continue
+            seen, todo = set(), [sb]                     # the sort column's own formula, as far as it goes
+            while todo:
+                y = todo.pop()
+                if y not in seen:
+                    seen.add(y)
+                    todo += list(reads.get(y, ()))
+            if x in seen:
+                out.append({"kind": "sort-loop", "where": f"{t}[{x}]",
+                            "why": f"its sort column {sb} is worked out from {x} itself, so Desktop can never work "
+                                   "the table out: it opens, but the table never fills (make the sort column from "
+                                   "something else)"})
+    return out
+
+
 # ---------------------------------------------------------------- the load check
 def check(c, g, vals, oversize=None):
     """{"errors": [plain lines], "notes": [plain lines], "rows": {table: rows}, "estimated": {table: rows or None}}
@@ -330,15 +387,8 @@ def check(c, g, vals, oversize=None):
             if bad != "__none__":
                 err("type", f"{t}[{x}] is a {TYPE_WORDS.get(typ, typ)} column but would hold {_show(bad)!r} "
                               f"({_kind(bad)}): Desktop refuses that value")
-        for x, col in (tb.get("columns") or {}).items():           # one sort value per value (Desktop's rule)
-            sb = N.find(tv, col.get("sortBy") or "")
-            if not sb or x not in tv:
-                continue
-            seen = {}
-            for a, b in zip(tv[x], tv[sb]):
-                if seen.setdefault(a, b) != b:
-                    err("sort", f"{t}[{x}] sorts by {t}[{sb}] but {_show(a)!r} has more than one sort value")
-                    break
+    for p in sort_problems(c, sl):                       # v1.13.21: what Desktop refuses, and no more
+        err(p["kind"], p["where"] + ": " + p["why"])
     for r in c.get("relationships") or []:
         (ft, fc), (tt, tc) = split_field(r["from"]), split_field(r["to"])
         if ft not in sl or tt not in sl:
@@ -374,7 +424,8 @@ def check(c, g, vals, oversize=None):
 
 KIND_WORDS = {"across": ("join across types", "joins across types"), "size": ("table over the size cap",
               "tables over the size cap"), "type": ("value of the wrong type", "values of the wrong type"),
-              "sort": ("label with more than one sort value", "labels with more than one sort value"),
+              "sort": ("sort column Desktop refuses", "sort columns Desktop refuses"),
+              "sort-loop": ("sort column made from its label", "sort columns made from their labels"),
               "repeated": ("repeated lookup key", "repeated lookup keys"), "blank": ("blank lookup key",
               "blank lookup keys"), "missing": ("key not found", "keys not found"),
               "rows": ("table with uneven columns", "tables with uneven columns"),

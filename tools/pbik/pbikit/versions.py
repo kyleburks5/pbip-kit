@@ -21,7 +21,7 @@ Project file (design/specs/project.json):
   {"targetDesktop": "latest" | "2.152.882.0", "catalog": "home", "customVisuals": false (optional),
    "desktop": {"version": "2.159.883.0", "recorded": "2026-10-29"}}     (written by `pbik project record`, at /model)
 """
-import datetime, html, json, pathlib, re, subprocess, sys, urllib.request
+import contextlib, datetime, html, json, pathlib, re, subprocess, sys, urllib.request
 
 from .objects import load, save
 
@@ -289,6 +289,43 @@ def target_for(root=None, project=None, support=None):
     if m.lower() != "latest":
         return Target(m, support, source="this machine"), d, p
     return Target("latest", support), d, p
+
+
+# v1.13.21: a report is built for the Desktop it must open in: the project's target, or the Desktop recorded for the
+# project when that one is older ("latest" with a recorded 2.155 is 2.155)
+_BUILDING_FOR = []
+
+
+@contextlib.contextmanager
+def building_for(version):
+    """While it lasts every report is built for Desktop `version` (None: as usual)."""
+    _BUILDING_FOR.append(version)
+    try:
+        yield
+    finally:
+        _BUILDING_FOR.pop()
+
+
+def build_target(root=None, project=None, support=None):
+    """target_for, never newer than the Desktop recorded in project.json (`pbik project record`)."""
+    t, d, p = target_for(root, project, support)
+    if _BUILDING_FOR and _BUILDING_FOR[-1]:
+        return Target(_BUILDING_FOR[-1], support, source="the oldest Desktop the project names"), d, p
+    rec = desktop_version(str(((d or {}).get("desktop") or {}).get("version") or ""))
+    if rec and (t.desktop.lower() == "latest" or vtuple(rec) < vtuple(t.desktop)):
+        return Target(rec, support, source="the Desktop recorded for the project"), d, p
+    return t, d, p
+
+
+def oldest_named(root, installed=None):
+    """The oldest Desktop a project's report must open in: its target, the Desktop recorded for it, this machine's
+    target, else the one installed here. None when nothing names one."""
+    t, d, _ = target_for(root)
+    named = [x for x in (t.desktop, desktop_version(str(((d or {}).get("desktop") or {}).get("version") or "")))
+             if x and x.lower() != "latest"]
+    if not named and installed:
+        named = [x for x in (desktop_version(str(installed)),) if x]
+    return min(named, key=vtuple) if named else None
 
 
 # Microsoft Learn, "Edit Power BI Desktop project files outside Power BI Desktop" (updated 2026-09-29), Prerequisites:

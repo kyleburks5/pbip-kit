@@ -15,13 +15,13 @@ whole-number or text columns (not a key, not joined, not computed by a formula) 
     - a text column sorted by another column of the table ("follows"): it gets that column's label (month names for
       month numbers, the year as text, Q1-Q4, the day as text) when that column is filled, else plain labels, one per
       sort value.
-  open, when something reads it (a measure, a formula-built table or column, a sort-by, a relationship or a visual):
-    the person picks; default "leave" (plain made-up values). The choices: leave as is, year, month number, month name
+  open, when its values are shown, grouped, sorted by or joined on (a visual, a sort-by, a hierarchy, a relationship,
+  a formula that groups by it; v1.13.21, synthreads.grouped): the person picks; default "leave" (plain made-up values). The choices: leave as is, year, month number, month name
     (text columns only: a whole-number column can't hold words), quarter, day of month, year-month number (yyyymm),
     date as number (yyyymmdd), each "of" one of the table's date columns (the person picks which). A calculated
     column that combines it with a part of one of the table's dates (it x 100 + the month of a date) is shown as a
     hint; the pick stays the person's.
-  read by nothing: left as is, never asked, counted in the window ("n columns read by nothing").
+  only added up, counted or compared with a value, or read by nothing: left as is, never asked, counted in the window.
 
 The picks are recorded in the contract before the approval (so the approval covers them) and carried to the next
 contract made from the same script, so a second run asks nothing.
@@ -461,10 +461,10 @@ def annotate(c, m_texts, used=None):
     """Adds `dateParts` (the evidence) to each made-up table with a date column and `dateChoices` (one row per column
     that is decided or read; a count of those nothing reads) to the contract, from the script only. `m_texts`:
     {table: its query text}; `used`: [(table, column)] the layout's visuals name (None: none known)."""
-    from . import names as N, synthpipe as SP
+    from . import names as N, synthpipe as SP, synthreads as RD
     ones, many = SP.one_sides(c), SP.many_sides(c)
-    read = reads(c, used or ())
-    rows, unread = [], 0
+    read = RD.grouped(c, used or ())                     # v1.13.21: shown, grouped, sorted by or joined on
+    rows, unread = [], {}
     for t, tb in c["tables"].items():
         if tb.get("source") != "m":
             continue
@@ -512,15 +512,36 @@ def annotate(c, m_texts, used=None):
                                 "filled from the date, else plain labels")
             else:                                        # sorted by a key or a formula: its labels follow that
                 del mine[x]                              # column (one per sort value), nothing to pick
-        for x, r in list(mine.items()):                  # v1.13.19: only what something reads is asked
-            if not r["decided"] and (t, x) not in read:
+        for x, r in list(mine.items()):                  # v1.13.21: a column only added up, counted or compared
+            if not r["decided"] and (t, x) not in read:  # (or read by nothing) is never asked
                 del mine[x]
-                unread += 1
+                unread.setdefault(t, []).append(x)
         rows += list(mine.values())
     if rows or unread:
         c["dateChoices"] = {"columns": rows}
         if unread:
-            c["dateChoices"]["unread"] = unread
+            c["dateChoices"].update(unread=sum(len(v) for v in unread.values()), unreadIn=unread)
+
+
+def narrow(c, sl):
+    """v1.13.21: keep only the date choices about the report's slice `sl` ({table: {columns, measures}}); None keeps
+    them all. What the run doesn't make is never asked about."""
+    d = c.get("dateChoices")
+    if sl is None or not d:
+        return c
+
+    def has(t, x):
+        return t in sl and x in sl[t]["columns"]
+    rows = [r for r in d.get("columns") or [] if has(r["table"], r["column"])]
+    left = {t: [x for x in xs if has(t, x)] for t, xs in (d.get("unreadIn") or {}).items()}
+    left = {t: xs for t, xs in left.items() if xs}
+    if not rows and not left:
+        del c["dateChoices"]
+        return c
+    c["dateChoices"] = {"columns": rows}
+    if left:
+        c["dateChoices"].update(unread=sum(len(v) for v in left.values()), unreadIn=left)
+    return c
 
 
 def rows_of(c):
@@ -622,8 +643,9 @@ def unread_line(c):
     n = unread(c)
     if not n:
         return None
-    return (f"{n} whole-number or text column{'s' if n != 1 else ''} beside dates read by nothing (no measure, formula, "
-            "sort-by, hierarchy, relationship or visual, and no copy of it read): left as is, not asked.")
+    return (f"{n} whole-number or text column{'s' if n != 1 else ''} beside dates only added up, counted or compared, or "
+            "read by nothing (no visual, sort-by, group, hierarchy or relationship uses them, and no copy of them): "
+            "left as is, not asked.")
 
 
 def _options(r):

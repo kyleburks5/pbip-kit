@@ -30,12 +30,14 @@ CATALOGUE = [
      "check": "the column-types invariant",
      "source": "v1.13.9 load check"},
     {"id": "R-06", "kind": "sort order",
-     "refusal": "a sort-by column with more than one sort value for one value",
+     "refusal": "a column sorted by a column that isn't there, by itself, or by a column it sorts in turn (a label "
+                "repeated with different sort values is accepted)",
      "check": "the sort-order invariant",
-     "source": "v1.13.9 load check"},
+     "source": "v1.13.21 Desktop tests (five made-up tables)"},
     {"id": "R-07", "kind": "tables in a circle",
-     "refusal": "a circular dependency: tables that depend on each other through formulas and relationships (the "
-                "same refusal as a sort column made from the column it sorts, lesson D-05)",
+     "refusal": "a circular dependency: tables that depend on each other through formulas and relationships (a sort "
+                "column made from the column it sorts is the same circle, lesson D-05, but Desktop opens that model and "
+                "the table never fills: the run stops on it under its own name)",
      "check": "the build order stops on a circle",
      "source": "Rep 7 (lesson D-05); v1.13.15 build order"},
     {"id": "R-08", "kind": "DAX table columns",

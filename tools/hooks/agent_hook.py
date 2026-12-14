@@ -79,8 +79,9 @@ def model_folder(event, raw):
         print(G.REF_MESSAGE, file=sys.stderr)
         return 2
     import guard_user_files as U                                # v1.13.2: a person's files are only copied
-    if ev["tool_name"] in known and U.blocked(ev):
-        print(U.MESSAGE, file=sys.stderr)
+    why = ev["tool_name"] in known and U.blocked(ev)
+    if why:                                                     # v1.13.21: which of the two reasons
+        print(why, file=sys.stderr)
         return 2
     return 0
 

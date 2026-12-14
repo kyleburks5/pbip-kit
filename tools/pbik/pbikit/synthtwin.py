@@ -5,6 +5,7 @@
 The twin is made mechanically from the script, never by hand: every table, column, measure, hierarchy, level,
 calculation item, role, display folder and DAX variable is renamed to a generic label; every text literal in a
 formula becomes a neutral value ("Text 01"), every number above 31 a neutral number that keeps the numbers' order,
+every decimal number of any size (v1.13.21) one that keeps the order and the whole part (0.4537 stays between 0 and 1),
 and every year inside a date literal moves 28 years back (a calendar keeps its length, weekdays and leap days). Typed-in rows have
 their text replaced by the same neutral values. What stays is the structure: types, format strings (any text in them
 removed), hidden and key marks, data categories, sort-by columns, relationships (direction, activity, cardinality),
@@ -43,7 +44,7 @@ class Names:
     """The rename maps: tables, bracket names (columns and measures share one map, as DAX shares one name space for
     [x]), other objects, text literals, numbers and years."""
 
-    def __init__(self, c):
+    def __init__(self, c, source=None):
         self.tables, self.brackets, self.other, self.text, self.nums = {}, {}, {}, {}, {}
         years = []
         numbers, texts = set(), set()
@@ -66,16 +67,36 @@ class Names:
                     n = self._free(n, "Field {:04d}")
                     self.brackets[_k(x)] = f"Field {n:04d}"
         self.year_shift = -28 if years else 0          # 28 years: the same weekdays and leap days, always past
-        big = sorted(x for x in numbers if abs(x) > 31 and not (1900 <= x <= 2100 and x == int(x)))
+        typed = {abs(x) for x in typed_decimals(c, source)}        # v1.13.21: the typed-in rows' decimals too
+        taken = numbers | typed
+        big = sorted(x for x in taken if abs(x) > 31 and not (1900 <= x <= 2100 and x == int(x)))
         k = 0
         for x in big:                                  # v1.13.20: in order, and never one of the script's own
             while True:                                # numbers, so the check can compare every number
                 k += 1
                 v = 100 * k if x == int(x) else round(100 * k + 0.5, 1)
-                if float(v) not in numbers:
+                if float(v) not in taken:
                     break
             self.nums[x] = v
+        self.taken = taken
+        whole = {}                                     # v1.13.21: the small decimals, by their whole part
+        for x in sorted(x for x in taken if x <= 31 and x != int(x)):
+            whole.setdefault(int(x), []).append(x)
+        for n, xs in whole.items():
+            self._decimals(n, xs)
         self.virtual = {}
+
+    def _decimals(self, n, xs):
+        """Neutral decimals for `xs` (sorted, all between n and n + 1): between n and n + 1, in the same order, none
+        of them one of the script's own numbers."""
+        p, used = 2, self.taken | set(self.nums.values())
+        while True:
+            free = [v for v in (round(n + i / 10 ** p, p) for i in range(1, 10 ** p)) if v not in used]
+            if len(free) >= len(xs):
+                break
+            p += 1
+        for k, x in enumerate(xs):
+            self.nums[x] = free[(2 * k + 1) * len(free) // (2 * len(xs))]
 
     def _free(self, n, pattern):
         """The next label number after n whose digits are none of the script's numbers and whose label is none of its
@@ -128,12 +149,31 @@ class Names:
         return self.text[_k(v)]
 
     def number(self, x, year=False):
+        if x < 0:
+            return "-" + self.number(-x, year)
         if year and 1900 <= x <= 2100:
             return str(int(x) + self.year_shift)
-        if abs(x) <= 31 or x not in self.nums:
-            return str(int(x)) if x == int(x) else str(x)
+        if x != int(x) and x not in self.nums:           # a decimal no list had: replaced all the same
+            self._decimals(int(x), [x])
+        if x == int(x) and (x <= 31 or x not in self.nums):
+            return str(int(x))
         v = self.nums[x]
-        return str(int(v)) if v == int(v) else str(v)
+        return str(int(v)) if v == int(v) else f"{v:.12f}".rstrip("0")
+
+
+def typed_decimals(c, source):
+    """Every decimal number typed into a typed-in table's rows (v1.13.21)."""
+    from . import synth as S
+    out = set()
+    if not source or not any(tb.get("source") == "enter-data" for tb in c["tables"].values()):
+        return out
+    model = S.read_model(source)[0]
+    for t, tb in c["tables"].items():
+        if tb.get("source") == "enter-data" and t in model.tables and model.tables[t].partitions:
+            for r in S.decode_enter_data(model.tables[t].partitions[0][1]) or []:
+                out.update(float(v) for v in r if v is not None and re.fullmatch(r"-?\d+\.\d+", str(v))
+                           and float(v) != int(float(v)))
+    return out
 
 
 def dax(expr, names, own_cols=()):
@@ -230,7 +270,7 @@ def _block(expr, depth):
 def twin_of(c, source=None, only=None):
     """The twin script text of contract `c` (all tables, or `only` those, with the relationships among them)."""
     from . import synth as S
-    names = Names(c)
+    names = Names(c, source)
     keep = [t for t in c["tables"] if only is None or t in only]
     groups = any((c["tables"][t].get("calculationGroup")) for t in keep)
     L = ["createOrReplace", "", T + "database 'Twin Model'", T * 2 + "compatibilityLevel: 1604", "",
@@ -349,7 +389,8 @@ def _calc_source(col, x, expr, names):
     said = {_k(v.group()[1:-1].replace('""', '"')) for v in TOKEN.finditer(expr or "") if v.lastgroup == "str"}
     said |= {_k(v.group()[1:-1]) for v in TOKEN.finditer(expr or "") if v.lastgroup == "br"}
     new = names.bracket(name) if _k(name) in said else name
-    if t:
+    if t:                                                # Table[Column]: always a column carried over, also when the
+        new = names.bracket(name)                        # formula names only the table (v1.13.21)
         tn = t[1:-1].replace("''", "'") if t.startswith("'") else t
         return names.table(tn) + "[" + new + "]"         # unquoted, as Desktop writes it (R-09)
     return "[" + new + "]"
@@ -361,12 +402,10 @@ def _neutral(v, names):
     s = str(v)
     if re.fullmatch(r"-?\d+(\.\d+)?", s):
         x = float(s)
-        if names.nums.get(x) is not None or abs(x) <= 31:
+        if names.nums.get(abs(x)) is not None or abs(x) <= 31 or x != int(x):     # v1.13.21: every decimal
             return names.number(x)
         if 1900 <= x <= 2100:
             return names.number(x, year=True)
-        if x != int(x):
-            return s
         v = int(x) % 1000 + 32                          # v1.13.20: never one of the script's own numbers
         while float(v) in names.avoid_nums:
             v += 1
@@ -391,8 +430,11 @@ def originals(c, source=None):
         for m in TOKEN.finditer(expr or ""):
             if m.lastgroup == "str" and len(m.group()) > 3:
                 out["text"].add(m.group()[1:-1].replace('""', '"'))
-            elif m.lastgroup == "num" and abs(float(m.group())) > 31 and not 1900 <= float(m.group()) <= 2100:
-                out["number"].add(float(m.group()))
+            elif m.lastgroup == "num":
+                x = float(m.group())
+                if x != int(x) or x > 31 and not 1900 <= x <= 2100:      # v1.13.21: a decimal of any size; a small
+                    out["number"].add(x)                                  # whole number is structure, kept
+    out["number"] |= {abs(x) for x in typed_decimals(c, source)}
     if source:
         model = S.read_model(source)[0]
         for t, tb in c["tables"].items():
@@ -528,7 +570,8 @@ def verify(c, twin_text, source=None):
     for t in orig["text"]:
         if _k(t) in got["texts"] and _k(t) not in TMDL_WORDS:
             leaks["text"] = leaks.get("text", 0) + 1
+    held = {abs(x) for x in got["numbers"]}
     for x in orig["number"]:
-        if x in got["numbers"]:                       # v1.13.20: every number (neutral ones never match one)
+        if x in held:                      # v1.13.20: every number (neutral ones never match one)
             leaks["number"] = leaks.get("number", 0) + 1
     return leaks

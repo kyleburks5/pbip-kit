@@ -1987,12 +1987,16 @@ def default_theme(design):
 
 
 def build(report_path, layout_path, prune=False, reset=False, map_path=None, reset_ids=None, tokens_path=None, templates=None,
-          quiet=False, no_custom_visuals=False, project=None, strict=False):
+          quiet=False, no_custom_visuals=False, project=None, strict=False, root=None):
+    """`root` (v1.13.21, `synth run`): the project folder, whose design folder is used; default, the folder two up
+    from the layout (design/specs/layout.json)."""
     layout_path = pathlib.Path(layout_path).resolve()
+    if root and project is None and (pathlib.Path(root) / "design" / "specs" / "project.json").exists():
+        project = pathlib.Path(root) / "design" / "specs" / "project.json"
     from . import newreport as NR               # a new project: a clean, empty report folder (walkthrough fix 1)
     if project is None and (layout_path.parent / "project.json").exists():
         project = layout_path.parent / "project.json"        # design/specs/project.json, next to layout.json
-    target_ = versions.target_for(pathlib.Path(report_path).resolve().parent, project)[0]
+    target_ = versions.build_target(pathlib.Path(report_path).resolve().parent, project)[0]
     try:
         report_path, _made = NR.ensure(report_path, quiet=quiet, target=target_)
     except BT.BaseThemeError as e:
@@ -2018,7 +2022,7 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         print("project.json routes: " + ", ".join(n for n, off in (("Deneb", no_deneb), ("kit visuals", no_kit)) if off)
               + " off: building their fallbacks")
     layout = load(layout_path)
-    design = layout_path.parent.parent
+    design = pathlib.Path(root).resolve() / "design" if root else layout_path.parent.parent
     from . import gridsnap as GS                # v1.10: every visual on the grid with equal gaps, before the score
     snapped, off_grid = GS.snap(layout)
     if snapped:

@@ -12,7 +12,9 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
   `pbik model intake`, which lists data files and asks (it never deletes or reads them). Never open File Explorer:
   name the Model or Reference folder.
 - Never move a person's files: anything outside the project (other reports, their folders) is only ever copied in,
-  never moved, renamed, changed or deleted (the hook blocks it). Read references only as cleaned copies
+  never moved, renamed, changed or deleted (the hook blocks it, scripts and command-line writes included).
+  After any block by a safety check, stop and ask; never try another way. Write file paths out in full in a command that
+  changes files: one it can't work out is refused (that message alone lets you rerun the same step, paths in full). Read references only as cleaned copies
   (`pbik references`): data values replaced, data files set aside and never read; a reference never stops the flow.
 - Canvas 1920x1080 (custom page size), 32px margin, 12-column grid, 24px gutters. Compute positions from the grid.
 - Read design/tokens.json before styling. Never hardcode colors or fonts.

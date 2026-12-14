@@ -12,6 +12,10 @@ The stop report (design/reviews/synth-stop.md) says what stopped, the kind of sh
 applies, with no names. Beside it, synth-stop-fixture.tmdl is the name-free twin (synthtwin.py) of the tables that
 stopped and the tables they read, and synth-stop-fixture.json a small description of the shape: copied home, either
 becomes a kit test without retyping (`pbik synth run synth-stop-fixture.tmdl`).
+
+v1.13.21: which table, column or file each problem is about is in a list kept on this computer (NAMES_FILE, in the
+git-ignored .pbik folder), numbered like the report; the report says so. A fixture that can't be made never stops the
+report being written.
 """
 import json
 import pathlib
@@ -22,6 +26,8 @@ from . import synthpipe as SP
 KNOWN_FUNCTIONS = None
 REVIEWS = pathlib.Path("design") / "reviews"
 STOP_MD, STOP_FIXTURE, STOP_JSON = "synth-stop.md", "synth-stop-fixture.tmdl", "synth-stop-fixture.json"
+NAMES_FILE = pathlib.Path(".pbik") / "synth-stop-names.txt"      # v1.13.21: never leaves the computer (git-ignored)
+NAMES_WORDS = "The names (which table, which file) are in a list on this computer only; they are not in this report."
 PROVEN, UNTESTED, LEFT_OUT, UNSUPPORTED = "supported and proven", "copied, untested", "left out on purpose", \
     "unsupported"
 STATUSES = (PROVEN, UNTESTED, LEFT_OUT, UNSUPPORTED)
@@ -245,10 +251,16 @@ def write(root, problems, c=None, source=None, stage="build", diagnostic=False):
             involved += tables_in(c, getattr(p, "where", "") or (p.get("where", "") if isinstance(p, dict) else ""))
     if involved and c is not None:
         from . import synthtwin as TW
-        keep = neighbourhood(c, list(dict.fromkeys(involved)))
-        text, _ = TW.twin_of(c, source, only=keep)
-        leaks = TW.verify(c, text, source)
-        if leaks:
+        text = None
+        try:
+            keep = neighbourhood(c, list(dict.fromkeys(involved)))
+            text, _ = TW.twin_of(c, source, only=keep)
+            leaks = TW.verify(c, text, source)
+        except (Exception, SystemExit):                  # noqa: BLE001  v1.13.21: the report is written anyway
+            text = None
+        if text is None:
+            fixture_note = "No fixture: the name-free twin couldn't be made."
+        elif leaks:
             fixture_note = "No fixture: the twin still held an original name or literal, so it wasn't written."
         else:
             (d / STOP_FIXTURE).write_text(text, encoding="utf-8")
@@ -256,6 +268,16 @@ def write(root, problems, c=None, source=None, stage="build", diagnostic=False):
                             "and the ones they read). Copied home it becomes a kit test as it is.")
     (d / STOP_JSON).write_text(json.dumps({"stage": stage, "diagnostic": diagnostic, "problems": rows,
                                            "byKind": kinds}, indent=2) + "\n", encoding="utf-8")
+    names = [f"{k}. {r['kind']} ({r['stage']}): {w}" for k, (r, p) in enumerate(zip(rows, problems), 1)
+             for w in [str(getattr(p, "where", "") or (p.get("where", "") if isinstance(p, dict) else "") or "")] if w]
+    nf = root / NAMES_FILE
+    if names:                                            # v1.13.21: named on this computer, never in the report
+        nf.parent.mkdir(parents=True, exist_ok=True)
+        nf.write_text("\n".join(["The last made-up model run's problems, with names. Keep this file on this computer.",
+                                 ""] + names) + "\n", encoding="utf-8")
+        L += ["", NAMES_WORDS]
+    else:
+        nf.unlink(missing_ok=True)
     L += ["", fixture_note, ""]
     (d / STOP_MD).write_text("\n".join(L), encoding="utf-8")
     return L

@@ -148,7 +148,8 @@ def wheel_model():
     s = Script()
     s.table("Days", [("Day", "dateTime", []), ("Alpha", "int64", []), ("Beta", "int64", [])])
     s.table("Facts", [("Day", "dateTime", []), ("Amount", "decimal", [])],
-            measures=[("Total", "SUM ( Facts[Amount] )"), ("A", "MAX ( Days[Alpha] )"), ("B", "MAX ( Days[Beta] )")])
+            measures=[("Total", "SUM ( Facts[Amount] )"), ("A", "SELECTEDVALUE ( Days[Alpha] )"),    # v1.13.21: a
+                      ("B", "SELECTEDVALUE ( Days[Beta] )")])                        # column only added up isn't asked
     s.rel("Facts", "Day", "Days", "Day")
     return s.text()
 
@@ -234,10 +235,15 @@ def days_with(measures=(), extra_tables=(), hierarchies=(), lay_extra=(), marked
 class ColumnsInUseAreAsked(unittest.TestCase):
     """The review's three misses, and the rule that an unresolvable reference counts as read."""
 
-    def check(self, text, lay, want=("Days[Alpha]",), unread=1):
+    def check(self, text, lay, want=("Days[Alpha]",), asks=()):
+        """v1.13.21: `want`, the columns in use (the slice keeps them); `asks`, those of them the window asks about (one
+        only added up or compared isn't)."""
+        from pbikit import synthreads as RD
         root, src, lp, c = contract_of(text, lay)
-        self.assertEqual(asked(c), sorted(want))
-        self.assertEqual(SD.unread(c), unread)
+        read = RD.reads(c, S.layout_refs(lay))
+        self.assertEqual(sorted(f"{t}[{x}]" for t, x in read if t == "Days" and x not in ("Day", "Gamma")), sorted(want))
+        self.assertEqual(asked(c), sorted(asks))
+        self.assertEqual(SD.unread(c), 2 - len(asks))
         return c
 
     def test_unqualified_inside_filter_on_a_marked_date_table(self):
@@ -263,7 +269,8 @@ class ColumnsInUseAreAsked(unittest.TestCase):
         copy = ("Day Copy", [("Day", "dateTime", [], None, "Days[Day]"), ("Alpha", "int64", [], None, "Days[Alpha]"),
                              ("Beta", "int64", [], None, "Days[Beta]")],
                 "FILTER ( Days, Days[Day] >= DATE ( 2000, 1, 1 ) )")
-        self.check(*days_with(extra_tables=[copy], lay_extra=[("tableEx", {"Values": ["'Day Copy'[Alpha]"]})]))
+        self.check(*days_with(extra_tables=[copy], lay_extra=[("tableEx", {"Values": ["'Day Copy'[Alpha]"]})]),
+                   asks=("Days[Alpha]",))
 
     def test_a_copy_used_by_a_measure_and_a_copy_of_a_copy(self):
         copy = ("Day Copy", [("Day", "dateTime", [], None, "[Day]"), ("Alpha", "int64", [], None, "[Alpha]"),
@@ -276,15 +283,14 @@ class ColumnsInUseAreAsked(unittest.TestCase):
     def test_a_renamed_copy_follows_its_lineage(self):
         copy = ("Day Copy", [("Day", "dateTime", [], None, "[Day]"), ("Other", "int64", [], None, "[Other]")],
                 'SELECTCOLUMNS ( Days, "Day", Days[Day], "Other", [Beta] )')
-        c = self.check(*days_with(extra_tables=[copy]), want=("Days[Beta]",))   # named in the formula: read
-        self.assertEqual(SD.unread(c), 1)
+        self.check(*days_with(extra_tables=[copy]), want=("Days[Beta]",))       # named in the formula: read
 
     def test_used_only_by_a_measure_format_formula(self):
         m = ("Shown", "SUM ( Facts[Amount] )", ['formatStringDefinition = IF ( MAX ( Days[Alpha] ) > 1, "0", "0.0" )'])
         self.check(*days_with(fact_measures=[m]))
 
     def test_used_only_by_a_hierarchy(self):
-        self.check(*days_with(hierarchies=[("Day Levels", ["Alpha"])]))
+        self.check(*days_with(hierarchies=[("Day Levels", ["Alpha"])]), asks=("Days[Alpha]",))
 
     def test_an_unresolvable_reference_counts_as_read(self):
         self.check(*days_with(fact_measures=[("Y", "CALCULATE ( [Total], KEEPFILTERS ( [Alpha] = 2 ) )")]))
@@ -302,6 +308,8 @@ class ColumnsInUseAreAsked(unittest.TestCase):
         text = text.replace('measure \'Month Rows\' = COUNTROWS ( \'Month List\' )',
                             'measure \'Month Rows\' = COUNTROWS ( \'Month List\' )\n\n\t\t\t\tmeasure \'Year Count\' = '
                             'COUNTROWS ( FILTER ( \'Month List\', [Year ID] = 2024 ) )')
+        lay["visuals"].append(dict(lay["visuals"][0], id="P9-V01", type="slicer",       # v1.13.21: asked because a
+                                   bindings={"Values": ["'Month List'[Year ID]"]}))     # slicer shows it
         self.assertIn("Year Count", text)
         root, src, lp, c = contract_of(text, lay)
         self.assertIn("Month List[Year ID]", asked(c))
@@ -321,7 +329,7 @@ def query_days(steps, cols=(("Zed", "int64"),), marked=True, src_names=None):
         extra = [f"sourceColumn: {src_names[x]}"] if src_names and x in src_names else []
         spec.append((x, typ, [], None, src_names[x]) if src_names and x in src_names else (x, typ, []))
     s.table("Days", spec, source=m, lines=["dataCategory: Time"] if marked else [],
-            measures=[(f"M {x}", f"MAX ( Days[{x}] )") for x, _ in cols])
+            measures=[(f"M {x}", f"SELECTEDVALUE ( Days[{x}] )") for x, _ in cols])    # v1.13.21: grouped, so asked
     return s.text()
 
 

@@ -44,9 +44,10 @@ class Report:
 
     @property
     def target(self):
-        """The target Desktop (project.json targetDesktop; "latest" without one): pbik caps $schema versions to it."""
+        """The target Desktop (project.json targetDesktop, never newer than the Desktop recorded there, v1.13.21;
+        "latest" without either): pbik caps $schema versions to it."""
         if self._target is None:
-            self._target = versions.target_for(self.path.parent, self.project)[0]
+            self._target = versions.build_target(self.path.parent, self.project)[0]
         return self._target
 
     # ------------------------------------------------------------ writing

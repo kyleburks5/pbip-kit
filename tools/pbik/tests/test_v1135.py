@@ -76,7 +76,7 @@ class ReadScript(Tmp):
 def made_up(root, layout=LAYOUT, date_range=("2022-01-01", "2026-11-30")):
     """The fixture's contract, every flag resolved, approved, sliced from the layout and generated."""
     from pbikit import synthgen as G
-    S.contract(SCRIPT, root)
+    S.contract(SCRIPT, root, layout=S.read_json(layout))     # v1.13.21: what the report shows decides what is asked
     for kind, res in (("m-code", "synthesize"), ("connection", "synthesize"), ("entity", "synthesize"),
                       ("rls", "not reproduced"), ("enter-data", "synthesize")):
         try:

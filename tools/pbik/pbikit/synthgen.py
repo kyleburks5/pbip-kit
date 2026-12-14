@@ -679,7 +679,7 @@ def table_tmdl(c, g, t, vals):
     L = doc_lines(tb.get("doc"), 0) + [f"table {q(t)}", f"\tlineageTag: {tag(t)}"]
     L += P.write("table", tb.get("props"), 1, skip={"lineageTag"}) + [""]   # v1.13.12: every property as written
     cg = tb.get("calculationGroup")
-    dax = bool(tb.get("keepDax"))
+    dax = bool(tb.get("keepDax")) and not tb.get("notMade")   # v1.13.21: a table collect-all couldn't make: empty
     own_rows = bool(cg) or dax                           # rows from the table's own DAX, not made up here
     data_cols = [x for x in sl["columns"] if not tb["columns"][x].get("expression")]
     cols = list(tb["columns"]) if own_rows else sl["columns"]
@@ -706,14 +706,18 @@ def table_tmdl(c, g, t, vals):
         L += ([f"\t\tsource = {body[0].strip()}"] if len(body) == 1 else ["\t\tsource ="] + body)
         return "\n".join(L + [""])
     types = [tb["columns"][x]["type"] for x in data_cols]
-    n = len(vals[data_cols[0]])
-    L += [f"\tpartition {q(t)} = calculated", "\t\tmode: import", "\t\tsource =", "\t\t\t\tDATATABLE ("]
+    n = len(vals[data_cols[0]]) if data_cols[0] in vals else 0
+    none = n == 0                                       # v1.13.21: no rows: DATATABLE needs one, so it is filtered
+    L += [f"\tpartition {q(t)} = calculated", "\t\tmode: import", "\t\tsource =",      # away (a valid empty table)
+          "\t\t\t\tFILTER ( DATATABLE (" if none else "\t\t\t\tDATATABLE ("]
     L += [f'\t\t\t\t\t"{x}", {DAX_TYPE.get(ty, "STRING")},' for x, ty in zip(data_cols, types)]
     L.append("\t\t\t\t\t{")
+    if none:
+        L.append("\t\t\t\t\t\t{ " + ", ".join("BLANK()" for _ in data_cols) + " }")
     for k in range(n):
         row = ", ".join(dax_value(vals[x][k], ty) for x, ty in zip(data_cols, types))
         L.append(f"\t\t\t\t\t\t{{ {row} }}" + ("," if k < n - 1 else ""))
-    return "\n".join(L + ["\t\t\t\t\t}", "\t\t\t\t)", ""])
+    return "\n".join(L + ["\t\t\t\t\t}", "\t\t\t\t), FALSE () )" if none else "\t\t\t\t)", ""])
 
 
 MEASURES_ONLY_SOURCE = 'FILTER ( ROW ( "_", "" ), FALSE () )'      # v1.13.11: a string column and no rows
@@ -1011,7 +1015,7 @@ def refusal(errors, kinds=None):
 
 
 PLAN_MARK = "PBIK_SynthPlan"
-GEN_VERSION = 24                                  # raise when the made-up rows change (17: v1.13.9, 18: v1.13.11,
+GEN_VERSION = 25                                 # raise when the made-up rows change (17: v1.13.9, 18: v1.13.11,
                                                   # 19: v1.13.12, every property copied; 20: v1.13.14, keys copied
                                                   # before date rules, map tables two rows per key; 21: v1.13.17,
                                                   # every route's rows from the one-run pipeline, never by name;
@@ -1019,7 +1023,9 @@ GEN_VERSION = 24                                  # raise when the made-up rows 
                                                   # 23: v1.13.19, date keys spread over the dates, columns
                                                   # beside dates on any table filled only as picked; 24: v1.13.20,
                                                   # query evidence only when exact, a number sorting a date label
-                                                  # one plain value per label, DAX's own result types)
+                                                  # one plain value per label, DAX's own result types; 25:
+                                                  # v1.13.21, text codes joined to whole numbers are digits, a
+                                                  # summarised fact's key drawn from its lookup)
 
 
 PLAN_KEYS = ("slice", "plannedMeasures", "plannedColumns", "seed", "hints", "dateRange", "contractHash", "prepared",
