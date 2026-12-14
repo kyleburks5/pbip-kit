@@ -1,4 +1,4 @@
-# pbik 0.50.0
+# pbik 0.51.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -872,6 +872,15 @@ across types), and after it the same invariants, each naming the table and colum
 checks the date table's open columns as they are, and says so. The kit's own date table (route C) works out
 Year, Month No, Month and Month Start from the date by formula.
 
+v1.13.21 (the work model's second collect-all): `synth run --layout` builds only the report's slice and what it depends
+on, and says how many of the model's tables; without a layout, the whole model, said so. A label may repeat under
+different sort numbers, as Desktop accepts it (R-06 now refuses only what Desktop refuses). Text codes joined from a
+whole number are plain digits equal to the number side's values. A table that can't be made stops the run by name, or
+is left empty and listed by `--collect-all`: never a placeholder row. The diagnostic copy has the project's themes and
+colour settings. Every stage failure, an exit too, is caught, logged and reported. The report's format is the one the
+project's Desktop reads (the oldest it names). The window asks only about columns something groups by. The twin
+replaces decimal numbers too.
+
 v1.13.20 (the v1.13.19 review's five points): the window's lists ignore the mouse wheel (and never record "leave
 as is"); a column counts as read the way DAX resolves names (pbikit/synthreads.py: a column without its table by its
 row context, a DAX table's copies followed to what they copy, format formulas and hierarchies; what can't be resolved
@@ -925,8 +934,8 @@ value appears at least 3 times in each fact; nothing is decided by a name; nothi
 The invariants (keys found, one side unique, key type pairs, column types, DAX table columns, sort order, size) are
 checked together; any violation stops the run before the approval window, which then shows no Yes. A stop writes
 design/reviews/synth-stop.md (no table, column, measure or file names) and a made-up fixture of the shape that stopped.
-`--collect-all` runs every stage, puts a one-row stand-in in place of each failed table and lists every problem at
-once with counts by kind; diagnostic only (never approved, written outside the project's model, marked in the files).
+`--collect-all` runs every stage, leaves each failed table empty (v1.13.21; a placeholder row before) and lists every
+problem at once with counts by kind; diagnostic only (never approved, written outside the project's model, marked in the files).
 `pbik synth pieces` builds each table alone with only what it reads; `pbik synth precheck` counts what the script
 holds by kind (supported and proven, copied untested, left out on purpose, unsupported); `pbik synth shapes` runs a
 seeded set of DAX table shapes and compares the size estimate with the engine; `pbik synth twin` writes a renamed

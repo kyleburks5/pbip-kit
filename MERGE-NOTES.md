@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.20
+# Merge notes: v1.5 to v1.13.21
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,84 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.21 (pbik 0.51.0): the work collect-all's findings, and the outside-the-project check
+
+A general core change, proven on made-up shapes (generic names, no real data). Each point had a failing test first
+(tools/pbik/tests/test_v11321.py, 67 tests; shapes in tools/pbik/tests/synth_11321/shapes.py).
+
+**Changed**
+- Sort order: a label repeated under different order numbers is accepted, as Desktop accepts it. Refused, as Desktop
+  refuses them: a sort column that isn't there, a column sorted by itself, two columns that sort each other. A sort
+  column worked out from the label it sorts stops with its reason (Desktop opens the model but the table never fills).
+  The five Desktop tests are in docs/design/desktop-refusals.md.
+- Whole number joined to text: the text codes are plain digits equal to the number side's values (no letters, no ".0",
+  no leading zeros), also when the number side is a summarised fact.
+- Never a silent placeholder row: a table that can't be made stops the run by name; `--collect-all` leaves it empty and
+  lists it.
+- The collect-all copy has everything the report stage needs: the project's themes folder and colour settings. A layout
+  kept outside design/specs finds its theme too.
+- Every stage failure, an exit too, is caught, logged and reported, and collect-all goes on to the next stage.
+- The report's format and base theme are the ones the project's Desktop reads (the oldest it names; a 2.155 target gets
+  a 2.155 format).
+- The window asks only about columns something groups by: a group-by, slicer, sort-by, relationship key, axis, or shown
+  in the layout. A count or flag column that measures only add up or compare isn't offered. **For the reviewer**: a column
+  a formula sets equal to a shown column of another table (Date[Year] = the year picked in a slicer) counts as a key and
+  is asked; a plain limit (>) doesn't count.
+- The report's slice: with a layout, only the tables the report needs and what they depend on are built; without one,
+  the whole model, and the run says so. The contract keeps the whole model. A date-part column brings its date column.
+- The name-free copy replaces decimal numbers too (order and size kept). Also fixed: a formula table that copies whole
+  tables kept its columns' names in the copy; the check refused that copy, so nothing got out.
+- A model with a small option table asked for approval again on every run: the approval now holds until a label changes.
+- Generator version 25.
+
+**The check for edits outside the project (KF-18; tools/hooks/shell_changes.py, guard_user_files.py)**
+- It reads what each command does to files, not its words: a redirection, sed -i, Set-Content, git writes, typed-in
+  Python and a script file that is run are covered; "del" or "move" in a search or a text being saved raises no alarm.
+- **For the reviewer, please confirm**: a path or folder the command itself doesn't tell is refused, never guessed, with
+  its own message: write every path out in full and run the same step again. It first stopped a harmless acceptance run
+  in the temp folder, because a shortened folder name couldn't be worked out. Looking into that showed a hole: after
+  moving to an unknown folder the check judged a change as made in the project. Both are refused now. Paths set earlier in
+  the same step are followed (names, written-out loop lists, mktemp, what a listing gives). Over 12,697 past commands, 15
+  are refused for this (9 different ones).
+- Known gap, kept on purpose: in Python (typed or saved) and other saved scripts, a path worked out as they run is judged
+  only by the outside paths the step names; none named: it passes. KF-19 is the follow-up (list changed files outside the
+  project after each run).
+- After a block the agent stops and asks, never another way (CLAUDE.md, the hook's message).
+
+**Desktop check** (2.160.1233.0, `pbik synth run`)
+- Large (147 tables, 443 relationships, 1,064 measures; the report needs 56 tables): collect-all clean, 12 of 12 stages,
+  the report built. Then the real run: 213 s, no stops, 12 of 12 stages, first open 25 s (75 s in v1.13.20); 55 tables
+  match the build, 134 relationships with every key found, 53 measures valued, 2 blank with nothing picked, 0 fail; 47
+  slicers: 43 change a number, 4 have no measure on their page that depends on them. The window asked about 3 columns, none a count
+  or flag. All 24 text codes are plain digits and match. Without a layout (collect-all, not opened in Desktop): 147
+  tables, clean.
+- Small star (5 tables): 51 s, first open 18 s, 4 measures valued, 2 slicers change a number.
+- Wide snowflake (15 of 26 tables): 59 s, first open 17 s, 18 relationships with every key found, 2 measures valued, 8
+  slicers change a number. Two earlier tries stopped for reasons outside the model: the full tests ran at the same time
+  (Desktop took 6 minutes to load), and Desktop was closed during the last check. The report named both wrongly (KF-20).
+
+**Older tests changed** (for a reviewer; each in tools/pbik/tests/)
+- test_v1135 `made_up`: the contract is made with the layout (what the report shows decides what is asked).
+- test_v11312 `test_a_property_pointing_outside_the_model_stops_by_name`: a missing sort column is refused already at the
+  approval, still by name.
+- test_v11315 `test_r06_sort_order`: a repeated label passes, a column sorted by itself is refused. `test_a_supported_
+  model...`, `test_a_violation_stops...`, `test_problems_in_three_stages...`: the layout shows the extra tables, since only
+  the report's slice is built.
+- test_v11316 `test_the_run_goes_on_and_the_warning...`: the layout shows the calculated table, for the same reason.
+- test_v11318 `days_model`: its measures group by the columns, since only grouped columns are asked.
+- test_v11319 `broken_model` shows the table with the fault; `test_a_date_as_number_of_another_date` shows its column in a
+  slicer; the stop report's words are "sort column Desktop refuses".
+- test_v11320 `check` compares the columns in use and the columns asked separately; `wheel_model` and `query_days` use
+  SELECTEDVALUE; the large-shape test adds a slicer.
+
+**Copilot files**: .github/copilot-instructions.md changed with CLAUDE.md (synced).
+
+**Test runner**: the new v1.13.21 suite is in the runner; a change to tools/hooks runs v1132 and v11321 too.
+
+**At work after the import**: run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: 39 suites and the regression suite (5 of 5 golden builds unchanged); skipped tests each named in the log.
 
 ## v1.13.20 (pbik 0.50.0): the v1.13.19 review's five points
 
