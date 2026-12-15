@@ -73,9 +73,36 @@ def known_number_guard(root, measure):
     st = bind_state(root)
     if not (st and st.get("mode") == "live"):
         return "the number check runs only right after going live"
-    if not MEASURE_REF.match(str(measure or "")):
-        return "the number check reads one measure (like [Revenue]) and nothing else"
-    return None
+    if MEASURE_REF.match(str(measure or "")) or _filtered_ok(root, str(measure or "")):
+        return None
+    return "the number check reads one measure (like [Revenue]) and nothing else"
+
+
+# v1.13.22: a key visual's number on its own filters: CALCULATE ( one measure reference, or the formula of one of the
+# report's own measures exactly as the report defines it, then only TREATAS ( { literals }, Table[Column] ) filters )
+_LIT = r'(?:"(?:[^"]|"")*"|-?\d+(?:\.\d+)?|TRUE|FALSE)'
+_COL = r"(?:'(?:[^']|'')+'|[A-Za-z_][\w ]*)\[[^\[\]]+\]"
+_TREAT = rf"TREATAS \( \{{ {_LIT}(?:, {_LIT})* \}}, {_COL} \)"
+FILTERED = __import__("re").compile(rf"^\s*CALCULATE \( (?P<inner>.+?)(?P<f>(?:, {_TREAT})*) \)\s*$", 16)
+
+
+def _filtered_ok(root, text):
+    m = FILTERED.match(text)
+    if not m:
+        return False
+    inner = m.group("inner").strip()
+    if MEASURE_REF.match(inner):
+        return True
+    try:
+        from . import synthreport as RP
+        lay = json.loads((pathlib.Path(root) / "design" / "specs" / "layout.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        lay = {}
+    try:
+        ms = RP.gather(root, lay if isinstance(lay, dict) else {})
+    except Exception:                                    # noqa: BLE001  unreadable: refused
+        return False
+    return any((m_.get("expression") or "").strip() == inner for m_ in ms.values())
 
 
 def guard(root, action, measure=None):

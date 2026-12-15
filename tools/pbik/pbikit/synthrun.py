@@ -37,6 +37,7 @@ import sys
 import time
 
 from . import synth as S, synthpipe as SP, synthinvariants as IV, synthstop as ST, refusals as RF, synthdates as SD
+from . import synthreport as RP
 
 STATE = pathlib.Path(".pbik") / "synth-run.json"
 LOG = pathlib.Path("design") / "reviews" / "synth-run-log.json"
@@ -455,35 +456,57 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             rep = base / f"{name}.Report"
             target = V.oldest_named(root, now.get("desktop"))   # v1.13.21: the oldest Desktop it must open in
             res["target"] = target
-            left, said = [], []
+            rp = RP.plan(root, lay, ctx["c"], ctx["cm"], skip={rep.name})   # v1.13.22: the report's own measures
+            ctx["report_copy"] = rp["copy"]
+            ids = {v.get("id") for v in lay.get("visuals") or []}
+            from . import kitmeasures as KM
+            lay0 = KM.rebind(lay, rp["rename"])           # v1.13.22: a near match the person took: the model's
+            if lay0 != lay:                               # measure, in a working copy (never the person's layout)
+                lp = S.specs(base) / "synth-report-layout.json" if not collect_all else lp
+                S.write_json(lp, lay0)
+            left, said, removed, work = [], {}, [], lay0
             while True:
-                buf = io.StringIO()
-                try:
-                    with contextlib.redirect_stdout(buf), V.building_for(target):
+                buf, ebuf = io.StringIO(), io.StringIO()
+                try:                                          # the build's own "nothing written" isn't said: the
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(ebuf), \
+                            V.building_for(target):           # visual is left out and the rest built
                         NR.ensure(rep, quiet=True, target=target)
+                        RP.write_extensions(rep, rp["copy"])
                         B.build(str(rep), str(lp), map_path=str(S.specs(base) / "visual-map.json"), root=base)
                     break
                 except SystemExit as e:
                     errs = [x[len("error: "):] for x in buf.getvalue().splitlines() if x.startswith("error: ")]
-                    bad = {x.split(":", 1)[0] for x in errs}
-                    if errs and not collect_all:                     # v1.13.21: each visual's reason is recorded
-                        said += errs
-                        break
-                    if not errs or not bad - set(left):
+                    new = {x.split(":", 1)[0] for x in errs} & ids - set(left)
+                    if not new:
+                        sys.stderr.write(ebuf.getvalue())
                         raise e
-                    left += sorted(bad - set(left))    # v1.13.19: collect-all leaves out the visuals the build
-                    said += errs                       # refused (each listed) and builds the rest, so every
-                    keep = dict(lay)                   # later stage still runs
-                    keep["visuals"] = [v for v in lay.get("visuals") or [] if v.get("id") not in left]
-                    S.write_json(lp, keep)
+                    left += sorted(new)                # v1.13.22: in both modes, a visual the build refused is
+                    for x in errs:                     # left out (listed), and so is every reference to it; the
+                        if x.split(":", 1)[0] in new:  # rest of each page is built
+                            said.setdefault(x.split(":", 1)[0], []).append(x)
+                    work, removed = RP.leave_out(lay0, set(left))
+                    if not collect_all:                # never the person's own layout: a working copy beside it
+                        lp = S.specs(base) / "synth-report-layout.json"
+                    S.write_json(lp, work)
             ctx["report"], ctx["base"] = rep, base
-            n = len(lay.get("visuals") or []) - len(left)
-            if said:
-                ctx["report_problems"] = [{"kind": "name not found" if "not a " in e or "not in" in e
-                                           else "visual not built", "rule": "every name the report uses must be "
-                                           "in the model", "counts": {"visuals": 1}, "where": e} for e in said]
-                raise RunStop("report", ctx["report_problems"])
-            return f"{n} visual(s)"
+            n = len(work.get("visuals") or [])
+            res["lines"] += RP.lines(rp)
+            probs = [dict(p, stage="report") for p in RP.problems(rp)]
+            orig = RP.by_origin(removed)
+            for vid in left:
+                e = "; ".join(said[vid])
+                refs = orig.get(vid) or []
+                probs.append({"kind": "name not found" if "not a " in e or "not in" in e else "visual not built",
+                              "rule": "every visual must be built; one that can't is left out with every reference "
+                                      "to it", "counts": {"visuals": 1, "references removed": len(refs)},
+                              "where": e + ("; removed: " + ", ".join(r["what"] for r in refs) if refs else ""),
+                              "stage": "report"})
+            line = RP.left_line(left, removed)
+            if line:
+                res["lines"].append(line)
+            ctx["report_problems"] = probs
+            res["problems"] += probs                   # recorded; the later stages still run on what was built
+            return f"{n} visual(s)" + (f", {len(left)} left out (listed)" if left else "")
         if not layout:
             skip("report", "the layout couldn't be read" if asked else "no layout given")
         elif "folder" not in ctx:
@@ -510,6 +533,10 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             if collect_all:                              # v1.13.19: the diagnostic copy, opened apart; the checks'
                 dk.query_root = root                     # queries run under this project's rules
             ctx["dk"] = dk
+            try:
+                dk.report_measures = ctx.get("report_copy") or None
+            except AttributeError:                       # a stand-in that takes no settings
+                pass
             t0 = time.monotonic()
             try:                                         # v1.13.15: never wait on a refused or quiet Desktop
                 secs = dk.open(ctx["base"], ctx["report"].with_suffix(".pbip"))
@@ -547,6 +574,8 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                 raise RunStop("known-number check", [{"kind": "Desktop not answering", "rule": "a check query got no "
                                                       f"answer within {e.seconds} seconds; nothing waits on it",
                                                       "counts": {"seconds": e.seconds}}])
+            except DesktopClosed:                        # v1.13.22 (KF-20): said as what happened
+                raise RunStop("known-number check", [{"kind": CLOSED_KIND, "rule": CLOSED_RULE, "counts": {}}])
             ctx["desktop"] = chk
             res["warnings"] += chk.get("warnings") or []
             bad = [p for p in chk["problems"]]
@@ -892,8 +921,10 @@ class DesktopCheck:
             raise RuntimeError((lines[0] if lines else "no answer")[:300])
         return [ln.split(SF.SEP) for ln in lines]
 
+    report_measures = None                               # v1.13.22: set by the run (the copied report measures)
+
     def verify(self, root, c, plan, layout):
-        return verify(self.query, root, c, plan, layout)
+        return verify(self.query, root, c, plan, layout, report_measures=self.report_measures)
 
 
 def _q(t):
@@ -905,9 +936,43 @@ def _chunks(xs, n):
         yield xs[k:k + n]
 
 
-def verify(query, root, c, plan, layout, chunk=60):
+class DesktopClosed(Exception):
+    """v1.13.22 (KF-20): Desktop stopped answering at all during the check (it was closed): not a model problem."""
+
+
+CLOSED_KIND = "Desktop closed during the check"
+CLOSED_RULE = ("Desktop was closed while the check ran, so nothing was checked after that (nothing is wrong with the "
+               "made-up model because of it); running it again is enough")
+
+
+def alive(query, root):
+    """Does Desktop still answer? A one-line query; an error means it is gone (closed)."""
+    try:
+        query(root, 'EVALUATE ROW ( "n", 1 )')
+        return True
+    except DesktopQuiet:
+        return True                                      # slow, not closed: said by its own kind
+    except RuntimeError:
+        return False
+
+
+def verify(query, root, c, plan, layout, chunk=60, report_measures=None):
     """In the open Desktop: every table's rows against the build, every relationship's keys found, every measure's
-    value at the grand total, every slicer changes a number. Problems are kinds and counts (names only in 'where')."""
+    value at the grand total (v1.13.22: the report's own measures too, defined in the query), every slicer changes
+    a number. Problems are kinds and counts (names only in 'where'). Raises DesktopClosed when Desktop was closed
+    during the check (KF-20), never "measures fail"."""
+    try:
+        got = _verify(query, root, c, plan, layout, chunk, report_measures)
+    except RuntimeError:
+        if not alive(query, root):
+            raise DesktopClosed() from None
+        raise
+    if (got["failed"] or got.get("reportFailed")) and not alive(query, root):
+        raise DesktopClosed()
+    return got
+
+
+def _verify(query, root, c, plan, layout, chunk, report_measures):
     problems = []
     tables = [t for t in c["tables"] if plan.kinds.get(t) != SP.MEASURES]
     got = {}
@@ -973,6 +1038,11 @@ def verify(query, root, c, plan, layout, chunk=60):
     if failed:
         problems.append({"kind": "measures fail in Desktop", "rule": "every measure must return a value or be listed",
                          "counts": {"measures": len(failed)}, "where": "; ".join(failed[:20])})
+    rm = RP.evaluate(query, root, report_measures) if report_measures else {"valued": 0, "blank": [], "failed": []}
+    if rm["failed"]:                                     # v1.13.22: the report's own measures, by name
+        problems.append({"kind": "report measures fail in Desktop", "rule": "every report-level measure must return "
+                         "a value or be listed", "counts": {"measures": len(rm["failed"])},
+                         "where": "; ".join(rm["failed"])})
     slicers = _slicer_checks(query, root, c, layout)
     if slicers["flat"]:
         problems.append({"kind": "slicer changes nothing", "rule": "picking a slicer value must change a number on "
@@ -983,9 +1053,11 @@ def verify(query, root, c, plan, layout, chunk=60):
         f"{sum(k for k, _ in eng)} key(s) that don't match (Desktop adds a blank row)")
     line = (f"Desktop: {len(tables)} table(s) match the build, {found}, "
             f"{valued} measure(s) return a value, {len(blank)} blank with nothing picked (couldn't be checked that "
-            f"way), {len(failed)} fail; " + slicer_line(slicers))
+            f"way), {len(failed)} fail; "
+            + (f"report-level measures: {rm['valued']} return a value, {len(rm['blank'])} blank, "
+               f"{len(rm['failed'])} fail; " if report_measures else "") + slicer_line(slicers))
     return {"problems": problems, "warnings": warnings, "line": line, "blank": blank, "failed": failed, "valued": valued,
-            "slicers": slicers, "rows": got}
+            "slicers": slicers, "rows": got, "reportFailed": rm["failed"]}
 
 
 def _int(v):

@@ -106,8 +106,11 @@ def precheck(c):
             add("table sources", PROVEN)
         elif not tb.get("columns"):
             add("table sources", PROVEN)
-        else:
-            add("table sources", UNSUPPORTED, f"a table loaded as '{src or 'none'}'")
+        else:                                           # v1.13.22 (KF-23): one problem per table, named
+            out["table sources"][UNSUPPORTED] += 1       # (in the list on this computer, never the report)
+            why.append(f"table sources: a table loaded as '{src or 'none'}'")
+            named.append({"kind": "unsupported", "rule": f"table sources: a table loaded as '{src or 'none'}'",
+                          "where": t, "counts": {"items": 1}})
         if src == "calculated" and tb.get("expression"):
             st, r = _form_status(tb["expression"])
             add("formula forms", st, r)
@@ -234,7 +237,8 @@ def write(root, problems, c=None, source=None, stage="build", diagnostic=False):
     for r in rows:
         kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
     title = "Collect-all list (diagnostic only: never approved, never a usable model)" if diagnostic else \
-        "The made-up model stopped"
+        "The made-up model was made and every stage ran; some parts were left out" if stage == "all stages" else \
+        "The made-up model stopped"                      # v1.13.22: a left-out visual doesn't stop the run
     L = [f"# {title}", "", f"Stage: {stage}. {len(rows)} problem(s): " +
          ", ".join(f"{n} {k}" for k, n in kinds.items()) + ".", ""]
     for k, r in enumerate(rows, 1):

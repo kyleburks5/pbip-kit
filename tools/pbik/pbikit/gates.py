@@ -218,8 +218,9 @@ def _desktop_open():
 
 
 def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, model=None, mid=None, to_class=None,
-            to=None, desktop_open=None, note=None):
-    """Write .pbik/gates/<gate>.json; returns it."""
+            to=None, desktop_open=None, note=None, use_approved=False):
+    """Write .pbik/gates/<gate>.json; returns it. `use_approved` (bind-live, v1.13.22): no fresh copy of the production
+    model's definition; the window says the production model may have changed."""
     root = pathlib.Path(root).resolve()
     if gate not in SM.GATES:
         raise GateError(f"unknown gate {gate!r}")
@@ -308,14 +309,19 @@ def prepare(gate, root=".", report=None, pack=None, from_=None, workspace=None, 
             raise GateError("there is no built report to switch yet")
         args.update(workspace=ws, model=mdl, mid=mi, report=rep)
         # prepared first (v1.7 live walkthrough fix 1): report-only measures moved, the bind check passes
-        probs = BD.ready(rep, root, desktop_open=desktop_open)
+        probs = BD.ready(rep, root, desktop_open=desktop_open, use_approved=use_approved)
         if probs:
             raise GateError("I can't switch to live yet, so I didn't open the window: " + "; ".join(probs))
         text = ((f"The published model {mdl} in workspace {ws} (saved after the first switch to live)." if saved else
                  f"You picked {mdl} in workspace {ws}." if from_ else f"The model {mdl} in workspace {ws}.") +
                 "\n\nConnect the report to it. A backup is kept, and "
                 "'Back to the synthetic model' undoes it. No real data is copied into the project.")
-        h = _h(ws, mdl, mi, read_json(specs(root) / "bind-map.json", {}))
+        fresh = BD.recorded_production(root)
+        if use_approved and not fresh:                    # v1.13.22: said first, in the window itself
+            args["use_approved"] = True
+            text = BD.APPROVED_WARNING + "\n\n" + text
+        h = _h(ws, mdl, mi, read_json(specs(root) / "bind-map.json", {}), *(["approved description"]
+                                                                            if args.get("use_approved") else []))
     elif gate == "bind-local":
         from . import bind as BD
         st = DC.bind_state(root)
@@ -410,7 +416,7 @@ def current_hash(gate, root, args):
     tmp_root = pathlib.Path(root)
     saved = read_json(gate_dir(tmp_root) / f"{gate}.json")
     doc = prepare(gate, tmp_root, **{k: v for k, v in args.items() if k in (
-        "report", "pack", "from_", "workspace", "model", "mid", "to_class", "to", "note")})
+        "report", "pack", "from_", "workspace", "model", "mid", "to_class", "to", "note", "use_approved")})
     write_json(gate_dir(tmp_root) / f"{gate}.json", saved)       # prepare again must not move the prepared file
     return doc["hash"]
 
@@ -741,6 +747,17 @@ def run(gate, root=".", dialog=None, out=print, person=None):
         if choices or SD.unread(cc_):
             doc = dict(doc, summary=doc["summary"] + "\n\nColumns beside dates (left as is unless you pick):\n"
                        + "\n".join("  " + x for x in SD.lines(cc_)))
+        from . import kitmeasures as KM                  # v1.13.22: what the wireframe asks for that the model
+        try:                                             # lacks: near matches asked, kit-written ones listed
+            km_rows, km_lines = KM.window_rows(root), KM.window_lines(root)
+        except Exception:                                # noqa: BLE001  the window still opens
+            km_rows, km_lines = [], []
+        if km_rows:
+            choices = (choices or []) + km_rows
+            doc = dict(doc, summary=doc["summary"] + "\n\nMeasures the wireframe asks for (the model has a close "
+                       "one; it is used unless you pick):\n" + "\n".join("  " + r["label"] for r in km_rows))
+        if km_lines:
+            doc = dict(doc, summary=doc["summary"] + "\n\n" + "\n".join(km_lines))
     _lock(gate, True)
     try:
         d = dialog or windows_dialog
@@ -768,8 +785,14 @@ def run(gate, root=".", dialog=None, out=print, person=None):
         out("Not approved: nothing changed." + (" (The code didn't match three times.)" if ans == "code" else ""))
         return "declined"
     if choices and picked:                               # recorded in the contract first: the approval covers them
+        from . import kitmeasures as KM
+        mine = {k: v for k, v in picked.items() if k.startswith("measure:")}
+        if mine:                                         # v1.13.22: the answers about wireframe measures
+            KM.record(root, mine)
+        picked = {k: v for k, v in picked.items() if k not in mine}
         cf = specs(root) / "contract.json"
-        write_json(cf, SD.record_picks(read_json(cf), picked))
+        if picked:
+            write_json(cf, SD.record_picks(read_json(cf), picked))
     by = approver(root)
     _result(root, gate, {"result": "applying", "by": by})
     try:
@@ -932,7 +955,7 @@ def apply(gate, root, a, by):
     elif gate == "bind-live":
         from . import bind as BD
         BD.live(a["report"], by, a["workspace"], a["model"], a["mid"], a.get("from_"), root,
-                ask=confirm_from_dialog, out=quiet)
+                ask=confirm_from_dialog, out=quiet, use_approved=bool(a.get("use_approved")))
     elif gate == "bind-local":
         from . import bind as BD
         BD.local(a["report"], root, out=quiet)

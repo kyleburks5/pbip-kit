@@ -315,3 +315,32 @@ def init(name, parent=None, cls="internal", from_pack=None, kit=KIT, out=print, 
         "requirements you have" if not from_pack else
         "next: tell me what the report should help people decide; I'll draw the plan as a picture")
     return target
+
+
+# ---------------------------------------------------------------- v1.13.22: project backup
+def kit_version(kit=None):
+    """The version of the kit this pbik runs from (its release record), else pbik's own."""
+    import json
+    from . import __version__
+    try:
+        return json.loads((pathlib.Path(kit or KIT) / "core-manifest.json").read_text(encoding="utf-8"))["version"]
+    except (OSError, ValueError, KeyError):
+        return __version__
+
+
+def backup(root=".", version=None, out=print):
+    """`pbik project backup`: a whole copy of the project in a folder beside it, "<project>-before-<version>" (the
+    kit's version by default), before a new kit version runs on it. Copy only: nothing in the project is moved,
+    changed or deleted, and an earlier backup is never written over (the next one gets "-2", "-3", ...)."""
+    root = pathlib.Path(root).resolve()
+    if not root.is_dir():
+        raise InitError(f"there is no project folder at {root}")
+    base = f"{root.name}-before-{version or kit_version()}"
+    dest, k = root.parent / base, 1
+    while dest.exists():
+        k += 1
+        dest = root.parent / f"{base}-{k}"
+    shutil.copytree(root, dest, symlinks=True)
+    n = sum(1 for p in dest.rglob("*") if p.is_file())
+    out(f"Backed up the whole project ({n} file(s)) to {dest.name}, beside it; nothing was moved or deleted.")
+    return dest

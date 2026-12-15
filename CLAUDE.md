@@ -52,8 +52,12 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
   | alternative; alternative"` first, at most 3. A correction: `pbik notes correction "<text>"`; if it offers, ask,
   and on yes open the "model-notes" window.
 - Approvals: `pbik gate open`, say "A window has opened" and its title, then `pbik gate wait` and carry on by
-  yourself. The approver comes from the Windows sign-in; never ask for a name. Right after going live, ask for one
-  number they already know (or "skip") and run `pbik live known <number>`: say only its verdict, never a value.
+  yourself. The approver comes from the Windows sign-in; never ask for a name. Before going live, run
+  `pbik bind production-check` (`--from` a fresh copy of the published model's definition in the Reference folder):
+  nothing switches until it is clean. No fresh copy: ask "Export the latest model script and drop it here"; only if
+  the person says they can't, `pbik gate prepare bind-live --use-approved` (the window warns the model may have changed). Right after going live, `pbik live known-visuals --list` says what to read off
+  the original report on the same filters; ask for those numbers (or "skip"), run `pbik live known-visuals <ID>=<n>`
+  (one known number: `pbik live known <number>`) and say only the verdicts, never a value.
 - Self-help: "continue my report" `pbik continue`; "something's wrong" `pbik diagnose`, then the `pbik fix <what>` it
   names; "what went wrong?" `pbik went-wrong`; "check my report" `pbik health`; "check slice <script> for <measures or
   wireframe>" `pbik synth slice-check <script> --measures ...` (or `--wireframe`); "make the made-up model"
@@ -61,7 +65,8 @@ Goal: build polished Power BI reports (PBIP + PBIR) from a requirements file (de
   step through the DAX yourself; the older make, generate and check commands refuse); "report a problem"
   `pbik problem-report`; "show my versions" `pbik versions`; "go back to <time>" `pbik versions back <time>`;
   "undo the last build" `pbik versions undo-build`; "update framework" `pbik update apply` (never mid-build);
-  "refresh project" `pbik project refresh` (an older project uses the installed kit; nothing deleted). A fix
+  "refresh project" `pbik project refresh` (an older project uses the installed kit; nothing deleted); "back up my
+  project" `pbik project backup` (a copy beside it; run every project step from a chat opened in its own folder). A fix
   is "fixed" only when `pbik fix` says green; after its second try it stops: give the problem report, never a third.
 
 ## Accessibility

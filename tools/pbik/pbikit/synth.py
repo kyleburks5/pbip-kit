@@ -833,7 +833,7 @@ def contract(source, root=".", out=None, library=True, notes=None, layout=None):
     out = pathlib.Path(out) if out else specs(root) / "contract.json"
     if layout is None:
         layout = read_json(specs(root) / "layout.json")
-    used = [(t, x) for t, x in layout_refs(layout)] if isinstance(layout, dict) else None
+    used = [(t, x) for t, x in layout_refs(layout, aggregated=False)] if isinstance(layout, dict) else None
     c = build_contract(source, root, notes, used)
     old = read_json(out)
     if old:
@@ -1114,9 +1114,11 @@ def is_prose_key(k):
     return k in PROSE_KEYS or kl in {x.lower() for x in PROSE_KEYS} or kl.endswith(PROSE_ENDS)
 
 
-def layout_refs(layout):
+def layout_refs(layout, aggregated=True):
     """[(table or None, name)] named anywhere in layout.json strings (`Table[Column]`, `'T'[C]`, `[Measure]`), except
-    prose (PROSE_KEYS: alt text, build notes)."""
+    prose (PROSE_KEYS: alt text, build notes). aggregated=False (v1.13.22, KF-24): a column only added up on a visual
+    (`Sum(T[C])`, `Count(...)`, `Percentile(...)`) isn't named: it is never shown or grouped there."""
+    from .objects import AGG_FUNCS
     out = []
 
     def walk(x):
@@ -1127,6 +1129,9 @@ def layout_refs(layout):
             return
         if isinstance(x, str):
             for m in REF_RE.finditer(x):
+                fn = re.search(r"([A-Za-z]+)\s*\(\s*$", x[:m.start()])
+                if not aggregated and fn and (fn.group(1).lower() in AGG_FUNCS or fn.group(1).lower() == "percentile"):
+                    continue
                 t = m.group(1).strip()
                 t = t.split("(")[-1].strip() if t else t
                 out.append((tmdl.unquote(t) if t else None, m.group(2)))
@@ -1585,6 +1590,15 @@ def report_measures(root, layout, c):
         for k, v in from_files(rep_).items():
             out.setdefault(k, v)
     home = next((t for t, tb in c["tables"].items() if tb.get("measures")), next(iter(c["tables"]), None))
+    if isinstance(layout, dict) and layout.get("visuals"):    # v1.13.22: kit-written measures, and the model
+        from . import kitmeasures as KM                      # measure a near match may use, are followed too
+        km = KM.resolve(c, layout, KM.answers(root), report_ms=out)
+        for k, e in km["write"].items():
+            out.setdefault(k, {"expression": e["expression"], "table": e["table"], "kit": True})
+        for a in km["ask"]:
+            out.setdefault(a["wanted"], {"expression": f"[{a['closest']}]", "table": home, "alias": True})
+        for k, m in KM.renames(km).items():
+            out.setdefault(k, {"expression": f"[{m}]", "table": home, "alias": True})
     fixed = {}
     for k, v in out.items():
         if any(N.find(tb.get("measures") or {}, k) for tb in c["tables"].values()):

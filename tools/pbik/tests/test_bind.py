@@ -53,6 +53,24 @@ def rename_contract(root):
     c["approval"] = None
     S.write_json(f, c)
     S.approve(root, "Sample Person", ask=TS.say("Example Live"), out=lambda *a: None)
+    BD.remember_production(root, renamed_production(root))   # v1.13.22: the fresh copy has the same renames
+
+
+def renamed_production(root):
+    """A fresh copy of the sample production model's script with the made-up renames (v1.13.22)."""
+    d = root / "Reference" / "Example Live.SemanticModel"
+    shutil.copytree(TS.LIVE, d, dirs_exist_ok=True)
+    swaps = [("table Orders", "table 'Order Lines'"), ("fromColumn: Orders.", "fromColumn: 'Order Lines'."),
+             ("Orders[Amount]", "'Order Lines'[Net Amount]"), ("Orders[", "'Order Lines'["),
+             ("partition Orders", "partition 'Order Lines'"), ("\tcolumn Amount\n", "\tcolumn 'Net Amount'\n"),
+             ("'Plan Option'", "'Option Picker'"), ("column 'Option Label'", "column Label"),
+             ("measure 'Total Units'", "measure 'Units Sold'"), ("[Total Units]", "[Units Sold]")]
+    for f in d.rglob("*.tmdl"):
+        t = f.read_text(encoding="utf-8")
+        for a, b in swaps:
+            t = t.replace(a, b)
+        f.write_text(t, encoding="utf-8")
+    return d
 
 
 def read(f):
@@ -69,6 +87,7 @@ class BindBase(unittest.TestCase):
         S.slice_(self.root, lf)
         G.generate(self.root, "Example Synthetic")
         self.rep = bind_sample.make_report(self.root, "Example Synthetic.SemanticModel")
+        BD.remember_production(self.root, TS.LIVE)       # v1.13.22: going live needs a fresh copy of production's script
         self.quiet = lambda *a: None
 
     def tearDown(self):

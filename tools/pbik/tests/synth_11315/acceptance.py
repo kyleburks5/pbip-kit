@@ -12,7 +12,9 @@ real names, IDs, values or sources).
   untyped columns, a month table and a reporting-period table not marked as date tables, a year slicer; v1.13.20:
   a measure reading the month table's Year without its table name, inside FILTER; v1.13.21: a typed-in option table
   with repeated labels and different order numbers, a summarised fact whose whole-number key joins text codes, count
-  and flag columns on a fact, and a layout that names the project's own theme);
+  and flag columns on a fact, and a layout that names the project's own theme; v1.13.22: a page of text cards, KPI
+  cards and tables bound to report-level measures, "don't filter other visuals" between them, and one visual that
+  can't be built);
 - star(): a small star (one fact, four lookups, a typed-in list);
 - snowflake(): a wide snowflake (lookup chains three deep, two wide facts of 40+ columns, shared lookups).
 """
@@ -137,6 +139,9 @@ def work_shapes(text, lay):
     sh21.add_choices(s)                                                       # order numbers, a whole-number key on a
     sh21.add_text_codes(s)                                                    # summarised fact joined to text codes,
     sh21.add_visits(s)                                                        # count and flag columns on a fact
+    sh22 = _load("shapes22", HERE.parent / "synth_11322" / "shapes.py")      # v1.13.22: report-level measures
+    sh22.add_sales(s, rel=False)
+    s.rel("Sales Facts", "Region Key", "Region", "Region Key")
     s.rel("Month Facts", "Month End", "Month List", "Month End")
     s.rel("Month Facts", "Month Start", "Month List", "Month Start", "isActive: false")
     s.rel("Month Facts", "Area Key", "Area", "Area Key")
@@ -173,6 +178,10 @@ def work_shapes(text, lay):
           _visual("P25-V06", "P25", "tableEx", {"Values": ["'Depot List'[Depot Name]", "[Depot Cost]",
                                                            "[Month Cost Total]"]}, 7)]
     lay["visuals"] += vs
+    spec, vs = sh22.report_page("P26")             # v1.13.22: text cards, KPI cards and tables on report-level
+    lay["visuals"] += vs                          # measures, "don't filter other visuals" between them, and one
+    lay["pages"]["P26"] = spec                    # visual that can't be built (P26-V09)
+    lay.setdefault("reportMeasures", {}).update(sh22.REPORT_MEASURES)
     lay["pages"]["P24"] = {"displayName": "Work shapes"}
     lay["pages"]["P25"] = {"displayName": "More work shapes"}
     lay["theme"] = sh21.THEME                          # the project's own theme, by its relative path

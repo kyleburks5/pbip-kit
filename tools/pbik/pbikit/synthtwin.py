@@ -27,7 +27,7 @@ KEYWORDS = {"VAR", "RETURN", "TRUE", "FALSE", "IN", "NOT", "AND", "OR", "ASC", "
             "QUARTER", "YEAR", "WEEK", "HOUR", "MINUTE", "SECOND", "SKIP", "DENSE", "REL", "ABS", "BOTH", "NONE",
             "ONEWAY", "ONEWAY_RIGHTFILTERSLEFT", "ONEWAY_LEFTFILTERSRIGHT", "STARTOFMONTH"}
 TOKEN = re.compile(r'''(?P<cmt>//[^\n]*|--[^\n]*|/\*[\s\S]*?\*/)|(?P<str>"(?:[^"]|"")*")|(?P<tq>'(?:[^']|'')+')|'''
-                   r'''(?P<br>\[[^\]]*\])|(?P<num>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|(?P<id>[A-Za-z_][\w.]*)|'''
+                   r'''(?P<br>\[[^\]]*\])|(?P<num>(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)|(?P<id>[A-Za-z_][\w.]*)|'''
                    r'''(?P<ws>\s+)|(?P<op>.)''')
 NEUTRAL_M = 'let Source = "made up" in Source'
 

@@ -1,5 +1,5 @@
 """pbik command line. `pbik <command> --help` for each command's options."""
-import argparse, pathlib, sys
+import argparse, json, pathlib, sys
 
 from . import __version__
 
@@ -336,6 +336,10 @@ def _main(argv=None):
     prf.add_argument("--root", default=".")
     prf.add_argument("--kit", help="the installed kit's folder (default: found)")
     prf.add_argument("--dry-run", action="store_true", help="list the kit files it would set aside")
+    pbk = pjs.add_parser("backup", help="v1.13.22: a whole copy of the project beside it, <project>-before-<version>"
+                                        " (copy only, never deletes; run it from a chat opened in the project's folder)")
+    pbk.add_argument("--root", default=".")
+    pbk.add_argument("--version", help="the version in the folder's name (default: this kit's)")
     pnw = pjs.add_parser("new", help="start a project at the plan step from a model pack")
     pnw.add_argument("folder", nargs="?", default=".")
     pnw.add_argument("--from-pack", required=True, help="the pack folder (<packs>/<model>)")
@@ -424,6 +428,12 @@ def _main(argv=None):
     gd.add_argument("which", choices=["setup", "build"])
     lv = sub.add_parser("live", help="v1.13 the known-number check at go-live").add_subparsers(dest="sub",
                                                                                                required=True)
+    lvv = lv.add_parser("known-visuals", help="v1.13.22: each key visual against the original report's number on the "
+                                              "same filters (VISUAL=number, or VISUAL=skip); --list says what to read")
+    lvv.add_argument("values", nargs="*")
+    lvv.add_argument("--list", action="store_true")
+    lvv.add_argument("--port", type=int)
+    lvv.add_argument("--root", default=".")
     lvk = lv.add_parser("known", help="compare one number the person knows (or 'skip'); only the verdict is printed")
     lvk.add_argument("value")
     lvk.add_argument("--measure", help="the measure (default: the main number in the key choices)")
@@ -542,6 +552,14 @@ def _main(argv=None):
     bic = bis.add_parser("check", help="every field the report uses exists in the contract (through bind-map.json)")
     bic.add_argument("report")
     bic.add_argument("--root", help="project folder (default: the report's)")
+    bpc = bis.add_parser("production-check", help="v1.13.22: every reference the report uses (tables, columns, model "
+                                                  "measures, report measures) against the production model's names "
+                                                  "and types; nothing switches until it is clean")
+    bpc.add_argument("--report", help="the report (default: the project's)")
+    bpc.add_argument("--root", default=".")
+    bpc.add_argument("--from", dest="from_", help="a fresh copy of the published model's definition (TMDL or TMSL "
+                                                  "script, or a project folder): names and types only; remembered")
+    bpc.add_argument("--list", action="store_true", help="list every reference too")
     bip = bis.add_parser("prepare", help="planned measures -> report-level measures, values checked")
     bip.add_argument("report")
     bip.add_argument("--root")
@@ -704,6 +722,9 @@ def _main(argv=None):
     gp.add_argument("--id", dest="mid")
     gp.add_argument("--to-class", choices=["public", "internal", "restricted"])
     gp.add_argument("--to", help="the team pack folder (pack-register)")
+    gp.add_argument("--use-approved", action="store_true",
+                    help="bind-live, v1.13.22: no fresh copy of the production model's definition; the window warns "
+                         "that the production model may have changed (only when the person can't give one)")
     gr = gas.add_parser("run", help="show the approval window and wait; apply on Yes with the typed code")
     gr.add_argument("gate")
     gr.add_argument("--root", default=".")
@@ -1102,6 +1123,14 @@ def _main(argv=None):
                 print(f"{len(r['setAside'])} kit file(s) would be set aside ({len(r['changed'])} changed here); "
                       f"installed kit: {r['kit']}")
             return 0
+        if args.sub == "backup":
+            from . import projectinit as PI
+            try:
+                PI.backup(args.root, args.version)
+            except (PI.InitError, OSError) as e:
+                print(f"pbik: {e}", file=sys.stderr)
+                return 2
+            return 0
         if args.sub == "new":
             from . import packs as PK
             try:
@@ -1397,7 +1426,8 @@ def _main(argv=None):
         try:
             if args.sub == "prepare":
                 d = GT.prepare(args.gate, args.root, args.report, args.pack, args.from_, args.workspace, args.model,
-                               args.mid, args.to_class, args.to, note=args.note)
+                               args.mid, args.to_class, args.to, note=args.note,
+                               use_approved=getattr(args, "use_approved", False))
                 print(d["summary"])
                 print(GT.next_line(d))
             elif args.sub == "run":
@@ -1588,6 +1618,18 @@ def _main(argv=None):
     elif c == "live":
         from . import knownnumber as KN
         try:
+            if args.sub == "known-visuals":          # v1.13.22
+                if args.list or not args.values:
+                    from . import synthreport as RP
+                    lay = json.loads((pathlib.Path(args.root) / "design" / "specs" / "layout.json")
+                                     .read_text(encoding="utf-8"))
+                    for k in KN.key_visuals(lay, report_measures=RP.gather(args.root, lay)):
+                        print(k["ask"])
+                    return 0
+                vals = dict(x.split("=", 1) for x in args.values if "=" in x)
+                for ln in KN.check_visuals(args.root, vals, port=args.port):
+                    print(ln)
+                return 0
             print(KN.check(args.root, args.value, args.measure, args.port))
             return 0
         except KN.KnownError as e:
@@ -1806,6 +1848,27 @@ def udf_cmd(args):
 def bind_cmd(args):
     from . import bind as BD, dataclass_ as DC, synth as S
     try:
+        if args.sub == "production-check":           # v1.13.22
+            rep = args.report or BD.default_report(args.root)
+            if not rep:
+                print("pbik: there is no built report to check yet", file=sys.stderr)
+                return 2
+            if args.from_:
+                BD.remember_production(args.root, args.from_)
+            pc = BD.production_check(rep, args.root)
+            if args.list:
+                for r in BD.references(rep, args.root):
+                    print(f"  {r['kind']}: " + (f"{r['table']}[{r['name']}]" if r["table"] and r["name"] else
+                                                 f"[{r['name']}]" if r["name"] else str(r["table"]))
+                          + (f" ({r['type']})" if r.get("type") else ""))
+            if pc["ok"]:
+                print(f"All {pc['checked']} reference(s) the report uses are in the production model with the same "
+                      f"name and type (checked against {pc['source']}).")
+                return 0
+            print(BD.production_problem(pc)[0].upper() + BD.production_problem(pc)[1:])
+            for x in pc["missing"] + pc["differ"]:
+                print(f"  {x}")
+            return 1
         if args.sub == "picker":
             from . import picker as PKR
             if args.scan:

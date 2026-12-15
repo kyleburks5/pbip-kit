@@ -490,8 +490,9 @@ def from_report(path):
 
 
 def live(report, by, workspace=None, model=None, mid=None, from_=None, root=None, ask=None, out=print,
-         desktop_open=None, verify=None):
-    """Person-only. Check, back up, rewrite field references per the map, then write definition.pbir byConnection."""
+         desktop_open=None, verify=None, use_approved=False):
+    """Person-only. Check, back up, rewrite field references per the map, then write definition.pbir byConnection.
+    `use_approved` only from the go-live window that showed APPROVED_WARNING (v1.13.22)."""
     from .desktop import desktop_open as _open
     ctx = Context(report, root)
     st = DC.stamp(by)
@@ -513,6 +514,9 @@ def live(report, by, workspace=None, model=None, mid=None, from_=None, root=None
         out(f"note  {x}")
     if not res.ok():
         raise BindError("bind check failed:\n  " + "\n  ".join(res.lines()))
+    pc = production_check(report, ctx.root, ctx=ctx, use_approved=use_approved)   # v1.13.22: after the older checks
+    if not pc["ok"]:                                    # move, before anything switches: nothing does until clean
+        raise BindError(production_problem(pc))
     if from_:
         workspace, model, mid, cs = from_report(from_)
     else:
@@ -650,7 +654,7 @@ class SwitchFailed(BindError):
     """A switch that was rolled back: the report is exactly as it was before."""
 
 
-def ready(report=None, root=".", desktop_open=None, query=None, out=print):
+def ready(report=None, root=".", desktop_open=None, query=None, out=print, use_approved=False):
     """Before the "Connect to the live model" window opens (v1.7 live walkthrough fix 1): the report-only measures
     are moved into the report (bind prepare) and the bind check passes. Returns the plain problems ([] = ready);
     nothing is asked of the person while any is left."""
@@ -690,6 +694,14 @@ def ready(report=None, root=".", desktop_open=None, query=None, out=print):
         n = len(res.lines())
         probs.append(f"{n} field(s) the report uses aren't in the live model's description"
                      + (": " + "; ".join(x.split(': ', 1)[-1] for x in res.lines()[:3]) if n else ""))
+        return probs
+    try:                                               # v1.13.22: every reference against production, once the
+        pc = production_check(rep_path, root, ctx=Context(rep_path, root),   # planned measures are in the report
+                              use_approved=use_approved)
+        if not pc["ok"]:
+            probs.append(production_problem(pc))
+    except (ContractError, OSError, SystemExit, ValueError) as e:
+        probs.append(f"the production model's definition couldn't be read ({e}); nothing switches until it can")
     return probs
 
 
@@ -999,3 +1011,169 @@ def dax_changes(ctx):
         if new != m.get("expression", ""):
             out.append((n, m.get("expression", ""), new))
     return out
+
+
+# ---------------------------------------------------------------- v1.13.22: every reference against production
+PRODUCTION_FILE = "production.json"
+GIVEN = "the production model's definition you gave"
+APPROVED = "the approved model description (from the model script given at the start)"
+
+
+def _kind_of_measure(expr):
+    from . import daxtype as DT
+    return "text" if DT.is_text_expression(expr or "") else "number"
+
+
+def references(report, root=None, ctx=None):
+    """Every reference the report uses, as the live model will see it (through the name map): [{kind, table, name,
+    type}], kind one of table, column, measure, report measure, read by a report measure; type a column's data type,
+    or text / number for a measure."""
+    from . import synthreport as RP
+    ctx = ctx or Context(report, root)
+    live = ctx.state and ctx.state.get("mode") == "live"
+    ext = ctx.rep.extensions()
+    out, seen = [], set()
+
+    def add(kind, t, n, typ):
+        k = (kind, N.key(t or ""), N.key(n or ""))
+        if k not in seen:
+            seen.add(k)
+            out.append({"kind": kind, "table": t, "name": n, "type": typ})
+
+    def live_name(t, n=None):
+        if live:
+            return (t, n)
+        return ctx.mapper.field(t, n) if n is not None else (ctx.mapper.table(t), None)
+
+    def contract_measure(t, n):
+        ct = N.find(ctx.contract["tables"], t or "")
+        tb = ctx.contract["tables"][ct] if ct else {}
+        m = N.find(tb.get("measures") or {}, n)
+        return (tb["measures"][m] or {}) if m else None
+
+    for rel, doc in json_docs(ctx.rep):
+        if rel.endswith("reportExtensions.json"):
+            continue
+        for kind, ent, prop, schema, path in BR.sites(doc, ctx.tables):
+            if schema == "extension":
+                continue                                   # listed below, from reportExtensions.json
+            if kind == "Entity":
+                add("table", live_name(ent)[0], None, None)
+                continue
+            if prop is None or any(N.same(t, ent) and N.same(n, prop) for t, n in ext):
+                continue
+            lt, ln = live_name(ent, prop)
+            add("table", lt, None, None)
+            if kind == "Column" or (kind == "ref" and ctx.contract_has(lt, ln, "Column")):
+                add("column", lt, ln, ctx.contract_type(lt, ln) or (ctx.synthetic_type(ent, prop) if ctx.model
+                                                                    else None))
+            elif kind in ("Measure", "ref"):
+                m = contract_measure(lt, ln)
+                add("measure", lt, ln, _kind_of_measure(m.get("expression")) if m else None)
+    names = [n for _, n in ext]
+    for (t, n), m in ext.items():
+        add("table", live_name(t)[0], None, None)
+        add("report measure", live_name(t)[0], n, "text" if str(m.get("dataType", "")).lower() == "text" else
+            _kind_of_measure(m.get("expression")) if not m.get("dataType") else "number")
+        text = RP.STRINGS.sub(" ", m.get("expression") or "")
+        for x in RP.REFS.finditer(text):
+            qt, qn, ut, un, bare = x.groups()
+            if bare is not None:
+                if not any(N.same(bare, y) for y in names):
+                    ln = live_name(None, bare)[1]
+                    home = next((ct for ct, tb in ctx.contract["tables"].items()
+                                 if N.find(tb.get("measures") or {}, ln)), None)
+                    add("read by a report measure", home, ln, None)
+                continue
+            rt, rn = (qt.replace("''", "'"), qn) if qt is not None else (ut, un)
+            lt, ln = live_name(rt, rn) if rn else live_name(rt)
+            add("read by a report measure", lt, ln, ctx.contract_type(lt, ln) if rn else None)
+    return out
+
+
+NEED_FRESH = ("Export the latest model script and drop it here (the Reference folder): every name the report uses "
+              "is checked against the production model as it is now, before anything switches.")
+APPROVED_WARNING = ("Warning: no fresh copy of the production model's definition was given, so the report was checked "
+                    "against the approved model description from the start. The production model may have changed "
+                    "since: a field renamed or removed there shows as an error only after the switch.")
+
+
+def remember_production(root, path):
+    """The production model's definition a person gave (a fresh copy of the published model's script or project:
+    names and types only, never data) is used by every check before the switch."""
+    d = state_dir(root)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / ".gitignore").write_text("*\n", encoding="utf-8")
+    write_json(d / PRODUCTION_FILE, {"from": str(pathlib.Path(path).resolve()),
+                                     "when": datetime.datetime.now().isoformat(timespec="seconds")})
+
+
+def recorded_production(root):
+    d = read_json(state_dir(root) / PRODUCTION_FILE, {}) or {}
+    return d.get("from")
+
+
+def production_check(report, root=None, production=None, ctx=None, use_approved=False):
+    """Every reference the report uses (references) against the production model's metadata: the definition given
+    (`production`, or the one remembered), else the approved model description. {"source", "checked", "missing":
+    [plain lines], "differ": [plain lines], "ok"}. Names and types only: no data is read."""
+    from . import synth as S, synthreport as RP
+    ctx = ctx or Context(report, root)
+    production = production or recorded_production(ctx.root)
+    if production:
+        prod = S.build_contract(str(production), None, notes=lambda *a: None)
+        source = GIVEN
+    elif not use_approved:                               # v1.13.22: a fresh copy is required unless the person
+        return {"source": None, "need": True, "checked": 0, "missing": [], "differ": [], "ok": False}   # was warned
+    else:
+        prod, source = ctx.contract, APPROVED
+    tables = prod["tables"]
+    every_measure = {N.key(m): (t, mm) for t, tb in tables.items() for m, mm in (tb.get("measures") or {}).items()}
+    every_col = {N.key(x) for tb in tables.values() for x in tb["columns"]}
+    missing, differ = [], []
+    refs = references(report, ctx.root, ctx)
+    for r in refs:
+        k, t, n, typ = r["kind"], r["table"], r["name"], r["type"]
+        tt = N.find(tables, t) if t else None
+        if t and not tt:
+            missing.append(f"table {t}" + ("" if k == "table" else f" (for {k} {t}[{n}])" if n else f" ({k})"))
+            continue
+        if k in ("table", "report measure"):
+            continue
+        tb = tables.get(tt) if tt else None
+        if k == "column" or (k == "read by a report measure" and tb and N.find(tb["columns"], n)):
+            col = N.find(tb["columns"], n) if tb else None
+            if not col:
+                missing.append(f"column {t}[{n}]")
+            elif typ and tb["columns"][col].get("type") and tb["columns"][col]["type"] != typ:
+                differ.append(f"column {t}[{n}]: {typ} in the report, {tb['columns'][col]['type']} in production")
+            continue
+        if tb is not None:                               # a measure on its table (a visual binds it there)
+            m = N.find(tb.get("measures") or {}, n)
+            if not m:
+                missing.append(f"measure {t}[{n}]")
+                continue
+            got = _kind_of_measure((tb["measures"][m] or {}).get("expression"))
+        else:                                            # [Name] read by a report measure: a measure or a column
+            if N.key(n) in every_measure:
+                got = _kind_of_measure((every_measure[N.key(n)][1] or {}).get("expression"))
+            elif N.key(n) in every_col:
+                continue
+            else:
+                missing.append(f"[{n}] (read by a report measure)")
+                continue
+        if k == "measure" and typ and got != typ:
+            differ.append(f"measure {t}[{n}]: {typ} in the report, {got} in production")
+    return {"source": source, "checked": len(refs), "missing": missing, "differ": differ,
+            "ok": not missing and not differ}
+
+
+def production_problem(pc):
+    """The plain line for a check that isn't clean, naming what's missing or different."""
+    if pc.get("need"):
+        return NEED_FRESH
+    bad = pc["missing"] + pc["differ"]
+    return (f"the production model ({pc['source']}) doesn't have {len(bad)} of the {pc['checked']} reference(s) the "
+            "report uses with the same name and type: " + "; ".join(bad[:10]) + (f"; +{len(bad) - 10} more"
+                                                                                 if len(bad) > 10 else "")
+            + ". Nothing switches until every one is there.")

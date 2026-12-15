@@ -147,7 +147,7 @@ class FastTestModeTests(unittest.TestCase):
     def test_related_suites(self):
         sys.path.insert(0, str(KIT / "tools"))
         import run_tests as RT
-        self.assertEqual(RT.related(["tools/pbik/pbikit/bind.py"]), ["bind", "live"])
+        self.assertEqual(RT.related(["tools/pbik/pbikit/bind.py"]), ["bind", "live", "v11322"])  # v1.13.22: production check
         self.assertEqual(RT.related(["docs/lessons/cards.md"]), ["kit"])
         self.assertEqual(RT.related(["tools/pbik/pbikit/build.py"]),
                          ["pbik", "synth", "bind", "live", "layout", "phase1", "v17", "v111", "v112", "walkthrough", "udf", "patterns", "wireframe", "design", "v1132"])
