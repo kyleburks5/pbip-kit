@@ -1,4 +1,4 @@
-# pbik 0.52.0
+# pbik 0.53.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).

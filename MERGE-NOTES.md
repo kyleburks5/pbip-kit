@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.22
+# Merge notes: v1.5 to v1.13.23
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,67 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.23 (pbik 0.53.0): the fidelity release: the built report looks like the wireframe
+
+A general core change, proven on a made-up wireframe and model (a fictional subscription service; no real data).
+Suite: tools/pbik/tests/test_v11323.py; golden build: tools/regression/cases/fidelity-dashboard.
+
+**The wireframe is the spec**
+- `pbik wireframe read | layout`: the HTML page is drawn in the computer's own Edge or Chrome (nothing to install) and
+  every part is read with its place, colours, fonts, borders, corners and kind: number cards, column, bar and line
+  charts, tables, tables with row groups and data bars, chips, year buttons, range sliders, dropdowns drawn by script,
+  hidden panels, side bars. A reference picture is kept. Without a browser the page's code is read instead, said
+  plainly with its lower precision; parts drawn by a script can't be read that way, and are counted.
+- The layout takes the wireframe's places, accent colours, fonts, corners and words; number cards with a change pill and
+  a benchmark use the kit's SVG card style; hidden panels start hidden with a button to open and one to close; the page
+  is 1920 wide and as tall as its content; dropdowns are at least 76 px tall; headings are the wireframe's, never raw
+  field names; any title builds (the kit makes the internal names safe).
+- House rules (design/rules/house-rules.json): they override the wireframe and the agent. "No side navigation" ships
+  off; a layer turns it on with `policy.houseRules` (docs/architecture/core-and-layers.md). The build says what it removed.
+- A rebuild clears the kit's own leftovers (visuals, pages, bookmarks, interactions) when they are exactly as the kit
+  wrote them; anything changed or made by a person is kept and listed. `--prune` still removes changed ones.
+
+**The review and polish loop is part of every build** (`pbik build`, `pbik synth run`; no switch to leave it out)
+- Check, show in Desktop, picture, comparison with the wireframe, polish score, fixes: up to 5 rounds, until 90% and
+  7/10, or what is left is listed with a reason. A fix that doesn't help is taken back.
+- The comparison goes part by part (place, kind, words, text sizes, colours, corners, empty, cut off, missing, extra) and
+  draws the wireframe and the build side by side with the differences marked (design/reviews/, in the project only).
+- On a Desktop with no page-exact picture (2.155, 2.157) it uses the visible window and finds the page in it.
+- Desktop with changes the kit didn't make: nothing is discarded; it stops with "Close Desktop without saving, then type
+  continue." `pbik review` goes on from there.
+- The score reads the layout that was built, and names it (before, always design/specs/layout.json). For a wireframe
+  page, alignment and text sizes are judged against the wireframe; the header-band check doesn't apply.
+- Every build ends with each step, ran or skipped and why, the rounds, the percentage, the score and what is different.
+
+**Made-up data that fills the visuals**
+- Years: the project's own settings (generate.json), else the years the report shows, else one kit default, the last five
+  years (the second default, three years, is gone). Values that filters, slicer picks and formulas name are in the data;
+  one that can't be added is said. Keys and categories have uneven shares; no "Value 3" beside real labels.
+- A visual can declare the data it needs (`expect` in layout.json): a range, a list, or one value per row.
+- Warnings: a table whose rows are all the same, a slicer with no path to a visual, a measure no slicer changes.
+
+**For the reviewer, please confirm**
+- `expand: "all"` on a matrix is allowed again (a build error since roadmap gap 8): the form now written opened the groups
+  in Desktop 2.160.
+- Tables: the "Filter (0)" button is turned off through the wireframe's own theme, only where Desktop's base theme has it.
+
+**Desktop check** (2.160.1233.0): fidelity-dashboard from wireframe to finished report: 97.8% like the wireframe, polish
+9/10, 1 round. The same with the page-exact picture switched off, as on 2.157: 97.8%, 9/10. Not clicked in Desktop: the
+More Filters panel's open and close buttons (their bookmarks are checked in the files, the panel seen open in a picture).
+
+**Older tests changed** (for a reviewer)
+- test_pbik.py: five tests that expected the kit's own unchanged leftovers kept without `--prune`, an error for a space in
+  a name, and an error for `expand`. test_v11319.py: the run has two more stages (binding check, review).
+  test_v11316.py: never opens Desktop. regress.py: "case(s) pass" instead of "case(s) unchanged".
+
+**Copilot files**: synced with CLAUDE.md, the rules and the commands.
+
+**Test runner**: the new v1.13.23 suite is in the runner.
+
+**At work after the import**: run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: 40 suites and the regression suite (6 of 6 golden builds).
 
 ## v1.13.22 (pbik 0.52.0): the work run's report stage, kit-written measures, and the production check
 
