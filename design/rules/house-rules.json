@@ -1,0 +1,11 @@
+{
+  "_note": "House rules (v1.13.23, docs/architecture/core-and-layers.md): they override the wireframe and the agent in every build. Off in the core; a layer turns one on with policy.houseRules in its layer.json, a project with houseRules in design/specs/project.json.",
+  "rules": [
+    {
+      "id": "no-side-nav",
+      "name": "no side navigation",
+      "on": false,
+      "says": "No left or right navigation rail, side bar or decorative side strip; the content uses the full width. A bar that holds filters keeps its filters, in a row."
+    }
+  ]
+}

@@ -17,7 +17,8 @@ Plug-in points (each one off unless the active layer provides it):
 - layer.json `policy`: approvalWindow.code ("screen-control" default, or "always"), dataClassification
   (defaultClass, screenshotGuard: the classes whose screenshots and live DAX run on the made-up model only),
   restrictedData (column or table name globs; a model holding one is guarded as restricted), harnessBrowser
-  (chromium default, msedge, chrome), orgChartLayout (flextree default, or d3tree).
+  (chromium default, msedge, chrome), orgChartLayout (flextree default, or d3tree), houseRules (v1.13.23: the rules in
+  design/rules/house-rules.json to turn on, e.g. {"no-side-nav": true}; they override the wireframe and the agent).
 - folders: lessons/ (read after the core lessons), rules/ and commands/ (Claude Code and Copilot, through
   `pbik layer sync`), packs/ (model packs, as team pack folders), docs/, themes/presets/ (presets; a name the core
   also has is the layer's), templates/ (visual templates; the layer's wins by name), wireframe/extra.css and
@@ -45,7 +46,8 @@ DEFAULT_KEYS = ("honestData", "routes", "customVisuals", "catalog", "dataClass")
 POLICY_KEYS = ("approvalWindow", "dataClassification", "restrictedData", "harnessBrowser", "orgChartLayout",
                "updateSource",                       # v1.13: where a company kit's core updates come from
                "warningNames",                       # v1.13.2: names to confirm when a model is classed internal
-               "internalRemotes")                    # v1.13.2: git remotes a company layer may be pushed to
+               "internalRemotes",                    # v1.13.2: git remotes a company layer may be pushed to
+               "houseRules")                         # v1.13.23: rules that override the wireframe and the agent
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 # files `pbik layer sync` writes (git-ignored; never core files, never edited by hand)
 GEN_RULES = pathlib.Path(".claude") / "rules" / "layer"
@@ -417,6 +419,12 @@ def check(name=None, root=None):
         out.append(f"policy.harnessBrowser: one of {', '.join(HARNESS_BROWSERS)}")
     if pol.get("orgChartLayout", "flextree") not in ORG_LAYOUTS:
         out.append(f"policy.orgChartLayout: one of {', '.join(ORG_LAYOUTS)}")
+    if "houseRules" in pol:
+        from . import houserules as HR
+        hr = pol["houseRules"] if isinstance(pol["houseRules"], dict) else {"?": None}
+        for k, v in hr.items():
+            if k not in HR.known() or not isinstance(v, bool):
+                out.append(f"policy.houseRules.{k}: true or false for one of {', '.join(HR.known())}")
     dc = pol.get("dataClassification") or {}
     from .dataclass_ import CLASSES
     if dc.get("defaultClass", "internal") not in CLASSES:
