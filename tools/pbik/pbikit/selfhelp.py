@@ -158,6 +158,10 @@ def continue_lines(root):
     lines = progress(root)
     nxt = next((x for x in lines if x.startswith("- Next: ")), "- Next: start")[8:]
     say = [f"Picking up {pathlib.Path(root).name}: next is {nxt}."]
+    from .synth import read_json
+    from . import reviewloop as RL
+    if (read_json(pathlib.Path(root) / RL.STATE) or {}).get("waiting"):     # v1.13.23: stopped for an open Desktop
+        say.append("The last build's check stopped because Desktop was open. First: `pbik review` (picture, comparison, score and fixes).")
     say += [x[2:] for x in lines if x.startswith(("- Open questions: ", "- Last problem: ")) and
             not x.endswith(": 0")]
     return say

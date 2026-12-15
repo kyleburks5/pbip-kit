@@ -453,10 +453,11 @@ class CollectAllEveryStage(unittest.TestCase):
         names = [s for s, _, r in res["stages"]]
         self.assertEqual(names, list(SR.STAGES[:5]) + ["date picks"] + list(SR.STAGES[5:]))
         for s, _, r in res["stages"]:
-            self.assertFalse(str(r).startswith("skipped"), (s, r))
+            if s != "review":                                     # v1.13.23: a diagnostic copy is never scored
+                self.assertFalse(str(r).startswith("skipped"), (s, r))
         line = next(x for x in res["lines"] if x.startswith("Stages:"))
-        self.assertIn("12 of 12 ran", line)
-        self.assertIn("none skipped", line)
+        self.assertIn("13 of 14 ran", line)
+        self.assertIn("skipped: review (collect-all is diagnostic only)", line)
         self.assertEqual(dk.opened[0].name, "diagnostic")             # the diagnostic copy, apart
         self.assertTrue((root / SR.DIAGNOSTIC / "Made Up.Report").is_dir())
         self.assertFalse((root / "Made Up.Report").exists())           # never the real report
@@ -474,7 +475,7 @@ class CollectAllEveryStage(unittest.TestCase):
     def test_skipped_stages_say_why(self):
         root, res = self.run_it(open_desktop=False)
         line = next(x for x in res["lines"] if x.startswith("Stages:"))
-        self.assertIn("10 of 12 ran", line)
+        self.assertIn("11 of 14 ran", line)
         self.assertIn("open (the run was asked not to open Desktop)", line)
         self.assertIn("known-number check (nothing open)", line)
 
@@ -486,7 +487,7 @@ class CollectAllEveryStage(unittest.TestCase):
         res = SR.run(src, root, layout=lp, collect_all=True, today=TODAY, out=quiet, desktop=dk)
         self.assertEqual(res["problems"], [])
         self.assertEqual(SR.result_word(res), SR.DIAGNOSTIC_CLEAN)
-        self.assertIn("12 of 12 ran, none skipped", "\n".join(res["lines"]))
+        self.assertIn("13 of 14 ran; skipped: review (collect-all is diagnostic only)", "\n".join(res["lines"]))
 
     def test_the_diagnostic_window_is_closed_only_when_it_is_the_one_opened(self):
         from pbikit import desktop as D

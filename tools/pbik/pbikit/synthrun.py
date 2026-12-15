@@ -48,8 +48,8 @@ DIAGNOSTIC_CLEAN = "diagnostic clean (not usable, cannot be approved)"   # v1.13
 DIAGNOSTIC_EXIT = 5
 AUTO = {"m-code": "synthesize", "connection": "synthesize", "entity": "synthesize", "rls": "not reproduced",
         "enter-data": S.COPY_ROWS, "refresh-policy": "not copied"}
-STAGES = ("precheck", "contract", "build", "invariants", "approval", "write", "mirror check", "report", "bind map",
-          "open", "known-number check")
+STAGES = ("precheck", "contract", "build", "invariants", "approval", "binding check", "write", "mirror check", "report",
+          "bind map", "open", "known-number check", "review")
 
 
 class RunStop(Exception):
@@ -198,7 +198,7 @@ def default_approve(root, out):
 
 
 def run(source, root=".", name="Made Up", layout=None, collect_all=False, approve=None, open_desktop=True,
-        today=None, engine=None, out=print, desktop=None):
+        today=None, engine=None, out=print, desktop=None, review_desk=None):
     """Returns the result dict: {"ok", "stages": [(stage, seconds, result)], "problems", "summary", ...}."""
     root = pathlib.Path(root).resolve()
     S.specs(root).mkdir(parents=True, exist_ok=True)
@@ -519,7 +519,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                     if not collect_all:                # never the person's own layout: a working copy beside it
                         lp = S.specs(base) / "synth-report-layout.json"
                     S.write_json(lp, work)
-            ctx["report"], ctx["base"] = rep, base
+            ctx["report"], ctx["base"], ctx["built_from"] = rep, base, lp
             n = len(work.get("visuals") or [])
             res["lines"] += RP.lines(rp)
             probs = [dict(p, stage="report") for p in RP.problems(rp)]
@@ -617,6 +617,30 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             stage("known-number check", known)
         else:
             skip("known-number check", "nothing open" if "open_s" not in ctx else "the model didn't load")
+        # ---------------------------------------------------------------- the review and polish loop (v1.13.23)
+        def review():
+            from . import build as B, desktop as D, reviewloop as RL, versions as V
+            rep, lp = ctx["report"], pathlib.Path(ctx["built_from"])
+
+            def again():
+                with contextlib.redirect_stdout(io.StringIO()), V.building_for(res["target"]):
+                    B.build(str(rep), str(lp), map_path=str(S.specs(root) / "visual-map.json"), root=root)
+                D.mark_built(root, rep)
+            dk = review_desk
+            if dk is None and not ctx.get("loaded"):
+                dk = RL.NoDesk("the run was asked not to open Desktop" if not open_desktop else "the model isn't open in Desktop")
+            also = [layout] if pathlib.Path(layout).resolve() != lp.resolve() else []
+            r = RL.run(root, rep, lp, again, desk=dk, slicers=(ctx.get("desktop") or {}).get("slicers"), also=also)
+            ctx["review"] = r
+            res["lines"] += r["lines"]
+            return f"{r['rounds']} round(s), " + (f"{r['fidelity']:g}% like the wireframe, " if r["fidelity"] is not None else
+                                                  "no wireframe to compare with, ") + f"polish {r['polish']}/10"
+        if collect_all:
+            skip("review", "collect-all is diagnostic only")
+        elif "report" not in ctx:
+            skip("review", "no report was built")
+        else:
+            stage("review", review)
         if collect_all and "open_s" in ctx:              # v1.13.19: the diagnostic window is closed again
             why = close_diagnostic(ctx["base"], ctx["report"])
             res["lines"].append("The diagnostic Desktop window was closed (nothing in it is kept)." if why is None
@@ -626,12 +650,15 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         res["ok"] = not res["problems"] and not collect_all
     except RunStop as e:
         res["stopped"] = e.stage
+        if "report" in ctx and all(s != "review" for s, _, _ in res["stages"]):   # v1.13.23: never left out in silence
+            skip("review", f"the run stopped at the {e.stage}")
     res["seconds"] = round(time.time() - started, 1)
     res["summary"] = SP.summary(ctx["plan"]) if "plan" in ctx else None
     res["values"] = ctx.get("vals")                       # the rows written (kept in memory only, never logged)
     res["precheck"] = ctx.get("precheck")
     res["invariants"] = ctx.get("inv")
     res["desktop"] = ctx.get("desktop")
+    res["review"] = ctx.get("review")
     res["fixed"] = sorted(((t, n) for t, n in (ctx["plan"].rows.items() if "plan" in ctx else [])
                            if ctx["plan"].fixed.get(t) and ctx["plan"].kinds.get(t) != SP.MEASURES), key=lambda x: -x[1])
     try:
@@ -643,7 +670,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             (root / ST.NAMES_FILE).unlink(missing_ok=True)     # the last stop's names: nothing stopped this time
     finally:                                             # v1.13.21: the run log is written whatever happened
         _write_log(root, res, now)
-    res["lines"] += summary_lines(res)
+    res["lines"] = summary_lines(res) + res["lines"]     # v1.13.23: the run first, then what the report check did, last
     return res
 
 
@@ -1135,6 +1162,7 @@ def _slicer_checks(query, root, c, layout):
                 continue
             for refs in (v.get("bindings") or {}).values():
                 for ref in refs if isinstance(refs, list) else [refs]:
+                    ref = ref.get("field") if isinstance(ref, dict) else ref     # v1.13.23: with its own heading
                     if isinstance(ref, str) and ref.startswith("["):
                         measures.append(ref)
         measures = list(dict.fromkeys(measures))
@@ -1145,6 +1173,7 @@ def _slicer_checks(query, root, c, layout):
                 continue
             for refs in (v.get("bindings") or {}).values():
                 for ref in refs if isinstance(refs, list) else [refs]:
+                    ref = ref.get("field") if isinstance(ref, dict) else ref
                     if not (isinstance(ref, str) and "[" in ref and not ref.startswith("[")):
                         continue
                     t, x = split_field(ref)
@@ -1162,7 +1191,6 @@ def _slicer_checks(query, root, c, layout):
                         for k, mm in enumerate(dep):
                             exprs.append(f'"a{k}", {mm} + 0')
                             exprs.append(f'"b{k}", CALCULATE ( {mm}, TOPN ( 1, VALUES ( {col} ), {col}, {order} ) ) + 0')
-                    ref = ref.get("field") if isinstance(ref, dict) else ref     # v1.13.23: with its own heading
                         try:
                             row = query(root, "EVALUATE ROW ( " + ", ".join(exprs) + " )")[0]
                         except RuntimeError:
@@ -1173,7 +1201,6 @@ def _slicer_checks(query, root, c, layout):
                             break
                     if changed:
                         continue
-                    ref = ref.get("field") if isinstance(ref, dict) else ref
                     if not asked:
                         why(WHY_ERROR)
                     else:

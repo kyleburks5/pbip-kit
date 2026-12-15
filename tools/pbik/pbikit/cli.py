@@ -684,9 +684,14 @@ def _main(argv=None):
     wfl.add_argument("--model", help="the model script or folder whose names the headings are matched to")
     wfl.add_argument("--static", action="store_true")
 
+    rvw = sub.add_parser("review", help="v1.13.23: the last build's check again: picture, comparison with the wireframe, "
+                                        "polish score, fixes (every build runs it by itself)")
+    rvw.add_argument("report", nargs="?")
+    rvw.add_argument("--layout")
+    rvw.add_argument("--root", default=".")
     sc_ = sub.add_parser("score", help="the polish score (10 items; target 7 before showing colleagues)")
     sc_.add_argument("report", nargs="?")
-    sc_.add_argument("--layout", default="design/specs/layout.json")
+    sc_.add_argument("--layout", help="default: the layout the last build used, else design/specs/layout.json")
     sc_.add_argument("--root", default=".")
     sc_.add_argument("--item", action="append", default=[],
                      help="the agent's own checks: 1=pass (matches the approved picture), 3=pass (KPI cards filled), "
@@ -915,11 +920,18 @@ def _main(argv=None):
         if made_lock_:
             lock_.parent.mkdir(exist_ok=True)
             lock_.write_text("build", encoding="utf-8")
+        def once(quiet=False, prune=False, reset=False, reset_ids=None):
+            return build(args.report, args.layout, prune=prune, reset=reset, map_path=args.map, reset_ids=reset_ids,
+                         tokens_path=args.tokens, templates=args.templates, no_custom_visuals=args.no_custom_visuals,
+                         project=args.project, strict=args.strict, quiet=quiet)
+        from . import reviewloop as RL_
         try:
-            build(args.report, args.layout, prune=args.prune, reset=args.reset, map_path=args.map,
-                  reset_ids={x.strip() for x in (args.reset_ids or '').split(',') if x.strip()},
-                  tokens_path=args.tokens, templates=args.templates, no_custom_visuals=args.no_custom_visuals,
-                  project=args.project, strict=args.strict)
+            once(prune=args.prune, reset=args.reset,
+                 reset_ids={x.strip() for x in (args.reset_ids or '').split(',') if x.strip()})
+        except (Exception, SystemExit):                 # v1.13.23: no build ends without saying each step
+            for x in RL_.stopped("the report couldn't be written (the reason is above)"):
+                print(x)
+            raise
         finally:
             if made_lock_:
                 lock_.unlink(missing_ok=True)
@@ -929,12 +941,25 @@ def _main(argv=None):
             print(f"note: {len(left_)} data file(s) left out of the saved version (data never goes in a version)")
         from . import desktop as D_
         from .newreport import report_folder
-        D_.mark_built(".", args.report if pathlib.Path(args.report, "definition").is_dir() else report_folder(args.report))                   # the agent's own change, for desktop close (D1)
+        rf_ = pathlib.Path(args.report if pathlib.Path(args.report, "definition").is_dir() else report_folder(args.report))
+        for at_ in {pathlib.Path(".").resolve(), rf_.resolve().parent}:   # v1.13.23: also when run from another folder
+            D_.mark_built(at_, rf_)                   # the agent's own change, for desktop close (D1)
         from . import status as ST_
         ST_.mark(".", "theme", "build")                 # the theme is applied with every build (v1.7 live fix 6)
         said_open = D_.refresh_note(".", name_)        # v1.13.2: a made-up model opened by hand needs one Refresh
         if said_open:
             print(said_open)
+
+        def again():                                    # v1.13.23 (B1): the review and polish loop, in every build
+            import contextlib as cl_, io as io_
+            with cl_.redirect_stdout(io_.StringIO()):
+                once(quiet=True)
+            for at_ in {pathlib.Path(".").resolve(), rf_.resolve().parent}:
+                D_.mark_built(at_, rf_)
+        for x in RL_.run(rf_.resolve().parent, rf_, args.layout, again, out=print)["lines"]:
+            print(x)
+    elif c == "review":
+        return review_cmd(args)
     elif c == "udf":
         return udf_cmd(args)
     elif c == "visual":
@@ -1371,14 +1396,22 @@ def _main(argv=None):
             print(f"Thanks: {args.hand_minutes:g} minute(s) of hand polish recorded.")
             return 0
         report = args.report or next((str(x) for x in pathlib.Path(args.root).glob("*.Report")), None)
+        from . import reviewloop as RL_
+        from .synth import read_json as rj_
+        was_ = rj_(pathlib.Path(args.root) / RL_.STATE) or {}
+        if not args.layout and was_.get("report") == pathlib.Path(str(report)).name:
+            args.layout = was_.get("layout")           # v1.13.23 (B3): the layout that was built
+        args.layout = args.layout or "design/specs/layout.json"
         lf = pathlib.Path(args.root) / args.layout
         if not report or not lf.exists():
             print("pbik: there is no built report or layout to score yet", file=sys.stderr)
             return 2
         import json as _j
-        res = SC.compute(report, _j.loads(lf.read_text(encoding="utf-8")), SC.parse_items(args.item))
+        wire_ = rj_(pathlib.Path(args.root) / RL_.REVIEW / "fidelity.json") if was_.get("layout") == args.layout else None
+        res = SC.compute(report, _j.loads(lf.read_text(encoding="utf-8")), SC.parse_items(args.item), layout_path=lf, wire=wire_)
         st = ST.read(args.root)
-        SC.write_review(args.root, res, st.get("mode"))
+        SC.write_review(args.root, res, st.get("mode"), layout=args.layout)
+        print(f"Scored the layout {args.layout}.")
         for ln in SC.say(res):
             print(ln)
         t_ = SC.total(res)
@@ -1784,6 +1817,30 @@ def _main(argv=None):
         else:
             D.screenshot(args.page, args.out, args.report, args.region, args.scale, args.bridge)
     return 0
+
+
+def review_cmd(args):
+    """v1.13.23: the last build's loop again (after Desktop was closed: "continue")."""
+    from . import desktop as D, reviewloop as RL
+    from .build import build
+    from .synth import read_json
+    root = pathlib.Path(args.root)
+    was = read_json(root / RL.STATE) or {}
+    rep = args.report or (root / was["report"] if was.get("report") else next(iter(sorted(root.glob("*.Report"))), None))
+    lay = args.layout or was.get("layout") or "design/specs/layout.json"
+    if not rep or not (root / lay).is_file():
+        print("pbik: there is no built report to check yet", file=sys.stderr)
+        return 2
+
+    def again():
+        import contextlib as cl, io
+        with cl.redirect_stdout(io.StringIO()):
+            build(str(rep), str(root / lay), quiet=True, root=root)
+        D.mark_built(root, rep)
+    r = RL.run(root, rep, root / lay, again, out=print)
+    for x in r["lines"]:
+        print(x)
+    return 4 if r["stop"] else 0
 
 
 def udf_cmd(args):
