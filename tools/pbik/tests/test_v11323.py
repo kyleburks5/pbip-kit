@@ -291,6 +291,32 @@ class PartB(Golden):
         self.assertGreaterEqual(r["fidelity"], 90)
         self.assertTrue((lf.parent / "layout.before-fixes.json").is_file())
 
+    def test_b1_a_page_drawn_by_hand_is_brought_to_the_wireframe(self):
+        """An agent's own layout, with no link to the wireframe in the Reference folder and half of it missing."""
+        p = self.copy()
+        lf = p / "design/specs/layout.json"
+        lay = load(lf)
+        for k in ("wireframe", "houseRules", "wireNotes", "theme"):
+            lay.pop(k, None)
+        keep = []
+        for v in lay["visuals"]:
+            v.pop("wire", None)
+            v.pop("cardStyle", None)
+            if not (v.get("hidden") or v.get("action") or v["type"] == "shape" or v["type"] == "cardVisual" and not v.get("bindings")):
+                keep.append({**v, "props": {}})
+        lay.update(visuals=keep, pages={"P1": {"displayName": "Subscription health", "width": 1920, "height": 1080}})
+        lf.write_text(json.dumps(lay), encoding="utf-8")
+        shutil.rmtree(p / self.rep.name)
+        for f in ("visual-map.json", "built-files.json"):
+            (lf.parent / f).unlink(missing_ok=True)
+        r = self.loop(p, RL.NoDesk("not in this test"))
+        self.assertGreaterEqual(r["fidelity"], 90, r["lines"])
+        self.assertEqual(r["errors"], 0)
+        now = load(lf)
+        self.assertEqual(now["pages"]["P1"]["height"], 1286)
+        self.assertEqual(len(now["pages"]["P1"]["bookmarks"]), 2, "the hidden panel opens and closes")
+        self.assertIn("theme", now)
+
     def test_b1_at_most_five_rounds(self):
         p = self.copy()
         seen = []

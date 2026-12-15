@@ -263,6 +263,16 @@ def fresh_of(root, spec, layout):
     from . import wirelayout as WL
     page = next((v.get("page") for v in layout.get("visuals") or [] if v.get("wire")), None) or next(iter(layout.get("pages") or {}), "P1")
     lay = WL.make(copy.deepcopy(spec), WL.contract_of(pathlib.Path(root), None), WL.given_fields(root), page=page)
+    html, _ = find_wireframe(root, layout)
+    if html:                                             # what wirelayout.from_file adds: the link and the theme
+        from . import wireread as WR
+        from .synth import write_json
+        sf, _ = WR.files(root, html)
+        tf = sf.with_name(sf.name.replace(".spec.json", ".theme.json"))
+        if not tf.is_file():
+            write_json(tf, WL.theme_of(root, lay))
+        lay["theme"] = rel(root, tf)
+        lay["wireframe"].update({"source": rel(root, html), "spec": rel(root, sf)})
     by = {}
     for v in lay["visuals"]:
         by.setdefault(v["wire"], []).append(v)
@@ -282,47 +292,104 @@ def fix(root, layout, res, spec, tried, most=None):
         fresh, lay = fresh_of(root, spec, layout)
     except Exception:                                    # noqa: BLE001  no contract, a hand-made spec: nothing to copy from
         fresh, lay = {}, {}
-    swapped = set()
+    swapped, ids = set(), {}                             # ids: the fresh layout's ID -> the one in this layout
+    for p in res["parts"]:                               # a page drawn by hand: from now on linked to the wireframe
+        mine = [by_id[i] for i in p["ids"] if i in by_id]
+        for v, n in paired(mine, fresh.get(p["key"]) or []):
+            if v is not None:
+                v.setdefault("wire", p["key"])
+                ids[n["id"]] = v["id"]
+
+    def add(n):
+        v = dict(n, id=next_id(layout, n["page"]))
+        layout.setdefault("visuals", []).append(v)
+        ids[n["id"]] = v["id"]
+        return v["id"]
     for d in todo:
         tried.add((d["key"], d["check"]))
         new, mine = fresh.get(d["key"]) or [], [by_id[i] for i in d["ids"] if i in by_id]
         if d["check"] == "whole":
-            done += [x for v in mine for x in shrink(v)]
-            tried.discard((d["key"], "whole") if done else None)
+            said = [x for v in mine for x in shrink(v)]
+            done += said
+            if said:
+                tried.discard((d["key"], "whole"))       # one step at a time: the next round may take another
         elif d["check"] == "filled" or not new or d["key"] in swapped:
             continue
         elif d["check"] == "missing":
-            for v in new:
-                v = dict(v, id=next_id(layout, v["page"]))
-                layout.setdefault("visuals", []).append(v)
-                done.append(f"{v['id']}: added {d['name']}, which was missing")
+            done += [f"{add(n)}: added {d['name']}, which was missing" for n in new]
         elif d["check"] == "place" and len(mine) == len(new):
-            for v, n in zip(mine, new):
-                if [v.get(x) for x in "xywh"] != [n[x] for x in "xywh"]:
+            for v, n in paired(mine, new):
+                if v is not None and [v.get(x) for x in "xywh"] != [n[x] for x in "xywh"]:
                     v.update({x: n[x] for x in "xywh"}, snap=False)
                     done.append(f"{v['id']}: moved to the wireframe's place")
-        elif len(mine) == len(new):
-            for v, n in zip(mine, new):
+        else:
+            for v, n in paired(mine, new):
+                if v is None:
+                    done.append(f"{add(n)}: added a part of {d['name']}, which was missing")
+                    continue
                 keep = {k: v[k] for k in NOT_MINE if k in v}
-                if v.get("type") == n.get("type") and v.get("bindings") or not n.get("bindings"):
-                    keep.update({"bindings": v["bindings"]} if v.get("bindings") else {})
-                    if d["check"] == "words" and n.get("bindings"):
-                        keep.pop("bindings", None)
+                if v.get("type") == n.get("type") and v.get("bindings") and not (d["check"] == "words" and n.get("bindings")) \
+                        or not n.get("bindings") and v.get("bindings"):
+                    keep["bindings"] = v["bindings"]
                 after, was = {**n, **keep}, v.get("type")
                 if after != v:
                     v.clear()
                     v.update(after)
-                    swapped.add(d["key"])
                     told = f"{v['id']}: made again from the wireframe ({d['what']})"
                     if was != v.get("type"):
                         old = v["id"]
                         told = f"{new_id(layout, v)}: replaces {old}, made again from the wireframe ({d['what']})"
+                        ids[n["id"]] = v["id"]
                     done.append(told)
+            swapped.add(d["key"])
+    if done and lay:
+        done += page_of(layout, lay, ids)
     if done and lay.get("tokens"):
         t = layout.setdefault("tokens", {})
         for k, x in lay["tokens"].items():
             t[k] = {**x, **(t.get(k) or {})} if isinstance(x, dict) else t.get(k, x)
     return list(dict.fromkeys(done))
+
+
+def paired(mine, new):
+    """[(this layout's visual or None, the fresh one)]: the same type first, then in order."""
+    left, out = list(mine), []
+    for n in new:
+        v = next((x for x in left if x.get("type") == n.get("type")), None)
+        if v is not None:
+            left.remove(v)
+        out.append([v, n])
+    for pair in out:
+        if pair[0] is None and left and len(mine) >= len(new):
+            pair[0] = left.pop(0)
+    return [tuple(x) for x in out]
+
+
+def page_of(layout, lay, ids):
+    """What the parts need from their page: its size and background, the panel's open and close bookmarks, the visuals a
+    slicer leaves alone, the theme. Only what this layout doesn't say itself, except the size, which is the wireframe's."""
+    key = next(iter(lay["pages"]))
+    want, page, done = lay["pages"][key], layout.setdefault("pages", {}).setdefault(key, {}), []
+    if [page.get("width"), page.get("height")] != [want.get("width"), want.get("height")]:
+        page.update({k: want[k] for k in ("width", "height") if k in want})
+        done.append(f"{key}: the wireframe's page size, {want.get('width')} x {want.get('height')}")
+    if want.get("background"):
+        page.setdefault("background", want["background"])
+    have = {b.get("name") for b in page.get("bookmarks") or []}
+    for b in want.get("bookmarks") or []:
+        mapped = {k: [ids[i] for i in v if i in ids] if k in ("show", "hide") else v for k, v in b.items()}
+        if b["name"] not in have and (mapped.get("show") or mapped.get("hide")):
+            page.setdefault("bookmarks", []).append(mapped)
+            done.append(f"{key}: the bookmark {b.get('displayName') or b['name']}")
+    if not page.get("interactions"):
+        its = [{**i, "source": ids[i["source"]], "targets": [ids[t] for t in i["targets"] if t in ids]}
+               for i in want.get("interactions") or [] if i.get("source") in ids]
+        if its:
+            page["interactions"] = its
+    for k in ("theme", "wireframe", "houseRules"):
+        if lay.get(k):
+            layout.setdefault(k, lay[k])
+    return done
 
 
 def shrink(v):
