@@ -33,6 +33,7 @@
       "layout": "design/specs/panel-style.layout.json",
       "tokens": "design/tokens.json",
       "panels": "design/specs/panels.json"
-    }
+    },
+  {"name": "fidelity-dashboard", "kind": "fidelity", "report": "Subscription Health", "today": "2026-06-30"}
   ]
 }

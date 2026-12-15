@@ -110,8 +110,114 @@ def outputs(work, rep_name):
     return out
 
 
-def run_case(case, update=False, keep=False, root=None):
+# ---------------------------------------------------------------- a wireframe build with its own pass rule (v1.13.23)
+def fidelity_case(case, desktop=False, keep=False, root=None):
+    """`"kind": "fidelity"`: a made-up wireframe and model through the whole way (wireframe -> layout -> `synth run` with
+    its review loop). It passes on its own rule, not on unchanged files: like the wireframe at least 90%, polish at
+    least 7, no raw name shown, no side bar, the number cards and the matrix filled, the hidden panel hidden.
+
+    No test opens Desktop: the loop gets the picture recorded from the real one (desktop.png). It only counts while the
+    report is built exactly as it was then (desktop.json holds the files' hash); after a change that moves the build,
+    record it again with `--case <name> --desktop`, which runs the same way in the real Power BI Desktop."""
+    import datetime as dt
+    src = (root or HERE / "cases") / case["name"]
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix=f"pbik-regress-{case['name']}-"))
+    from pbikit import fidelity as FD, reviewloop as RL, synthrun as SR, wirelayout as WL
+    try:
+        work = tmp / "p"
+        (work / "Reference").mkdir(parents=True)
+        specs = work / "design" / "specs"
+        specs.mkdir(parents=True)
+        shutil.copy(src / "wireframe.html", work / "Reference" / "wireframe.html")
+        shutil.copy(src / "model.tmdl", work / "model.tmdl")
+        shutil.copy(src / "fields.json", specs / "wireframe-fields.json")
+        shutil.copy(src / "generate.json", specs / "generate.json")
+        shutil.copytree(KIT / "design" / "templates", work / "design" / "templates")
+        shutil.copytree(KIT / "design" / "themes", work / "design" / "themes")
+        shutil.copy(KIT / "tools" / "tests" / "sample" / "tokens.json", work / "design" / "tokens.json")
+        save(specs / "project.json", {"dataClass": "public", "houseRules": {"no-side-nav": True}})
+        lay, spec, said = WL.from_file(work / "Reference" / "wireframe.html", work, source=work / "model.tmdl")
+        if spec["mode"] != "rendered":
+            return ["there is no browser on this machine to draw the wireframe"]
+        rec = {} if desktop else load(src / "desktop.json")
+
+        class Recorded(RL.Desk):
+            def ready(self, root):
+                return None
+
+            def show(self, root, report):
+                pass
+
+            def wait(self, seconds):
+                pass
+
+            def shoot(self, root, report, page, out):
+                shutil.copy(src / "desktop.png", out)
+                return "page"
+        res = SR.run(str(work / "model.tmdl"), str(work), name=case["report"], layout=str(specs / "layout.json"),
+                     approve=lambda r, o: True, today=dt.date.fromisoformat(case["today"]), out=lambda *a: None,
+                     open_desktop=desktop, review_desk=None if desktop else Recorded())
+        problems = [f"{p.get('kind')}: {p.get('where') or p.get('rule')}" if isinstance(p, dict) else str(p) for p in res["problems"]]
+        r = res.get("review")
+        if not r:
+            return problems + ["the review loop didn't run"]
+        rep = work / f"{case['report']}.Report"
+        now = report_hash(rep)
+        if desktop:
+            shutil.copy(work / RL.REVIEW / "build.png", src / "desktop.png")
+            save(src / "desktop.json", {"_note": "The picture the real Power BI Desktop drew of this build (made-up data), and the hash of the report it drew.",
+                                        "report": now, "fidelity": r["fidelity"], "polish": r["polish"], "rounds": r["rounds"]})
+            from pbikit import desktop as D
+            why = D.close(work, rep)
+            print("Desktop closed." if why is None else f"Desktop left open: {why}")
+            keep = keep or why is not None
+        elif rec.get("report") != now:
+            problems.append("the report is built differently from when its picture was taken in Desktop: run this case with --desktop")
+        print(f"{case['name']}: {r['fidelity']:g}% like the wireframe, polish {r['polish']}/10, {r['rounds']} round(s)")
+        for x in r["lines"]:
+            print("  " + x)
+        fid = load(work / RL.REVIEW / "fidelity.json")
+        parts = fid["parts"]
+        if r["fidelity"] < 90:
+            problems.append(f"like the wireframe {r['fidelity']:g}%, under 90%")
+        if r["polish"] < 7:
+            problems.append(f"polish {r['polish']}/10, under 7")
+        if fid["pictures"] is not True:
+            problems.append(f"no picture was compared: {fid['pictures']}")
+        problems += [f"raw names: {p['why']['words']}" for p in parts if "raw names" in p["why"].get("words", "")]
+        rails = [v["id"] for v in load(specs / "layout.json")["visuals"] if v["type"] in ("shape", "pageNavigator") and v["h"] > 600 and v["w"] < 300]
+        if rails or any(p["kind"] == "rail" for p in parts):
+            problems.append(f"a side bar is on the page: {rails}")
+        problems += [f"{p['name']} is not filled" for p in parts if p["kind"] in ("kpi", "matrix", "chart", "table") and p["checks"].get("filled") != 1]
+        want = {"kpi": 3, "chart": 3, "table": 3, "matrix": 1, "chips": 1, "pills": 1, "range": 1, "dropdown": 6, "hidden": 1}
+        for k, n in want.items():
+            got = sum(1 for p in parts if p["kind"] == k and p["ids"])
+            if got != n:
+                problems.append(f"{got} {k} part(s) built, the wireframe has {n}")
+        return problems
+    finally:
+        if keep:
+            print(f"kept {tmp}")
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def report_hash(rep):
+    """What Desktop draws from: every report file but the ones that differ per machine (versions, schemas)."""
+    import hashlib
+    h = hashlib.sha1()
+    for f in sorted(rep.glob("definition/**/*.json")):
+        if f.name not in ("report.json", "version.json"):
+            d = load(f)
+            d.pop("$schema", None)
+            h.update(f.relative_to(rep).as_posix().encode() + json.dumps(d, sort_keys=True).encode())
+    return h.hexdigest()[:16]
+
+
+def run_case(case, update=False, keep=False, root=None, desktop=False):
     root = root or HERE / "cases"
+    if case.get("kind") == "fidelity":
+        return fidelity_case(case, desktop, keep, root)
     proj = project_dir(case, root)
     if not proj.exists():
         return [f"inputs missing: run with --capture first ({proj})"]
@@ -178,6 +284,8 @@ def main(argv=None):
     ap.add_argument("--update", action="store_true", help="write the current output as the golden")
     ap.add_argument("--capture", action="store_true", help="copy the inputs from each case's source folder")
     ap.add_argument("--keep", action="store_true", help="keep the scratch folders")
+    ap.add_argument("--desktop", action="store_true", help="a fidelity case: run it in the real Power BI Desktop and "
+                                                           "record what it draws")
     ap.add_argument("--root", help="cases folder (default tools/regression/cases; tests use a copy)")
     a = ap.parse_args(argv)
     try:
@@ -189,10 +297,11 @@ def main(argv=None):
     cases = [c for c in load(spec)["cases"] if not a.case or c["name"] in a.case]
     if a.capture:
         for c in cases:
-            capture(c, root)
+            if c.get("kind") != "fidelity":
+                capture(c, root)
     failed = 0
     for c in cases:
-        probs = run_case(c, update=a.update, keep=a.keep, root=root)
+        probs = run_case(c, update=a.update, keep=a.keep, root=root, desktop=a.desktop)
         if probs:
             failed += 1
             print(f"FAIL {c['name']}: {len(probs)} difference(s)")
@@ -200,9 +309,9 @@ def main(argv=None):
                 print(f"  {p}")
             if len(probs) > 60:
                 print(f"  ... {len(probs) - 60} more")
-        elif not a.update:
+        elif not a.update or c.get("kind") == "fidelity":
             print(f"ok   {c['name']}")
-    print(f"\n{len(cases) - failed} of {len(cases)} case(s) unchanged" if not a.update else "")
+    print(f"\n{len(cases) - failed} of {len(cases)} case(s) pass" if not a.update else "")
     return 1 if failed else 0
 
 

@@ -1,0 +1,8 @@
+{
+  "seed": 7,
+  "hints": {
+    "Plan": {"values": {"Plan Type": ["Monthly plan", "Quarterly plan", "Annual plan"], "Cohort": ["Joined in spring", "Joined in autumn"]}},
+    "Region": {"values": {"Region": ["North", "East", "South", "West"]}},
+    "Channel": {"values": {"Channel": ["Web", "Phone", "Partner"]}}
+  }
+}

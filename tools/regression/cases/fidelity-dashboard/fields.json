@@ -1,0 +1,16 @@
+{
+  "_note": "Which field each heading of the golden wireframe shows, where the names differ (design/specs/wireframe-fields.json in the project).",
+  "fields": {
+    "Month": "Calendar[Month]",
+    "Year": "Calendar[Year]",
+    "Years shown": "Calendar[Years Back]",
+    "Plan": "Plan[Plan Type]",
+    "Plan and cohort": ["Plan[Plan Type]", "Plan[Cohort]"],
+    "2021": "[Renewal Rate 2021]",
+    "2022": "[Renewal Rate 2022]",
+    "2023": "[Renewal Rate 2023]",
+    "2024": "[Renewal Rate 2024]",
+    "2025": "[Renewal Rate 2025]",
+    "YoY change": "[Renewal Rate YoY]"
+  }
+}

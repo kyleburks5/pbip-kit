@@ -55,6 +55,7 @@ SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests
           ("v11320", "tools/pbik/tests/test_v11320.py"),
           ("v11321", "tools/pbik/tests/test_v11321.py"),
           ("v11322", "tools/pbik/tests/test_v11322.py"),
+          ("v11323", "tools/pbik/tests/test_v11323.py"),
           ("encoding", "tools/pbik/tests/test_encoding.py"),
           ("kit", "tools/tests/test_kit.py")]
 
@@ -85,8 +86,14 @@ RELATED = [("tools/run_tests.py", ALL),
            ("tools/pbik/tests/test_udf.py", ["udf"]), ("tools/pbik/pbikit/udf.py", ["udf", "bind", "pbik"]),
            ("design/udf/*", ["udf"]),
            ("tools/pbik/pbikit/status.py", ["v17"]), ("tools/pbik/pbikit/start.py", ["v17"]),
-           ("tools/pbik/pbikit/plan.py", ["v17", "wireframe"]), ("tools/pbik/pbikit/score.py", ["v17"]),
+           ("tools/pbik/pbikit/plan.py", ["v17", "wireframe"]), ("tools/pbik/pbikit/score.py", ["v17", "v11323"]),
            ("tools/pbik/pbikit/history.py", ["v17"]), ("tools/pbik/pbikit/fromreport.py", ["v17", "layout"]),
+           ("tools/pbik/tests/test_v11323.py", ["v11323"]),
+           ("tools/pbik/pbikit/wire*.py", ["v11323", "wireframe"]), ("design/scripts/edge_page.py", ["v11323", "wireframe", "patterns"]),
+           ("tools/pbik/pbikit/fidelity.py", ["v11323"]), ("tools/pbik/pbikit/reviewloop.py", ["v11323", "pbik"]),
+           ("tools/pbik/pbikit/houserules.py", ["v11323", "layers"]), ("design/rules/*", ["v11323", "layers"]),
+           ("tools/pbik/pbikit/leftovers.py", ["v11323", "pbik"]),
+           ("tools/pbik/pbikit/desktop.py", ["v11323", "v1134", "v11320", "v11321", "pbik"]),
            ("tools/pbik/pbikit/cli.py", PBIK_CORE), ("tools/export_check.py", ["v17", "kit"]),
            ("docs/layouts/starters/*", ["v17", "kit"]),
            ("tools/pbik/pbikit/summary.py", ["phase1"]), ("tools/pbik/pbikit/projectinit.py", ["phase1", "v17"]),
@@ -96,7 +103,7 @@ RELATED = [("tools/run_tests.py", ALL),
            ("tools/usage.py", ["phase1"]), ("tools/hooks/*", ["phase1", "v17", "v1132", "v11321", "v11322"]), (".vscode/*", ["phase1", "kit"]),
            ("docs/PLAIN-WORDS.md", ["phase1", "v17", "kit"]), ("tools/pbik/tests/synth_sample/*", ["synth", "bind"]),
            ("tools/pbik/pbikit/synth*.py", ["synth", "bind", "v1135", "v1136", "v1137", "v1139", "v11315", "v11316",
-                                            "v11317", "v11318", "v11319", "v11320", "v11321", "v11322"]), ("tools/pbik/pbikit/packs.py", ["synth", "v1135", "v11317"]),
+                                            "v11317", "v11318", "v11319", "v11320", "v11321", "v11322", "v11323"]), ("tools/pbik/pbikit/packs.py", ["synth", "v1135", "v11317"]),
            ("tools/pbik/pbikit/daxeval.py", ["v1135", "v1136", "v1137", "v1139", "synth"]), ("tools/pbik/pbikit/enginedeps.*", ["v1137", "v1136", "v1139"]), ("tools/pbik/tests/test_v1135.py", ["v1135", "v1136"]),
            ("tools/pbik/tests/test_v1136.py", ["v1136", "v1137"]), ("tools/pbik/tests/test_v1137.py", ["v1137"]), ("tools/pbik/tests/test_v1139.py", ["v1139"]),
            ("tools/pbik/tests/synth_1139/*", ["v1139"]),
@@ -234,7 +241,7 @@ def run_suite(name, cmd):
     r = subprocess.run(cmd, cwd=KIT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
                        stdin=subprocess.DEVNULL)
     out = (r.stdout + r.stderr).strip().splitlines()
-    tail = [x for x in out if x.startswith(("Ran ", "OK", "FAILED", "ok ", "FAIL ")) or "case(s) unchanged" in x]
+    tail = [x for x in out if x.startswith(("Ran ", "OK", "FAILED", "ok ", "FAIL ")) or "case(s) pass" in x]
     sk = skips(out)
     lines = [f"{'ok  ' if r.returncode == 0 else 'FAIL'} {name:11} {time.time() - t:5.0f}s  {' | '.join(tail[-3:])}"]
     lines += [f"     skipped: {test} ({cls}): {why}" for test, cls, why in sk]

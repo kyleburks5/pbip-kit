@@ -1,0 +1,402 @@
+createOrReplace
+
+	database 'Made Up Subscriptions'
+		compatibilityLevel: 1604
+
+		model Model
+			culture: en-US
+
+			table Calendar
+				dataCategory: Time
+
+				column Date
+					dataType: dateTime
+					sourceColumn: Date
+					isKey
+					formatString: Short Date
+
+				column Year
+					dataType: int64
+					sourceColumn: Year
+					formatString: 0
+
+				column Month = DATE ( YEAR ( 'Calendar'[Date] ), MONTH ( 'Calendar'[Date] ), 1 )
+					dataType: dateTime
+					formatString: mmm yyyy
+
+				column 'Years Back' = YEAR ( MAX ( 'Calendar'[Date] ) ) - 'Calendar'[Year] + 1
+					dataType: int64
+					formatString: 0
+
+				partition Calendar = m
+					mode: import
+					source = let Source = Sql.Database("db.example.invalid", "made_up") in Source
+
+
+			table Plan
+
+				column 'Plan Key'
+					dataType: int64
+					sourceColumn: Plan Key
+					isHidden
+
+				column 'Plan Type'
+					dataType: string
+					sourceColumn: Plan Type
+
+				column Cohort
+					dataType: string
+					sourceColumn: Cohort
+
+				partition Plan = m
+					mode: import
+					source = let Source = Sql.Database("db.example.invalid", "made_up") in Source
+
+
+			table Region
+
+				column 'Region Key'
+					dataType: int64
+					sourceColumn: Region Key
+					isHidden
+
+				column Region
+					dataType: string
+					sourceColumn: Region
+
+				partition Region = m
+					mode: import
+					source = let Source = Sql.Database("db.example.invalid", "made_up") in Source
+
+
+			table Channel
+
+				column 'Channel Key'
+					dataType: int64
+					sourceColumn: Channel Key
+					isHidden
+
+				column Channel
+					dataType: string
+					sourceColumn: Channel
+
+				partition Channel = m
+					mode: import
+					source = let Source = Sql.Database("db.example.invalid", "made_up") in Source
+
+
+			table 'Payment Type'
+
+				column 'Payment Type Key'
+					dataType: int64
+					sourceColumn: Payment Type Key
+					isHidden
+
+				column 'Payment Type'
+					dataType: string
+					sourceColumn: Payment Type
+
+				partition 'Payment Type' = m
+					mode: import
+					source = let Source = Sql.Database("db.example.invalid", "made_up") in Source
+
+
+			table 'Sign-up Source'
+
+				column 'Sign-up Source Key'
+					dataType: int64
+					sourceColumn: Sign-up Source Key
+					isHidden
+
+				column 'Sign-up Source'
+					dataType: string
+					sourceColumn: Sign-up Source
+
+				partition 'Sign-up Source' = m
+					mode: import
+					source = let Source = Sql.Database("db.example.invalid", "made_up") in Source
+
+
+			table 'Box Size'
+
+				column 'Box Size Key'
+					dataType: int64
+					sourceColumn: Box Size Key
+					isHidden
+
+				column 'Box Size'
+					dataType: string
+					sourceColumn: Box Size
+
+				partition 'Box Size' = m
+					mode: import
+					source = let Source = Sql.Database("db.example.invalid", "made_up") in Source
+
+
+			table Renewals
+
+				column Date
+					dataType: dateTime
+					sourceColumn: Date
+					formatString: Short Date
+
+				column 'Plan Key'
+					dataType: int64
+					sourceColumn: Plan Key
+					isHidden
+
+				column 'Region Key'
+					dataType: int64
+					sourceColumn: Region Key
+					isHidden
+
+				column 'Channel Key'
+					dataType: int64
+					sourceColumn: Channel Key
+					isHidden
+
+				column 'Payment Type Key'
+					dataType: int64
+					sourceColumn: Payment Type Key
+					isHidden
+
+				column 'Sign-up Source Key'
+					dataType: int64
+					sourceColumn: Sign-up Source Key
+					isHidden
+
+				column 'Box Size Key'
+					dataType: int64
+					sourceColumn: Box Size Key
+					isHidden
+
+				column Outcome
+					dataType: string
+					sourceColumn: Outcome
+
+				measure 'Renewal Rate' = DIVIDE ( CALCULATE ( COUNTROWS ( 'Renewals' ), Renewals[Outcome] = "Renewed" ), COUNTROWS ( 'Renewals' ) )
+					formatString: 0.0%
+
+				measure 'Renewal Rate Change' = VAR _y = MAX ( 'Calendar'[Year] ) VAR _now = CALCULATE ( [Renewal Rate], ALL ( 'Calendar' ), 'Calendar'[Year] = _y ) VAR _was = CALCULATE ( [Renewal Rate], ALL ( 'Calendar' ), 'Calendar'[Year] = _y - 1 ) RETURN IF ( ISBLANK ( _was ) || ISBLANK ( _now ), BLANK (), _now - _was )
+					formatString: +0.0%;-0.0%;0.0%
+
+				measure 'Renewal Rate Benchmark' = 0.72
+					formatString: 0.0%
+
+				measure 'Renewal Rate 2021' = CALCULATE ( [Renewal Rate], ALL ( 'Calendar' ), 'Calendar'[Year] = 2021 )
+					formatString: 0.0%
+
+				measure 'Renewal Rate 2022' = CALCULATE ( [Renewal Rate], ALL ( 'Calendar' ), 'Calendar'[Year] = 2022 )
+					formatString: 0.0%
+
+				measure 'Renewal Rate 2023' = CALCULATE ( [Renewal Rate], ALL ( 'Calendar' ), 'Calendar'[Year] = 2023 )
+					formatString: 0.0%
+
+				measure 'Renewal Rate 2024' = CALCULATE ( [Renewal Rate], ALL ( 'Calendar' ), 'Calendar'[Year] = 2024 )
+					formatString: 0.0%
+
+				measure 'Renewal Rate 2025' = CALCULATE ( [Renewal Rate], ALL ( 'Calendar' ), 'Calendar'[Year] = 2025 )
+					formatString: 0.0%
+
+				measure 'Renewal Rate YoY' = VAR _was = [Renewal Rate 2024] RETURN IF ( ISBLANK ( _was ), BLANK (), [Renewal Rate 2025] - _was )
+					formatString: +0.0%;-0.0%;0.0%
+
+				partition Renewals = m
+					mode: import
+					source = let Source = Sql.Database("db.example.invalid", "made_up") in Source
+
+
+			relationship 00000000-0000-4000-8000-000000000001
+				fromColumn: Renewals.Date
+				toColumn: Calendar.Date
+
+			relationship 00000000-0000-4000-8000-000000000002
+				fromColumn: Renewals.'Plan Key'
+				toColumn: Plan.'Plan Key'
+
+			relationship 00000000-0000-4000-8000-000000000003
+				fromColumn: Renewals.'Region Key'
+				toColumn: Region.'Region Key'
+
+			relationship 00000000-0000-4000-8000-000000000004
+				fromColumn: Renewals.'Channel Key'
+				toColumn: Channel.'Channel Key'
+
+			relationship 00000000-0000-4000-8000-000000000005
+				fromColumn: Renewals.'Payment Type Key'
+				toColumn: 'Payment Type'.'Payment Type Key'
+
+			relationship 00000000-0000-4000-8000-000000000006
+				fromColumn: Renewals.'Sign-up Source Key'
+				toColumn: 'Sign-up Source'.'Sign-up Source Key'
+
+			relationship 00000000-0000-4000-8000-000000000007
+				fromColumn: Renewals.'Box Size Key'
+				toColumn: 'Box Size'.'Box Size Key'
+
+			table Deliveries
+
+				column Date
+					dataType: dateTime
+					sourceColumn: Date
+					formatString: Short Date
+
+				column 'Plan Key'
+					dataType: int64
+					sourceColumn: Plan Key
+					isHidden
+
+				column 'Region Key'
+					dataType: int64
+					sourceColumn: Region Key
+					isHidden
+
+				column 'Channel Key'
+					dataType: int64
+					sourceColumn: Channel Key
+					isHidden
+
+				column 'Payment Type Key'
+					dataType: int64
+					sourceColumn: Payment Type Key
+					isHidden
+
+				column 'Sign-up Source Key'
+					dataType: int64
+					sourceColumn: Sign-up Source Key
+					isHidden
+
+				column 'Box Size Key'
+					dataType: int64
+					sourceColumn: Box Size Key
+					isHidden
+
+				column 'On Time Flag'
+					dataType: int64
+					sourceColumn: On Time Flag
+
+				measure 'On-time Delivery' = DIVIDE ( CALCULATE ( COUNTROWS ( 'Deliveries' ), Deliveries[On Time Flag] = 1 ), COUNTROWS ( 'Deliveries' ) )
+					formatString: 0.0%
+
+				measure 'On-time Delivery Change' = VAR _y = MAX ( 'Calendar'[Year] ) VAR _now = CALCULATE ( [On-time Delivery], ALL ( 'Calendar' ), 'Calendar'[Year] = _y ) VAR _was = CALCULATE ( [On-time Delivery], ALL ( 'Calendar' ), 'Calendar'[Year] = _y - 1 ) RETURN IF ( ISBLANK ( _was ) || ISBLANK ( _now ), BLANK (), _now - _was )
+					formatString: +0.0%;-0.0%;0.0%
+
+				measure 'On-time Delivery Benchmark' = 0.78
+					formatString: 0.0%
+
+				partition Deliveries = m
+					mode: import
+					source = let Source = Sql.Database("db.example.invalid", "made_up") in Source
+
+
+			relationship 00000000-0000-4000-8000-000000000008
+				fromColumn: Deliveries.Date
+				toColumn: Calendar.Date
+
+			relationship 00000000-0000-4000-8000-000000000009
+				fromColumn: Deliveries.'Plan Key'
+				toColumn: Plan.'Plan Key'
+
+			relationship 00000000-0000-4000-8000-000000000010
+				fromColumn: Deliveries.'Region Key'
+				toColumn: Region.'Region Key'
+
+			relationship 00000000-0000-4000-8000-000000000011
+				fromColumn: Deliveries.'Channel Key'
+				toColumn: Channel.'Channel Key'
+
+			relationship 00000000-0000-4000-8000-000000000012
+				fromColumn: Deliveries.'Payment Type Key'
+				toColumn: 'Payment Type'.'Payment Type Key'
+
+			relationship 00000000-0000-4000-8000-000000000013
+				fromColumn: Deliveries.'Sign-up Source Key'
+				toColumn: 'Sign-up Source'.'Sign-up Source Key'
+
+			relationship 00000000-0000-4000-8000-000000000014
+				fromColumn: Deliveries.'Box Size Key'
+				toColumn: 'Box Size'.'Box Size Key'
+
+			table Tickets
+
+				column Date
+					dataType: dateTime
+					sourceColumn: Date
+					formatString: Short Date
+
+				column 'Plan Key'
+					dataType: int64
+					sourceColumn: Plan Key
+					isHidden
+
+				column 'Region Key'
+					dataType: int64
+					sourceColumn: Region Key
+					isHidden
+
+				column 'Channel Key'
+					dataType: int64
+					sourceColumn: Channel Key
+					isHidden
+
+				column 'Payment Type Key'
+					dataType: int64
+					sourceColumn: Payment Type Key
+					isHidden
+
+				column 'Sign-up Source Key'
+					dataType: int64
+					sourceColumn: Sign-up Source Key
+					isHidden
+
+				column 'Box Size Key'
+					dataType: int64
+					sourceColumn: Box Size Key
+					isHidden
+
+				column 'Solved In'
+					dataType: string
+					sourceColumn: Solved In
+
+				measure 'Tickets Solved in a Day' = DIVIDE ( CALCULATE ( COUNTROWS ( 'Tickets' ), Tickets[Solved In] = "One day" ), COUNTROWS ( 'Tickets' ) )
+					formatString: 0.0%
+
+				measure 'Tickets Solved in a Day Change' = VAR _y = MAX ( 'Calendar'[Year] ) VAR _now = CALCULATE ( [Tickets Solved in a Day], ALL ( 'Calendar' ), 'Calendar'[Year] = _y ) VAR _was = CALCULATE ( [Tickets Solved in a Day], ALL ( 'Calendar' ), 'Calendar'[Year] = _y - 1 ) RETURN IF ( ISBLANK ( _was ) || ISBLANK ( _now ), BLANK (), _now - _was )
+					formatString: +0.0%;-0.0%;0.0%
+
+				measure 'Tickets Solved in a Day Benchmark' = 0.7
+					formatString: 0.0%
+
+				partition Tickets = m
+					mode: import
+					source = let Source = Sql.Database("db.example.invalid", "made_up") in Source
+
+
+			relationship 00000000-0000-4000-8000-000000000015
+				fromColumn: Tickets.Date
+				toColumn: Calendar.Date
+
+			relationship 00000000-0000-4000-8000-000000000016
+				fromColumn: Tickets.'Plan Key'
+				toColumn: Plan.'Plan Key'
+
+			relationship 00000000-0000-4000-8000-000000000017
+				fromColumn: Tickets.'Region Key'
+				toColumn: Region.'Region Key'
+
+			relationship 00000000-0000-4000-8000-000000000018
+				fromColumn: Tickets.'Channel Key'
+				toColumn: Channel.'Channel Key'
+
+			relationship 00000000-0000-4000-8000-000000000019
+				fromColumn: Tickets.'Payment Type Key'
+				toColumn: 'Payment Type'.'Payment Type Key'
+
+			relationship 00000000-0000-4000-8000-000000000020
+				fromColumn: Tickets.'Sign-up Source Key'
+				toColumn: 'Sign-up Source'.'Sign-up Source Key'
+
+			relationship 00000000-0000-4000-8000-000000000021
+				fromColumn: Tickets.'Box Size Key'
+				toColumn: 'Box Size'.'Box Size Key'
+
