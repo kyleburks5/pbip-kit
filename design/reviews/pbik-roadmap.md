@@ -338,8 +338,38 @@ Gaps 1 and 20 shipped in batch 1; every other gap is listed below, in the order 
 | --- | --- | --- |
 | v1.12.0 | Batch studies (released) | Row 38 above |
 | v1.13 | Team capability | The kit used by a team: shared projects, hand-offs and review between people |
+| v1.13.23 | Fidelity | A wireframe is read as an exact design spec, the review and polish loop runs inside every build, made-up data fills the visuals |
+| v1.13.24 | Messages, setup, housekeeping | See "Next: v1.13.24" below |
+| v1.14.0 | Binding | See "Next: v1.14.0" below (the Fabric skills theme moves behind it) |
 | v1.14 | Fabric skills | Fabric and Power BI Service steps through the installed Fabric skills (publish, refresh, workspaces) |
 | v1.15 | Wireframe overhaul | The plan picture draws every part as it will look: UDF cards (U-7), kit visuals with their route tags, Deneb |
+
+### Next: v1.13.24 (messages, setup, housekeeping)
+
+- [ ] The name-map window says what matched: "All N tables and M fields match by exact name; no renames needed".
+- [ ] A clean diagnostic run (`--collect-all` with no problem) exits 0.
+- [ ] The number check covers slicers, and pages with an "Apply all slicers" button.
+- [ ] A measure that needs a selection is checked with one, not reported as blank.
+- [ ] Find out why the first open takes so long on a large model (about 166 seconds seen).
+- [ ] KF-20, KF-25, KF-26 and KF-27; for KF-27 the kit warns when the production script is old.
+- [ ] The setup check compares each person's Desktop version with the project's target.
+- [ ] Refresh the schema list, including Desktop 2.157.
+- [ ] `pbik desktop observe` never writes into a core file.
+- [ ] One step to start a project: works in the current folder even when a script and a wireframe are already in it,
+      and asks for the data class in plain words.
+- [ ] The approval window's summary and its dropdowns always agree.
+
+### Next: v1.14.0 (binding)
+
+- [ ] The live name map matches exact names only.
+- [ ] No formula is ever written from a name (KF-28).
+- [ ] An evidence catalog for each field and measure, including how existing reports on the same model use it.
+- [ ] Measures that mean the same thing are grouped.
+- [ ] Evidence matching says sure, likely or guess for each field.
+- [ ] At most three questions, the ones that matter most, each with a recommended answer.
+- [ ] An answer library and a glossary per model, so a question is asked once.
+- [ ] A plan picture before building: boxes with titles, types and fields, coloured by confidence.
+- [ ] A blind build gets a field score and a number score, with "learn from existing reports" scored both off and on.
 
 ## UDF toolbelt: Desktop checks (Study 2, UDF KPI card library, 2026-11-15)
 
@@ -390,3 +420,7 @@ Priority: KF-4 first (a model that passes the check must open in Desktop), then 
 | KF-22 | 2026-12-14, the independent review of v1.13.21 | **The renamer keeps a decimal typed without its leading zero (not built).** `.25` in a formula is read as a dot and the whole number 25, which is small enough to be kept, so the real value stays in the name-free copy and the copy's own check calls it clean (`.0042` is replaced, but read as 42, so its size is lost). Fix the number pattern in synthtwin.py (`TOKEN`) to take a leading dot, with a test that `.25` is replaced and a leaked `.25` is caught. With it: the check should also compare whole numbers typed into table rows (they are replaced, but one left behind isn't noticed). Until then, search a copy for such decimals before it leaves the computer. **Built in v1.13.22 (the leading dot)**: `TOKEN` takes `.25`; it is replaced, keeps its size, and a leaked one is caught. Whole numbers left in typed-in rows are still not compared. |
 | KF-23 | 2026-12-14, the independent review of v1.13.21 | **A table loaded in a way the kit can't make is never named (not built).** For an unsupported table source (an entity table, for example) collect-all says the table is "named in the list on this computer", but the problem carries no name: with nothing else wrong no list is written, and otherwise the list leaves that table out. The real run stops at the pre-check without naming it either. Give the pre-check's problems their table names (`where`), so they reach the names file and the fixture, never the report. **Built in v1.13.22**: the pre-check gives each such table its own problem with its name in the list on this computer, never the report. |
 | KF-24 | 2026-12-14, the independent review of v1.13.21 | **A count column summed directly on a visual is still offered as a date part (not built).** `Sum(Table[Count])` in the layout counts as "shown", so the approval window asks about it; leaving it as is does no harm. An aggregated column in the layout is only added up: leave it out, unless it is also shown or grouped somewhere. Also seen: a sort column worked out from its label through a measure passes the checks before Desktop opens (a direct formula is caught); follow measures there too. What Desktop does with that one wasn't tested. **Built in v1.13.22 (the summed column)**: a column only added up on a visual (`Sum(...)`, `Count(...)`, `Percentile(...)`) is no longer offered as a date part unless shown or grouped elsewhere. The sort column worked out through a measure stays open. |
+| KF-25 | 2026-12-14, the independent review of v1.13.22 | **The go-live check calls a missing column a "measure" (small; not built).** When a column that only a report-level measure reads (`SUM ( Orders[Rebate] )`) is missing from the production model, the message says "measure Orders[Rebate]". The switch is still blocked, so nothing goes wrong; only the word is. In `bind.production_check`, a table-qualified name a report measure reads that is neither a column nor a measure in production should be said as what the report's own model has it as (column or measure), with a test. |
+| KF-26 | 2026-12-14, the independent review of v1.13.22 | **An invalid layout shows only "the report stage didn't finish" (small; not built).** When the build refuses the whole layout rather than one visual (for example one visual in two groups), `pbik synth run` stops with "the report stage didn't finish (it ended the program)" and no reason: the build's own message is lost. Say the build's reason in the stop report (names only in the list on this computer). This was already the case before v1.13.22. |
+| KF-27 | 2026-12-14, the independent review of v1.13.22 | **A production copy is reused with no check of its age (small; not built).** Once a copy of the production model's definition is given, every later go-live check reads it again, however old it is. Say when it was given and how old its file is before the switch, and ask for a fresh copy past an agreed age (to settle: how old is too old). |
+| KF-28 | 2026-12-14, the independent review of v1.13.22 | **A kit-written measure's formula is guessed from its name alone (not built; with the binding-accuracy release).** A wireframe measure called "Total Rebate", with no model measure and no formula from the plan, becomes `SUM ( Orders[Rebate] )` because the name says "Total" and one column is called Rebate. That is a guess: the person's real measure may filter, exclude or use another column. Instead, ask in the approval window (give a formula, or pick a model measure), or list it as missing; write a formula only when the plan gives one (`kitMeasures`). |
