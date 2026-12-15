@@ -32,7 +32,7 @@ import random
 import re
 import time
 
-from . import names as N
+from . import names as N, synthfit as SF
 
 # ---------------------------------------------------------------- the hard rules (a release changes them)
 CEILING = 10_000            # rule 1: no made-up table above this many rows (except those the script fixes, rule 2)
@@ -42,7 +42,7 @@ DIM_ROWS = 24               # a dimension's rows to start from (small)
 VALUE_DOMAIN = 6            # distinct values of a plain text or whole-number attribute
 SLICER_MAX_VALUES = 60      # without a layout, a one-side column with at most this many values counts as a slicer field
 SHRINK_ROUNDS = 4           # rule (e): bounded retries when a DAX table is over the ceiling
-DATE_YEARS = 3              # the made-up date range: whole years, ending with last year
+DATE_YEARS = 5              # the made-up date range: whole years, ending with last year
 LOCAL_BUILD_LIMIT = 2_000_000   # an estimate above this is shrunk before the engine builds anything (a safety check)
 
 TYPED, QUERY, CALC, MEASURES, GROUP = "typed-in", "query-loaded", "calculated", "measure-only", "calculation group"
@@ -328,20 +328,16 @@ def value_kind(typ, fmt):
     return typ
 
 
-def plain_values(r, typ, fmt, n, domain, dates, label):
+def plain_values(r, typ, fmt, n, domain, dates, label, whole=False):
     """n values of a column that is neither a key nor a foreign key, of its type and format."""
     vk = value_kind(typ, fmt)
     if typ == "string":
-        filler = re.compile(rf"{re.escape(label)} \d+")
-        lits = [v for v in domain if not filler.fullmatch(str(v))]
-        fill = [f"{label} {k}" for k in range(1, VALUE_DOMAIN + 1) if f"{label} {k}" not in lits]
-        if not lits:
-            pool = list(domain) or fill
-            return [pool[k % len(pool)] if k < len(pool) else r.choice(pool) for k in range(n)]
-        return mixed(r, lits, fill, n)
+        if domain:                                        # v1.13.23: real labels are never mixed with "Value 3"
+            return SF.labelled(list(domain), n, r, whole)
+        return SF.skewed([f"{label} {k}" for k in range(1, VALUE_DOMAIN + 1)], n, r, 1)
     if typ == "boolean":
-        base = [True, False]
-        return [base[k % 2] if k < 2 else r.random() < 0.5 for k in range(n)]
+        yes = 0.3 if list(domain) == [False] else 0.7     # v1.13.23: uneven, as a real flag is
+        return [k == 0 if k < 2 else r.random() < yes for k in range(n)]
     if typ == "dateTime":
         days = [dates[r.randrange(len(dates))] for _ in range(n)]
         if SHOWS_TIME.search(fmt or ""):              # v1.13.17: a format that shows the time gets times of day
@@ -351,6 +347,8 @@ def plain_values(r, typ, fmt, n, domain, dates, label):
         pool = [v for v in domain if isinstance(v, int) and not isinstance(v, bool)]
         if pool and len(pool) >= VALUE_DOMAIN:
             return [pool[k % len(pool)] if k < len(pool) else r.choice(pool) for k in range(n)]
+        if pool and set(pool) <= {0, 1}:                  # v1.13.23: only compared with 0 and 1: a flag
+            return SF.spread(pool, [x for x in (0, 1) if x not in pool], n, r)
         if pool:                                          # v1.13.17: the formula's values beside others
             return mixed(r, pool, [k for k in range(1, VALUE_DOMAIN * 3 + 1) if k not in pool], n)
         return [r.randint(1, VALUE_DOMAIN * 3) for _ in range(n)]
@@ -431,32 +429,35 @@ def convert_key(v, typ):
     return v
 
 
+def year_columns(c, kinds, ones, many, picked, dates):
+    """v1.13.23 (C2): {date table: [whole-number columns]} whose picked or compared values are all years of the date
+    range: they hold the year of their row's date, so the pick finds rows. Decided by the values, never the name."""
+    years = {d.year for d in dates}
+    out = {}
+    for (t, x), vs in picked.items():
+        if kinds.get(t) != QUERY or t not in c["tables"] or x in ones.get(t, ()) or x in many.get(t, {}):
+            continue
+        col = c["tables"][t]["columns"].get(x) or {}
+        vs = [fits(v, "int64") for v in vs]
+        if col.get("type") == "int64" and not col.get("expression") and vs and set(vs) <= years:
+            try:
+                if date_key(c, t, ones.get(t, [])):
+                    out.setdefault(t, []).append(x)
+            except Stop:
+                continue
+    return out
+
+
 def date_list(g):
     a, b = g["dateRange"]
     a, b = dt.date.fromisoformat(a), dt.date.fromisoformat(b)
     return [dt.datetime(a.year, a.month, a.day) + dt.timedelta(days=k) for k in range((b - a).days + 1)]
 
 
-def default_range(c, today=None):
-    """Whole years: the last DATE_YEARS years before this one, widened to the years the formulas write as dates
-    (DATE ( 2023, 1, 1 ), GENERATESERIES ( 2019, 2024 )). Never from a column's name."""
-    from . import tmdl
-    today = today or dt.date.today()
-    hi = today.year - 1
-    lo = hi - DATE_YEARS + 1
-    for tb in c["tables"].values():
-        exprs = [e.get("expression") for e in (tb.get("measures") or {}).values()] + [tb.get("expression")]
-        for expr in exprs:
-            code = tmdl.strip_dax(expr or "")[0]
-            ys = [int(m.group(1)) for m in re.finditer(r"\bDATE\s*\(\s*(\d{4})\s*,", code, re.I)]
-            for m in re.finditer(r"\bGENERATESERIES\s*\(\s*(\d{4})\s*,\s*(\d{4})", code, re.I):
-                ys += [int(m.group(1)), int(m.group(2))]
-            for y in ys:
-                if 1990 <= y <= today.year + 1:
-                    lo, hi = min(lo, y), max(hi, y)
-    if (hi - lo + 1) * 366 > CEILING:                   # a date table of the range stays under the ceiling
-        lo = hi - CEILING // 366 + 1
-    return [f"{lo}-01-01", f"{hi}-12-31"]
+def default_range(c, today=None, layout=None):
+    """v1.13.23: whole years, by the one rule both made-up routes use (synthfit.date_range): the years the report shows,
+    else the kit's one default (synthvalues.default_range), widened to the years the formulas name."""
+    return SF.date_range(c, None, layout, today)[0]
 
 
 def date_key(c, t, one_cols):
@@ -598,6 +599,7 @@ def slicer_fields(c, layout=None):
             continue
         for refs in (v.get("bindings") or v.get("fields") or {}).values():
             for ref in refs if isinstance(refs, list) else [refs]:
+                ref = ref.get("field") if isinstance(ref, dict) else ref
                 if isinstance(ref, str) and "[" in ref and not ref.startswith("["):
                     t, x = split_field(ref)
                     t = t[1:-1].replace("''", "'") if t.startswith("'") and t.endswith("'") else t
@@ -605,6 +607,20 @@ def slicer_fields(c, layout=None):
                     if t in c["tables"]:
                         out.append((t, N.find(c["tables"][t]["columns"], x) or x))
     return list(dict.fromkeys(out))
+
+
+def spread_keys(c, joined, pool, n, r):
+    """v1.13.23 (C3): a foreign key's rows by uneven shares (every key kept above the floor); a date table's keys stay
+    even, so every day and month has rows."""
+    for tt, _ in joined:
+        try:
+            if date_key(c, tt, one_sides(c).get(tt, [])):
+                return cyclic(pool, n, r)
+        except Stop:
+            return cyclic(pool, n, r)
+    if pool and isinstance(pool[0], (dt.date, dt.datetime)):
+        return cyclic(pool, n, r)
+    return SF.skewed(pool, n, r, FLOOR_REPEATS)
 
 
 def make_table(c, g, t, kinds, vals, n, lits, dates, seed, digits=(), drawn=None, empty=()):
@@ -644,7 +660,7 @@ def make_table(c, g, t, kinds, vals, n, lits, dates, seed, digits=(), drawn=None
                            "never matches a code with letters), or to tables with no key in common", f"{t}[{x}]",
                            {"tables": [{"kind": QUERY, "key type": typ, "one side": kinds.get(tt), "its key type":
                                         _typ(c, tt, tc)} for tt, tc in many[x]]})
-            out[x] = cyclic(pool, n, r)
+            out[x] = spread_keys(c, many[x], pool, n, r)
             if typ == "dateTime" and shaped_dates(g, t, x):   # v1.13.17: the plan's shape, on the one side's dates
                 from . import synthgen as G
                 have = {(k.year, k.month, k.day): k for k in pool if isinstance(k, (dt.date, dt.datetime))}
@@ -660,16 +676,23 @@ def make_table(c, g, t, kinds, vals, n, lits, dates, seed, digits=(), drawn=None
                            "match (a whole number never matches a code with letters)", f"{t}[{x}]",
                            {"tables": [{"kind": QUERY, "key type": typ, "one side": kinds.get(tt),
                                         "its key type": _typ(c, tt, tc)}]})
-            out[x] = cyclic(pool, n, r)
+            out[x] = spread_keys(c, [(tt, tc)], pool, n, r)
         elif (t, x) in digits:
-            pool = list(dict.fromkeys(list(lits.get((t, x), ())) + [str(k) for k in range(1, VALUE_DOMAIN + 1)]))
+            pool = list(dict.fromkeys([str(v) for v in lits.get((t, x), ())] + [str(k) for k in range(1, VALUE_DOMAIN + 1)]))
             out[x] = [pool[k] if k < len(pool) else r.choice(pool) for k in range(n)]
         elif typ == "dateTime" and shaped_dates(g, t, x):     # v1.13.17: the plan's trend / month-end setting
             from . import synthgen as G
             out[x] = [dt.datetime(d.year, d.month, d.day) for d in
                       G.fact_dates(r, g, (g.get("hints") or {}).get(t) or {}, n, x)]
         else:
-            out[x] = plain_values(r, typ, fmt_of(col), n, lits.get((t, x), ()), dates, "Value")
+            e = (g.get("expect") or {}).get((t, x))       # v1.13.23 (C4): the range a visual declares
+            out[x] = SF.in_range(e, typ, n, r, dates) if e else None
+            if out[x] is None:
+                out[x] = plain_values(r, typ, fmt_of(col), n, lits.get((t, x), ()), dates, "Value",
+                                      x in (((g.get("hints") or {}).get(t) or {}).get("values") or {}))
+    for x in (g.get("yearColumns") or {}).get(t, ()):    # v1.13.23: a number beside the date the report picks years in
+        if dkey and x in out:
+            out[x] = [d.year for d in out[dkey]]
     for x, col in cols.items():                         # sort-by columns: one sort value per value, as a real label
         # has (the kit's own made-up rows only: Desktop also accepts a repeated label, so typed-in rows stay as written)
         sb = N.find(cols, col.get("sortBy") or "")
@@ -865,7 +888,7 @@ def base_rows(c, kinds, t, ones, many):
 
 
 def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=None, today=None, override=None,
-          extra=None, hints=None, rows_per_year=None):
+          extra=None, hints=None, rows_per_year=None, expect=None):
     """Run steps (a) to (e). Returns (vals, plan). `collect` (a list) turns stops into problems: each is recorded and
     its table is left empty (v1.13.21: never a placeholder row; plan.stand_ins names them), so later tables still
     build (collect-all, diagnostic only).
@@ -888,8 +911,10 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
     for t, tb in c["tables"].items():                 # v1.13.19: collect-all, a source the kit can't make
         if tb.get("notMade"):
             plan.stand_ins[t] = tb["notMade"]
-    g = {"slice": whole_slice(c), "seed": seed, "dateRange": date_range or default_range(c, today),
+    g = {"slice": whole_slice(c), "seed": seed, "dateRange": date_range or default_range(c, today, layout),
          "plannedMeasures": {}, "hints": dict(hints or {})}
+    g["expect"], expect_said = SF.expected(c, layout) if expect is None else expect
+    extra = {**SF.needed(c, {}, layout), **(extra or {})} if layout else extra
     dates = date_list(g)
     lits = {}
     for k, vs in literal_domains(c).items():          # v1.13.17: only values that fit the column's type (a word a
@@ -907,16 +932,15 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
         fresh = k not in lits
         dom = lits.setdefault(k, [])
         dom += [v for v in vs if v not in dom]
-        if fresh and typ == "string":                 # beside the column's usual values, never instead of them
-            dom += [f"Value {i}" for i in range(1, VALUE_DOMAIN + 1) if f"Value {i}" not in dom]
-        elif fresh and typ == "int64":
-            dom += [i for i in range(1, VALUE_DOMAIN * 3 + 1) if i not in dom]
+        if fresh and typ == "int64" and not set(dom) <= {0, 1}:   # beside the column's usual values (v1.13.23: a
+            dom += [i for i in range(1, VALUE_DOMAIN * 3 + 1) if i not in dom]   # text column gets one real word more)
     digits = number_texts(c)
     for k in digits & set(lits):                      # v1.13.21: a text code joined to a whole number: a word a formula
         lits[k] = [v for v in lits[k] if DIGITS.fullmatch(str(v))]   # compares it with can never match, so it stays out
         if not lits[k]:
             del lits[k]
     ones, many = one_sides(c), many_sides(c)
+    g["yearColumns"] = year_columns(c, kinds, ones, many, {**literal_domains(c), **(extra or {})}, dates)
     typed = {}
     for t in c["tables"]:                            # typed-in rows first: a one side must hold every key they use
         if kinds[t] == TYPED:
@@ -958,7 +982,8 @@ def build(c, source, layout=None, seed=1, date_range=None, engine=None, collect=
     slicers = slicer_fields(c, layout)
     maps = {t: m for t in c["tables"] if (m := map_of(c, kinds, t, ones, many))}
     plan.maps = maps
-    plan.said = [f"{t}: a map (no numbers or dates of its own, no measure counts it): {MAP_ROWS_PER_KEY} made-up rows "
+    plan.said = expect_said + [f"{t}[{x}] holds the year of its row's date: the report or a formula picks years in it"
+                               for t, xs in g["yearColumns"].items() for x in xs] + [f"{t}: a map (no numbers or dates of its own, no measure counts it): {MAP_ROWS_PER_KEY} made-up rows "
                  f"per {m} key, not a fact's rows" for t, m in maps.items()]
     for round_ in range(SHRINK_ROUNDS + 1):
         t1 = time.time()

@@ -315,12 +315,26 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         c = ctx.get("c")
 
         # ---------------------------------------------------------------- build
+        def fitted(cm):
+            """v1.13.23 (C1, C2): the project's own made-up-data settings (generate.json), the years the report shows
+            and every value its filters, slicers and own measures name."""
+            from . import synthfit as SF
+            g = S.read_json(S.specs(root) / "generate.json") or {}
+            rng_, ctx["years_why"] = SF.date_range(cm, g, lay, today)
+            exprs = [("report measure " + m, e.get("expression")) for m, e in
+                     (S.report_measures(root, lay, cm) if lay else {}).items() if isinstance(e, dict) and e.get("expression")]
+            ctx["need"] = SF.needed(cm, g, lay, exprs)
+            return {"seed": g.get("seed", 1), "date_range": rng_, "extra": ctx["need"], "hints": g.get("hints"),
+                    "rows_per_year": g.get("rowsPerYear")}
+
         def build():
             cm = S.cut(c, ctx["slice"])
             collect = [] if collect_all else None
             if collect_all:                              # v1.13.19: a column with no type gets a labelled stand-in
                 ctx["stand_in_cols"] = SP.stand_in_types(cm)   # type (its problem is the precheck's own)
-            vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine, collect=collect)
+            vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine, collect=collect, **fitted(cm))
+            res["lines"] += [f"Made-up years: {plan.g['dateRange'][0][:4]} to {plan.g['dateRange'][1][:4]} ({ctx['years_why']})."]
+            res["lines"] += list(getattr(plan, "said", None) or [])
             if collect_all:
                 res["problems"] += [dict(ST._plain(p), stage="build", where=p.where) for p in _dedupe(collect)
                                     if p.kind != "unsupported table source"]    # the precheck's own problem
@@ -383,7 +397,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                 collect = [] if collect_all else None
                 if collect_all:
                     SP.stand_in_types(cm)
-                vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine, collect=collect)
+                vals, plan = SP.build(cm, str(source), layout=lay, today=today, engine=engine, collect=collect, **fitted(cm))
                 inv = IV.check(cm, vals, plan)
                 known_ = {(_kind_of(p), _where_of(p)) for p in res["problems"]}   # v1.13.21: what only the picks'
                 found = [p for p in _dedupe(collect or []) if (p.kind, p.where) not in known_]    # build found is
@@ -400,6 +414,23 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             stage("date picks", date_picks)
         else:
             skip("date picks", "the build made no rows to fill")
+
+        # ---------------------------------------------------------------- bindings on the made-up rows (v1.13.23)
+        def bindings():
+            from . import synthfit as SF
+            for ln in SF.missing(ctx.get("need") or {}, ctx["vals"], ctx["cm"]):
+                res["lines"].append("Not in the made-up data: " + ln + ".")
+            try:
+                found = SF.binding_warnings(ctx["cm"], ctx["plan"].g, ctx["vals"], lay)
+            except Exception as e:                       # noqa: BLE001  a check that can't run says so, never stops
+                return f"couldn't check the bindings ({type(e).__name__})"
+            res["bindings"] = found
+            res["lines"] += ["Check the binding: " + w["line"] + "." for w in found]
+            return f"{len(found)} binding(s) to look at" if found else "every binding responds"
+        if "vals" in ctx and lay:
+            stage("binding check", bindings)
+        else:
+            skip("binding check", "no layout given" if not lay else "the build made no rows to check")
 
         # ---------------------------------------------------------------- write
         def write():
@@ -1131,6 +1162,7 @@ def _slicer_checks(query, root, c, layout):
                         for k, mm in enumerate(dep):
                             exprs.append(f'"a{k}", {mm} + 0')
                             exprs.append(f'"b{k}", CALCULATE ( {mm}, TOPN ( 1, VALUES ( {col} ), {col}, {order} ) ) + 0')
+                    ref = ref.get("field") if isinstance(ref, dict) else ref     # v1.13.23: with its own heading
                         try:
                             row = query(root, "EVALUATE ROW ( " + ", ".join(exprs) + " )")[0]
                         except RuntimeError:
@@ -1141,6 +1173,7 @@ def _slicer_checks(query, root, c, layout):
                             break
                     if changed:
                         continue
+                    ref = ref.get("field") if isinstance(ref, dict) else ref
                     if not asked:
                         why(WHY_ERROR)
                     else:

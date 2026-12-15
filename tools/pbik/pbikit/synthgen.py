@@ -12,7 +12,7 @@ grows to 3 x its lookup's rows (the slicer floor). Hints (`rows`, `rowsPerYear`,
 import datetime as dt, hashlib, json, pathlib, random, re, uuid
 
 from . import dataclass_ as DC, names as N, tmdl
-from . import synthvalues as SV, synthload as SL, synthprops as P
+from . import synthfit as SF, synthvalues as SV, synthload as SL, synthprops as P
 from .synth import ContractError, HardErrors, content_hash, load_contract, read_json, specs, split_field
 
 DAX_TYPE = {"int64": "INTEGER", "double": "DOUBLE", "decimal": "CURRENCY", "string": "STRING", "boolean": "BOOLEAN",
@@ -319,7 +319,9 @@ def generate_values(c, g, root=None):
     try:                                             # that stops, so the others still build)
         vals, plan = SP.build(sub, str(src) if src else None, seed=g.get("seed", 1), date_range=whole_years(g),
                               extra=plan_values(sub, g), hints=g.get("hints"), rows_per_year=g.get("rowsPerYear"),
-                              override=auto_facts(sub, g), collect=stops)
+                              override=auto_facts(sub, g), collect=stops,
+                              expect=SF.expected(sub, {"visuals": [{"id": k, "expect": e} for k, e in
+                                                                   (g.get("expect") or {}).items()]}))
     except SP.Stop as e:                             # a stop before any table is made (tables in a circle)
         stops.append(e)
         vals, plan = None, None

@@ -1165,7 +1165,7 @@ def layout_filter_values(c, layout):
         t, col = split_field(f.get("field") or "")
         t = tmdl.unquote(t.strip()) if t else t
         vals = f.get("values") if isinstance(f.get("values"), list) else             [f.get("value")] if "value" in f else []
-        vals = [x for x in vals if isinstance(x, str) and x]
+        vals = [x for x in vals if isinstance(x, (str, int, float)) and not isinstance(x, bool) and x != ""]
         tt = N.find(c["tables"], t or "") if t else None
         cc = N.find(c["tables"][tt].get("columns") or {}, col) if tt else None
         if not vals or not cc:
@@ -1728,6 +1728,13 @@ def slice_(root, layout_path):
         g["filterValues"] = fv
     else:
         g.pop("filterValues", None)
+    from . import synthfit as SF                     # v1.13.23: the years the report shows, the ranges it declares
+    for k, v in (("shownYears", sorted(SF.shown_years(lay))),
+                 ("expect", {x.get("id"): x["expect"] for x in lay.get("visuals") or [] if x.get("expect")})):
+        if v:
+            g[k] = v
+        else:
+            g.pop(k, None)
     said = SV.fit_dates(c, g)                        # v1.13.5: real years; the model's own calendar's dates
     if said:
         g.setdefault("notes", [])

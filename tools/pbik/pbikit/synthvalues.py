@@ -158,7 +158,7 @@ def fixed_calendar(expr):
 
 
 def default_range(today=None):
-    """The last five years, to the end of last month: real years, the latest one still running."""
+    """The kit's ONE default range (v1.13.23; both made-up routes): the last five years, to the end of last month: real years, the latest one still running."""
     today = today or dt.date.today()
     end = dt.date(today.year, today.month, 1) - dt.timedelta(days=1)
     return [dt.date(end.year - 4, 1, 1).isoformat(), end.isoformat()]
@@ -201,6 +201,11 @@ def fit_dates(c, g, today=None):
     cur = g.get("dateRange") or default_range(today)
     a, b = (dt.date.fromisoformat(x) for x in cur)
     years = literal_years(exprs, today)
+    shown = [y for y in g.get("shownYears") or [] if y <= (today or dt.date.today()).year + 1]   # v1.13.23: the years
+    if len(shown) > 1:                                                          # the report's own headings name
+        a, b = dt.date(min(shown), 1, 1), dt.date(max(shown), 12, 31)
+    elif shown:
+        years = years | set(shown)
     if years:
         lo, hi = min(years), max(years)
         lo = max(lo, b.year - 9)
