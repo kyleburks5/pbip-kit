@@ -2152,6 +2152,10 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         cv_errors += [f"{v['id']}: project.json routes.html is false (HTML Content blocked here); give it a native, SVG "
                       "or Deneb visual" for v in visuals if HC.is_html_content(v.get("type")) or
                       (v.get("build") or {}).get("method") in ("html", "html-measure")]
+    from . import leftovers as LO
+    rec_ = LO.Record(map_path, rep.path)
+    ctx.filter_button = any("actionButtonSection" in f.read_text(encoding="utf-8", errors="ignore") for f in
+                            (rep.path / "StaticResources" / "SharedResources" / "BaseThemes").glob("*.json"))
     dn_errors = dn_errors + cv_errors
     if dn_errors:
         for e in dn_errors:
@@ -2578,7 +2582,7 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
                 fail(f"page {key}: bookmark {b.get('name')!r}: {e}")
             if b["_select"] or b["_sort"]:
                 ctx.unverified.add("data-bookmarks")
-    bm_owned = BM.write(rep, layout, page_ids, vnames, {v["id"]: v["type"] for v in visuals}, old_map, prune, log)
+    bm_owned = BM.write(rep, layout, page_ids, vnames, {v["id"]: v["type"] for v in visuals}, old_map, prune, log, rec_.mine)
 
     # prune
     removed = []
@@ -2588,7 +2592,7 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         folder = rep.defn / "pages" / rec.get("name", "")
         if not rec.get("name") or not folder.is_dir():
             continue
-        if not prune:
+        if not prune and not rec_.mine(folder):
             log.append(f"page {key} ({rec.get('displayName')}) is not in layout.json (kept; --prune removes it)")
             pages_kept[key] = rec
             continue
@@ -2606,7 +2610,7 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         for vf in sorted((folder / "visuals").glob("*")):
             m = ID_RE.match(vf.name)
             if m and m.group(1) not in keep_ids:
-                if prune:
+                if prune or rec_.mine(vf):
                     shutil.rmtree(vf)
                     removed.append(vf.name)
                 else:
@@ -2639,6 +2643,10 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         out_map["mobile"] = mobile_owned
     orders = sorted(([f"page:{k}" for k, sp in pages_spec.items() if sp.get("filterOrder")] +
                      [v["id"] for v in visuals if v.get("filterOrder")] +
+    gone_refs, ref_lines = LO.dangling(rep, ID_RE)
+    removed += gone_refs
+    log += ref_lines + LO.bookmark_lines(rep, set(bm_owned["bookmarks"]))
+
                      (["report"] if (layout.get("report") or {}).get("filterOrder") else [])))
     if orders:
         out_map["filterOrders"] = orders
@@ -2674,6 +2682,9 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
             print(f"{len(rep.changed)} file(s) written:")
             for c in rep.changed:
                 print(f"  {c}")
+    rec_.save([p for p in [rep.defn / "bookmarks" / f"{x}.bookmark.json" for x in bm_owned["bookmarks"]]] +
+              [p for k in pages_spec for p in (rep.defn / "pages" / page_ids[k]).rglob("*.json")
+               if p.parent.parent.name != "visuals" or (ID_RE.match(p.parent.name) and ID_RE.match(p.parent.name).group(1) in keep_ids)])
         else:
             print("No changes: the report already matches layout.json.")
     return rep.changed, removed

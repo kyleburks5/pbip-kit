@@ -283,9 +283,7 @@ class PbikTests(unittest.TestCase):
         L["pages"]["P1"]["bookmarks"] = [b for b in L["pages"]["P1"]["bookmarks"] if b["name"] != "cleared"]
         lay.write_text(json.dumps(L), encoding="utf-8")
         f = rep / "definition" / "bookmarks" / f"{bookmark_id('P1', 'cleared')}.bookmark.json"
-        self.assertIn("kept; --prune removes it", pbik("build", rep, lay).stdout)
-        self.assertTrue(f.exists())
-        pbik("build", rep, lay, "--prune")
+        self.assertIn("removed (the kit's own, unchanged since)", pbik("build", rep, lay).stdout)    # v1.13.23 (A9)
         self.assertFalse(f.exists())
         meta = json.loads((rep / "definition" / "bookmarks" / "bookmarks.json").read_text(encoding="utf-8"))
         self.assertNotIn({"name": bookmark_id("P1", "cleared")}, meta["items"])
@@ -1035,9 +1033,13 @@ class PbikTests(unittest.TestCase):
         d = json.loads(lay.read_text(encoding="utf-8"))
         d["visuals"] = [v for v in d["visuals"] if v["id"] != "P1-V07"]
         d["retired"] = ["P1-V07"]
+        vf = next(rep.glob("definition/pages/*/visuals/P1-V07_*/visual.json"))     # v1.13.23 (A9): changed since the
+        vj = json.loads(vf.read_text(encoding="utf-8"))                            # kit wrote it, so kept and said
+        vj["position"]["x"] += 7
+        vf.write_text(json.dumps(vj), encoding="utf-8")
         lay.write_text(json.dumps(d, indent=2), encoding="utf-8")
         r = pbik("build", rep, lay)
-        self.assertIn("kept; --prune removes it", r.stdout)
+        self.assertIn("--prune removes it", r.stdout)
         self.assertTrue(list(rep.glob("definition/pages/*/visuals/P1-V07_*")))
         pbik("build", rep, lay, "--prune")
         self.assertFalse(list(rep.glob("definition/pages/*/visuals/P1-V07_*")))
@@ -2486,10 +2488,7 @@ class PbikTests(unittest.TestCase):
                     v.pop("action")
         self._relayout(lf, drop)
         r = pbik("build", rep, lf)
-        self.assertIn("page P2 (pbik stock) is not in layout.json (kept; --prune removes it)", r.stdout)
-        self.assertTrue(Report(rep).page_by("pbik stock"))
-        r = pbik("build", rep, lf, "--prune")
-        self.assertIn("removed page pbik stock", r.stdout)
+        self.assertIn("removed page pbik stock", r.stdout)                  # v1.13.23 (A9): its own, unchanged since
         self.assertIsNone(Report(rep).page_by("pbik stock"))
         meta = json.loads((rep / "definition" / "pages" / "pages.json").read_text(encoding="utf-8"))
         self.assertNotIn(p2[0], meta["pageOrder"])

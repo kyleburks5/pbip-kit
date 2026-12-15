@@ -163,7 +163,7 @@ def bookmark_doc(rep, b, page_name, vnames, vtypes):
                                  "sections": {page_name: section}}}
 
 
-def write(rep, layout, page_ids, vnames, vtypes, old_map, prune, log):
+def write(rep, layout, page_ids, vnames, vtypes, old_map, prune, log, mine=None):
     """Write the layout's bookmarks and groups; return the ID-map entry {"bookmarks": [...], "groups": [...]}."""
     bdir = rep.defn / "bookmarks"
     wanted, groups = [], []
@@ -202,18 +202,24 @@ def write(rep, layout, page_ids, vnames, vtypes, old_map, prune, log):
     moved_b = set(moved) & (old_b | all_wanted)       # pbik's own, still listed as pbik's (never Desktop's)
     gone_b = (old_b - set(want_ids) - set(moved))
     gone_g = (old_g - {g["name"] for g in groups})
-    if gone_b or gone_g:
-        if prune:
-            for bid in sorted(gone_b):
+    cleared = set(gone_b) if prune else {b for b in gone_b if mine and mine(bdir / f"{b}.bookmark.json")}
+    if gone_b or gone_g:                          # v1.13.23: the kit's own, unchanged since it wrote it, goes
+        if cleared:
+            for bid in sorted(cleared):
                 f = bdir / f"{bid}.bookmark.json"
                 if f.exists():
                     f.unlink()
                     rep.changed.append(str(f.relative_to(rep.path.parent)).replace("\\", "/") + " (removed)")
-        else:
+                if not prune:
+                    log.append(f"bookmark {bid} left the layout: removed (the kit's own, unchanged since)")
+        if gone_b - cleared:
+            gone_b = gone_b - cleared
             for bid in sorted(gone_b):
                 log.append(f"bookmark {bid} is no longer in layout.json (kept; --prune removes it)")
             want_ids = want_ids + sorted(gone_b)      # keep it listed until pruned
-    keep_old_groups = set() if prune else gone_g
+        else:
+            gone_b = set()
+    keep_old_groups = set() if prune or not gone_b else gone_g
 
     def strip(lst):
         """Remove pbik's own entries (and pbik's members inside Desktop groups stay as they are)."""
@@ -245,5 +251,5 @@ def write(rep, layout, page_ids, vnames, vtypes, old_map, prune, log):
             new_items.insert(min(pos, len(new_items)), it)
     meta["items"] = new_items
     rep.write(mf, meta)
-    return {"bookmarks": [bid for bid, _ in wanted] + ([] if prune else sorted(gone_b - set(moved))) + sorted(moved_b),
+    return {"bookmarks": [bid for bid, _ in wanted] + sorted(gone_b - set(moved)) + sorted(moved_b),
             "groups": [g["name"] for g in groups] + sorted(keep_old_groups)}
