@@ -1,4 +1,4 @@
-# pbik 0.51.0
+# pbik 0.52.0
 
 pbip-kit's own command line tool for PBIR reports and TMDL models. Python standard library only; `jsonschema` is
 optional (schema checks).
@@ -584,6 +584,14 @@ written, and the project gets its own git: a new repository for a plain copy; a 
 fresh copy and a project apart; it never builds in the master kit. `project init <name>` still makes a project for
 someone who'd rather the agent copied the kit: its own folder beside the kit, never inside it.
 
+### `project backup [--root R] [--version V]`
+
+v1.13.22 (`pbik project backup`, "back up my project"): a whole copy of the project in a folder beside it, named "<project>-before-<version>" (the kit's version by
+default), before a new kit version runs on it (pbikit/projectinit.py `backup`). Copy only: nothing in the project is
+moved, changed or deleted, and an earlier backup is never written over (the next one gets "-2", "-3", ...). The
+outside-the-project check allows it (it is a kit command that only copies). Project runs, this one included, are done
+from a chat opened in the project's own folder (docs/guides/project-backup.md).
+
 ### `status [--done <stage>] [--mode] [--path] [--report-type] [--pack] [--class] [--plan-hash] [--score] [--json]`
 
 design/status.json (committed, no data): the stages done and the next one (start, model, page purpose, plan, theme,
@@ -872,6 +880,20 @@ across types), and after it the same invariants, each naming the table and colum
 checks the date table's open columns as they are, and says so. The kit's own date table (route C) works out
 Year, Month No, Month and Month Start from the date by formula.
 
+v1.13.22 (the work run's report stage): the made-up report gets every report-level measure exactly (same name,
+table, formula, type and format; layout `reportMeasures` and the project's own reports' reportExtensions.json,
+pbikit/synthreport.py), so the visuals bound to them are built; one that reads what the made-up model doesn't have is
+never copied and is listed by name in the list on this computer (an unused one whose reads are only outside the
+report's slice is said as a count), and Desktop evaluates each copied one in the known-number check. A visual the
+build can't make is left out in both modes, with every reference to it (interactions, bookmarks, group membership,
+drill-through lists, any other place the layout names it), each one listed; the rest of the page is built and the
+later stages still run (the person's own layout is never cut: a working copy, synth-report-layout.json). Blind builds
+(pbikit/kitmeasures.py): a measure the wireframe asks for that the model lacks uses a model measure of that name, else
+the closest one is asked about in the approval window ("use the model's [X]" first), else the kit writes one in the
+report only (the plan's formula, layout `kitMeasures`, or one the name says plainly: "Total X", "Average X", "Count of
+X"), display folder Kit-written and a description saying so; the window lists each with its formula and the columns it
+reads. Desktop closed during the check is said as such (KF-20).
+
 v1.13.21 (the work model's second collect-all): `synth run --layout` builds only the report's slice and what it depends
 on, and says how many of the model's tables; without a layout, the whole model, said so. A label may repeat under
 different sort numbers, as Desktop accepts it (R-06 now refuses only what Desktop refuses). Text codes joined from a
@@ -1040,6 +1062,25 @@ measure (with 2-3 picks together when needed) and lists pass / blank / error / n
 time each took. No report or project needed; nothing is written and no value is shown. Real builds keep using the
 report's slice (`synth slice`). The source is a TMDL script, a .SemanticModel folder (or its definition/) or a
 model.bim. Exit 1 when a measure is blank, fails or isn't in the model.
+
+### `bind production-check [--from <definition>] [--list]` (v1.13.22)
+
+Every reference the report uses (tables, columns with their types, model measures with their result kind, report-level
+measures and what they read), as the live model will see them through the name map, against the production model's
+metadata: a fresh copy of the published model's definition (`--from`: a TMDL or TMSL script or a project folder;
+names and types only, never data; remembered). Anything missing, or with another type, is named, and `bind live` and
+the go-live window refuse until it is clean. A fresh copy is required: without one the check stops and asks for it
+("Export the latest model script and drop it here"). Only when the person can't give one, `gate prepare bind-live
+--use-approved` checks against the approved model description instead, and the go-live window opens with a warning
+that the production model may have changed; `bind live` on its own never does.
+
+### `live known-visuals [--list] [<ID>=<number|skip> ...]` (v1.13.22)
+
+After going live: each key visual (cards and KPIs showing a number, in layout order) read on its own report, page and
+visual filters (one measure reference, or the report's own measure as written, then only TREATAS filters: the live lock
+allows exactly that), against the number the person reads off the original report on the same filters. Only the
+verdicts are printed; the numbers go to a window on the person's screen; design/live-check.json keeps the source and
+the verdicts. A filter it can't repeat (a range, a top N) is "compare it by hand".
 
 ### `bind check | prepare | live | local <Report>`
 

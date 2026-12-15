@@ -1,4 +1,4 @@
-# Merge notes: v1.5 to v1.13.21
+# Merge notes: v1.5 to v1.13.22
 
 For merging this kit into a work copy that was taken at v1.4 or earlier. One section per batch, oldest first: what
 was added or changed, the settings and defaults, what the Copilot files need, and the tests to run before going on.
@@ -367,6 +367,79 @@ work: download that tag's zip and extract it to `C:\kitcore` as above, then
 `python tools\pbik\pbik.py core import C:\kitcore\pbip-kit-<version> --expect <fingerprint> --dry-run`, then without
 `--dry-run`. It refuses while a core file has a local edit and lists it (move it into the layer or onto the
 bring-home list first).
+
+## v1.13.22 (pbik 0.52.0): the work run's report stage, kit-written measures, and the production check
+
+A general core change, proven on made-up shapes (generic names, no real data). Each point had a failing test first
+(tools/pbik/tests/test_v11322.py, 44 tests; shapes in tools/pbik/tests/synth_11322/shapes.py).
+
+**Changed**
+- Report-level measures: every one the layout or the project's own report holds is copied into the made-up report as
+  it is (same name, table, formula and format; a missing type from its result). Each is evaluated in Desktop with the
+  model measures; the run says how many return a value. One that reads what the made-up model doesn't have is listed by
+  name (in the list on this computer, never in the report) and its visuals stay; one no visual uses that reads tables
+  the report doesn't need is said, not a stop. pbikit/synthreport.py.
+- A visual that can't be built is left out with every reference to it (interactions, bookmarks, groups, drill-through
+  and any other place), each one removed counted by kind; a group left empty goes too. The rest of the page is built
+  and every later stage runs. The person's own layout is never changed (a working copy is used).
+- A run that went through every stage with a visual left out is headed "the made-up model was made and every stage
+  ran; some parts were left out", not "stopped".
+- Kit-written report measures (blind builds): a wireframe field the model has exactly uses the model measure; a close
+  match (80% or more alike) is asked in the approval window, "use the model's [X]" by default, never written on its
+  own; a missing one is written as a report measure (from the plan's formula, or a plain total, average, minimum,
+  maximum or count of the one column its name points to), display folder "Kit-written" and a description that says
+  so, never in the model. The window lists each with its formula and the model columns it reads. pbikit/kitmeasures.py.
+- Before switching to production (`pbik bind production-check`, and inside the go-live window and `bind live`): every
+  reference the report makes (tables, columns with their type, model measures with their result type, report-level
+  measures and what they read) is listed and checked against a fresh copy of the production model's definition
+  (`--from`, remembered). Anything missing or of another type is named and nothing switches until it is clean. Runs
+  after the older checks, which keep their own messages. The fresh copy is required: without one the check stops and
+  asks "Export the latest model script and drop it here". Only when the person can't, `gate prepare bind-live
+  --use-approved` checks against the approved model description, and the go-live window opens with a warning that the
+  production model may have changed (`bind live` on its own never does).
+- After switching: `pbik live known-visuals --list` picks up to three key visuals (cards and KPIs on number measures)
+  with their filters and asks for the number the original report shows on the same filters; each is compared
+  (`live known-visuals <ID>=<number>`, or skip) and only the verdict is said (design/live-check.json). A report-level
+  measure is checked by its formula; a filter the check can't repeat is said, to compare by hand.
+- `pbik project backup`: a whole copy of the project beside it, "<project>-before-<version>" (never over an earlier
+  one); copy only, nothing moved or deleted, allowed by the safety check. docs/guides/project-backup.md says to run
+  project steps from a chat opened in the project's own folder.
+- From the v1.13.21 review: a count column only summed on a visual isn't offered as a date part (KF-24, first half);
+  each table loaded in a way the kit can't make is named in the list on this computer (KF-23); the renamer takes
+  `.25` (KF-22); Desktop closed during the check is said as that, and that running it again is enough (KF-20, the
+  closed half).
+
+**For the reviewer, please confirm**
+- Item 7 finding: before this release the kit already checked every field (columns, model measures, what report-level
+  measures read, filter value types) but against the approved model description from intake, not the production
+  model at the moment of switching, and measure result types weren't compared. Going live now needs a fresh copy of
+  the production model's definition by default (the maintainer's decision); the approved description only after the
+  window's warning.
+
+**Desktop check** (2.160.1233.0)
+- Large (150 tables; the report needs 58) with the new report-measure page: collect-all 12 of 12 stages, 1 visual left
+  out (listed) and its 10 references removed (7 interactions, 2 bookmarks, 1 group). The real run: 12 of 12 stages,
+  first open 33 s, 57 tables match the build, 135 relationships with every key found, 55 measures valued, 2 blank with
+  nothing picked, 0 fail; report-level measures: 4 return a value, 0 fail; 47 slicers: 43 change a number, 4 have no
+  measure on their page that depends on them. The page showed a value in every text card, KPI card and table.
+- Small star and wide snowflake: collect-all clean, 12 of 12 stages.
+
+**Older tests changed** (for a reviewer)
+- tools/pbik/tests/test_bind.py `BindBase` (also used by test_live): going live gives the sample production model's
+  script as the fresh copy; `rename_contract` gives a copy with the same made-up renames, as the production model those
+  tests describe has them. No assertion changed.
+- tools/tests/test_kit.py `test_related_suites`: a change to bind.py also runs the new suite (it tests the production
+  check).
+- tools/pbik/tests/synth_11315/acceptance.py (the acceptance shapes, not a test): the large model gets the
+  report-measure page.
+
+**Copilot files**: .github/copilot-instructions.md changed with CLAUDE.md (synced).
+
+**Test runner**: the new v1.13.22 suite is in the runner.
+
+**At work after the import**: run /smoke (one card, one button slicer, one table) before building anything large.
+
+**Tests**: 39 suites and the regression suite (5 of 5 golden builds unchanged).
 
 ## v1.13.21 (pbik 0.51.0): the work collect-all's findings, and the outside-the-project check
 
