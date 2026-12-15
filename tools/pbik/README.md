@@ -138,7 +138,7 @@ saves them) = Microsoft's #ExplorationSettings (`exportDataMode`, `hideVisualCon
 | visual | `bindings: {Role: [field or {field, displayName, active} or {fieldParameter, project, selected, displayName}]}` | `query.queryState`; `nativeQueryRef` stays the field's own name, as Desktop saves it. Shapes, text boxes, buttons and navigators without bindings get Desktop's empty `query: {queryState: {}}` (a template without a query, or `emptyQuery: false`, writes none). A `fieldParameter` item projects the parameter's fields from its calculated table in the TMDL, in parameter order, plus `fieldParameters`: `project: "all"` (default, every field, the Rep 3 form) or `"selected"` (one field, `selected` = its label, as Desktop saved it in Rep 5) |
 | visual | binding item `{hierarchy: "Table[Hierarchy]", level: "Year"}` | a hierarchy level as the field (`HierarchyLevel` of `Hierarchy` of the table), queryRef `Table.Hierarchy.Level`, nativeQueryRef the level; the hierarchy and level are checked against the table's TMDL; the first level `active: true`, the others `active: false`, as Desktop saves them. In a table (`tableEx`) no level is marked active: Desktop shows only the active one there (v1.13.11). Confirmed in Desktop 2026-11-11 (roadmap gap 8) |
 | visual | binding item `{dateLevel: "Table[Date column]", level: "Year"}` (v1.13.11) | a level (Year, Quarter, Month, Day) of the automatic date/time of a column that has one in the real model. On a made-up model it binds the hidden stand-in date table the made-up model's writer (`pbik synth run`, `pbik build`) writes for that column (`PBIK_AutoDateFor`, a `Date Hierarchy`); on any other model the automatic date hierarchy (`PropertyVariationSource`), UNVERIFIED in Desktop (roadmap gap 39) |
-| visual | `expand` | a build error for now: Desktop kept the `expansionStates` pbik wrote but drew the matrix collapsed (2026-11-11). Expand the matrix in Desktop and save; `pbik roundtrip` shows the form (roadmap gap 8) |
+| visual | `expand` | `"all"` on a matrix: every row group open (`expansionStates`, the form seen working in Desktop 2.160, v1.13.23; roadmap gap 8) |
 | visual | binding item `{calc: "<name>", expression: "<DAX>", dataType}` | a visual calculation: `NativeVisualCalculation {Language: dax, Expression, Name}`, queryRef the name; the DAX isn't checked. Confirmed in Desktop 2026-11-11 (roadmap gap 10) |
 | visual | binding item `{sparkline: "[Measure]", by: "T[C]"}` (tables, matrices) | a sparkline column: `SparklineData {Measure, Groupings: [by], PointsPerSparkline: 52}`. Confirmed in Desktop 2026-11-11 (roadmap gap 10) |
 | visual | `sort: {field, direction, default}` (or a list) | `query.sortDefinition`; `default: true` writes `isDefaultSort` (Desktop keeps true, drops false) |
@@ -664,6 +664,25 @@ person approved (`plan.structure`: pages, and per visual its type, what it shows
 fixes and polish after the OK keep it, and a change says what moved, appeared, went or shows different numbers.
 `project check` exits 6 when the installed Desktop is newer than the one VERSIONS.md records as tested: the main flow
 runs the after-update checks first (walkthrough fix 9).
+
+### `wireframe read | layout <file>.html [--model <script or folder>] [--static]` (v1.13.23)
+The HTML wireframe is the spec. `read` draws it in the computer's own Edge or Chrome and writes every part's place, colours,
+fonts, borders, corners and kind (number cards, charts by kind, tables, tables with row groups, chips, buttons, range
+sliders, dropdowns, hidden panels, side bars) with a reference picture to design/specs/wireframe/. Without a browser it
+reads the page's code instead and says so: places are then approximate, and parts drawn by a script can't be read.
+`layout` writes design/specs/layout.json from it: page 1920 wide and as tall as the content needs, the wireframe's
+headings as display names, hidden panels with their open and close buttons, dropdowns at least 76 px tall. Headings that
+match no field are listed; name them in design/specs/wireframe-fields.json (`{"fields": {"Heading": "Table[Column]"}}`).
+
+### The review loop in every build, and `review [<Report>] [--layout F]` (v1.13.23)
+`pbik build` and `pbik synth run` end with it: check, show in Desktop, picture, comparison with the wireframe, polish
+score, fixes, until 90% and 7/10, or 5 rounds, or nothing is left it can fix by itself. There is no switch to leave it
+out. The comparison goes part by part: place, kind, words, text sizes, colours, corners, empty, cut off, missing, extra.
+It writes design/reviews/fidelity.json, wireframe-and-build.png (side by side, differences marked) and polish.md (naming
+the layout it scored), and prints each step with "skipped" and the reason where it didn't run. It stops, discarding
+nothing, when Desktop holds changes the kit didn't make. `pbik review` runs it again ("continue").
+Made-up data: years come from generate.json (`years`: a number or a list), else the years the report shows, else the one
+kit default, the last five years; `expect` on a visual declares ranges (design/reference/layout-schema.md).
 
 ### `mode [guided|quick] [--report-type]`, `score [<Report>] [--item n=pass] [--final] [--hand-minutes N]`
 
@@ -1238,10 +1257,13 @@ formatting from a column aggregation, 2026-10-18).
 
 ```bat
 python tools\regression\regress.py            rem every golden case; exit 1 if any output changed
+python tools\regression\regress.py --case fidelity-dashboard --desktop   rem the wireframe build in the real Desktop
 python tools\regression\regress.py --update   rem accept the new output after reviewing the listed differences
 ```
 
 Golden builds of the Rep 4 parity, Rep 5 parity (Overview, Workforce Mix) and Rep 8 layouts, rebuilt from layout.json
 alone in scratch copies of self-contained inputs (`tools/regression/cases/`). Each run checks a second build is
-"No changes" and lists every changed file and JSON path. **Run it after every pbik change and after every Power BI
+"No changes" and lists every changed file and JSON path. fidelity-dashboard (v1.13.23) goes from a made-up wireframe to a
+finished report and passes on its own rule (90% like the wireframe, polish 7, no raw names, no side bar, cards and matrix
+filled); it compares with the picture the real Desktop drew, and fails when the build has changed since. **Run it after every pbik change and after every Power BI
 Desktop update.**

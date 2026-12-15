@@ -50,6 +50,9 @@ build.py (pbik 0.6): what layout.json can't express is a pbik gap (design/known-
 | `style` | token names (`"fill": "card"`, `"transparency": "glass.panel"`, `"outline": "border"`, `"shadow": true`) |
 | `build` | see below |
 | `doneWhen` | what must be true on screen (copied to the spec) |
+| `expect` | optional (v1.13.23): the data a visual needs, by column, for the made-up rows: `{"Shots[X]": {"min": 0, "max": 50}, "Shots[Made]": {"values": [0, 1]}, "Shots[Shot ID]": {"unique": true}}`. The kit never guesses a range from a column's name |
+| `wire` | written by `pbik wireframe layout`: the wireframe part this visual draws; the build's comparison and fixes follow it |
+| `expand` | a matrix: `"all"` opens every row group (seen in Desktop 2.160) |
 | `notes` | anything else |
 
 ### `build`: the visual-method ladder

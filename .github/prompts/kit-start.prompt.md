@@ -66,8 +66,10 @@ with that layout, then ask "polish or redesign?" with polish as the default.
    questions: one question for all the typed-in tables of one kind, never one per table.
 5. The path:
    - from report: `pbik layout from-report <the .Report folder in Reference> --out design/specs/layout.json`
-   - from wireframe or picture: design/scripts/ref_layout.py (an image: write its boxes file first), into
-     design/specs/layout.json
+   - from wireframe (HTML; v1.13.23, the wireframe is the spec): `pbik wireframe layout Reference/<file>.html`
+     (`--model <the model script>`): its places, colours, fonts and words as design/specs/layout.json. Never draw that
+     layout by hand. A heading it can't match to a field is listed: name it in design/specs/wireframe-fields.json, run again
+   - from picture: design/scripts/ref_layout.py (write the image's boxes file first), into design/specs/layout.json
    - starter layouts: take what the report is for from the requirements, the brief or the model (never ask; the
      empty project's one question is the route's). Then `pbik start starters --kpi <measure> ... --date <field>
      --category <field>` (and `--detail <field>`, the field inside the category, for the profile explorer) with
@@ -110,7 +112,11 @@ do (their files say how), with a check after each step and one fix and recheck w
   refuse); build (`pbik build "<report name from pbik project name>" design/specs/layout.json`: the first build makes
   a clean, empty report folder itself; never copy another report); checks (`pbik validate`, audit_layout.py, audit_ids.py). Build, checks and the final score mark their
   stages in the status file themselves;
-- before screenshots: open the report in Desktop (`pbik desktop open`: it waits until Desktop answers, saying "still
+- the review and polish loop (v1.13.23) runs inside `pbik build` and `pbik synth run`, never as your own step: picture
+  in Desktop, comparison with the wireframe, polish score, fixes, up to 5 rounds. Say its closing summary in plain words:
+  every step that ran or was skipped and why, the percentage, the score, what is still different. If it ends with
+  "Close Desktop without saving, then type continue.", say exactly that and wait; then `pbik review`;
+- before further screenshots: open the report in Desktop (`pbik desktop open`: it waits until Desktop answers, saying "still
   opening" meanwhile; it never opens a second window: when another Desktop window is open it asks the person to close
   it), reload (`pbik desktop reload`: it reloads when Desktop's only unsaved marks are its own from opening or the
   last reload), screenshot each page (`pbik desktop screenshot`); polish: up to two rounds of review and fix against

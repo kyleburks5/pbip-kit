@@ -109,7 +109,7 @@ then a guided build (a stop after each stage) or a quick build (stops only at th
 result with the polish score. The steps below are what its stages run, and still work one at a time.
 0. `/brd`: draft design/reference/brd.md from the template and my brief. Wait for my review.
 1. `/model`: profile the raw data in data/ (row counts, timings, an audit-mode recommendation) and propose the core model from brd.md. Wait for my approval before applying it; `/model approved` applies it through the Modeling MCP, recalculates, runs `pbik model check` and a DAX query that every new measure returns a value, and commits.
-2. `/plan`: first the design ambition in design/specs/spec.md (per key number: baseline, normal, exceptions, partial or stale; every headline number needs a comparison) and the patterns from docs/patterns/ that show it; then update design/tokens.json, write design/specs/layout.json, design/specs/spec.md and design/specs/audit.json. A wireframe or reference image in the Reference folder (any layout style: grid, bento, rail, tabs, dense tables) is optional input; if there is one, it is the source for layout.json (design/scripts/ref_layout.py), with what Power BI can't reproduce listed by ID. Otherwise layout.json comes from the BRD and design/scripts/gen_wireframe_hf.py draws the high-fidelity wireframe in design/wireframes/ (gen_wireframe.py, the box wireframe, is the fallback).
+2. `/plan`: first the design ambition in design/specs/spec.md (per key number: baseline, normal, exceptions, partial or stale; every headline number needs a comparison) and the patterns from docs/patterns/ that show it; then update design/tokens.json, write design/specs/layout.json, design/specs/spec.md and design/specs/audit.json. A wireframe or reference image in the Reference folder (any layout style: grid, bento, rail, tabs, dense tables) is optional input; if there is one, it is the source for layout.json (HTML: `pbik wireframe layout`; a picture: design/scripts/ref_layout.py), with what Power BI can't reproduce listed by ID. Otherwise layout.json comes from the BRD and design/scripts/gen_wireframe_hf.py draws the high-fidelity wireframe in design/wireframes/ (gen_wireframe.py, the box wireframe, is the fallback).
 3. `/build`: build with `pbik build` from layout.json (styling through the theme and tokens), then run `pbik validate`, design/scripts/audit_layout.py and design/scripts/audit_ids.py.
 4. I save and reload in Desktop; `/review` screenshots, compares to the wireframe and design/checks.md, and runs the numbers audit.
 5. `/fix`: fix the review items, re-check, repeat.
@@ -191,7 +191,7 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   `<Report>.pbip` again from File Explorer. 3. Check the title bar shows no unsaved mark before going on.
 - Screenshots: ask me for one PNG per page at 100% zoom (View > Page view > Actual size; Win+Shift+S), saved to
   `_snapshots/<page>.png`, instead of `pbik desktop screenshot`. Note "screenshots by hand, not page-exact" in
-  review.md; skip the fidelity check ("Fidelity check: skipped (no Desktop Bridge)").
+  review.md. The build's own comparison with the wireframe then reads the report's files only, and says so.
 
 ## Desktop and PBIR facts
 - Desktop flags the report "unsaved" after opening and after every reload. Never reload while it's unsaved: close
@@ -262,12 +262,19 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
 - Two Desktops open (v1.13.2): the bridge and the DAX runner can't guess which one: `pbik desktop --pid <id> ...`
   (the PBIDesktop.exe id from Task Manager > Details), `pbik desktop port --pid <id>`, run-dax.ps1 `-ProcessId <id>`.
   The port comes from the running Analysis Services process, never from a port file (a closed Desktop leaves one).
+- The review loop (v1.13.23, pbikit/reviewloop.py) runs in every `pbik build` and `synth run`; `pbik review` runs it
+  again. It uses only the Desktop window the kit opened, never forces a reload, changes layout.json only where the
+  comparison or the score gets better (the layout before the first fix is kept as layout.before-fixes.json), and never
+  removes a visual. Closing and reopening happens by itself when report.json or the theme changed.
+- Tables on Desktop 2.160 (seen 2026-12-15): the theme's `actionButtonSection` `show: false` per table type hides the
+  "Filter (0)" button; the same on the visual is outside the schema.
 - Screenshot fallback (v1.13.2): page-exact screenshots need the bridge's capture v2 (`--region`). When it isn't
   there (an older Desktop, or the bridge is off), capture v1 gives the visible canvas with the Filters strip, and
   without any bridge the person takes one PNG per page by hand (see "When the Desktop Bridge is missing"); either
-  way review.md says "not page-exact" and the fidelity check is skipped.
+  way review.md says "not page-exact". The build's comparison still runs (v1.13.23): it finds the page in the
+  visible canvas (the page set to fit the window, pictured at twice its size).
 - Desktop 2.155 limits (v1.13.4, work; design/known-gaps.md D155-1 to 3): no page-exact screenshots (`--region` falls
-  back to the visible canvas and says "not page-exact": note it in review.md, skip the fidelity check); no error log
+  back to the visible canvas and says "not page-exact": note it in review.md; the comparison with the wireframe still runs); no error log
   the agent can read (ask the person to copy Desktop's error message, Copy details, into the chat); a card's label
   can't be bound to a measure (put the year in the subtitle or a text box; validate warns on a 2.155 target).
 - HTML Content (v1.13.2, from the kit's own build rules, still "verify in Desktop"): it is a custom visual (ladder
