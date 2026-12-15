@@ -148,11 +148,45 @@ def flat_layout(layout):
     return {**layout, "pages": pages, "visuals": vis}
 
 
-def compute(report, layout, agent=None, validate_fn=None, approved=None):
+def layout_file(report, layout, given=None):
+    """v1.13.23 (B3): the file of the layout being scored. Never another one: with none given, the project's layout.json
+    only when it is this layout, else a copy in the kit's temp folder."""
+    if given:
+        return str(given), None
+    lf = pathlib.Path(report).parent / "design" / "specs" / "layout.json"
+    try:
+        if json.loads(lf.read_text(encoding="utf-8")) == layout:
+            return str(lf), None
+    except (OSError, ValueError):
+        if not lf.exists():
+            return None, None
+    from .slicerfit import kit_temp
+    import os
+    tmp = kit_temp() / f"scored-layout-{os.getpid()}.json"
+    tmp.write_text(json.dumps(layout, ensure_ascii=False), encoding="utf-8")
+    return str(tmp), tmp
+
+
+def by_wireframe(res, wire):
+    """v1.13.23: a page made from a wireframe is arranged and sized by the wireframe, not by the kit's own grid, header band
+    and 1920 text sizes: checks 2 and 14 then follow the comparison (fidelity.compare) and 15 doesn't apply."""
+    bad = {c: [d for d in wire["differences"] if d["check"] == c and not d["reason"]] for c in ("place", "sizes", "missing")}
+    res[2] = (not bad["place"] and not bad["missing"], "out of place against the wireframe: " + ", ".join(
+        (d["ids"] or [d["name"]])[0] for d in bad["place"] + bad["missing"]) if bad["place"] or bad["missing"] else "")
+    small = sorted({p for part in wire["parts"] for p in part.get("pts") or [] if p < 10})
+    res[14] = (not bad["sizes"] and not small, "; ".join(
+        (["text size not the wireframe's: " + ", ".join((d["ids"] or [d["name"]])[0] for d in bad["sizes"])] if bad["sizes"] else [])
+        + ([f"text of {small[0]:g} pt (10 or more)"] if small else [])))
+    res[15] = (NA, "the page follows your wireframe's own look, not the kit's header band")
+
+
+def compute(report, layout, agent=None, validate_fn=None, approved=None, layout_path=None, wire=None):
     """{item: (passed True/False/None, why)}. `agent`: {1: True, 3: False, 7: "how it was tested"} from the agent's
     own checks. Item 7 (interactions) passes only with how it was tested; "pass" alone stays "not checked" (fix 16).
-    Item 1 fails whatever the agent says when something in the approved plan was lost."""
+    Item 1 fails whatever the agent says when something in the approved plan was lost. `layout_path`: the file the
+    report was built from (v1.13.23); `wire`: its comparison with the wireframe (fidelity.compare)."""
     agent = agent or {}
+    lp, made = layout_file(report, layout, layout_path)
     layout = flat_layout(layout)
     res = {}
     for n in AGENT:
@@ -174,6 +208,8 @@ def compute(report, layout, agent=None, validate_fn=None, approved=None):
     lost = lost_since_approval(report, layout, approved)
     if lost:
         res[1] = (False, "lost since the approved plan: " + "; ".join(lost[:5]))
+    layout = {**layout, "visuals": [v for v in layout.get("visuals", []) if v.get("type") != "group"]}
+    # (a group has no place and draws nothing: its members are scored)
     from . import gridsnap as GS
     off = GS.issues(layout)                     # v1.10: exactly which visuals, which edge and by how many pixels
     res[2] = (not off, "out of line: " + "; ".join(i["text"] for i in off) if off else "")
@@ -196,17 +232,20 @@ def compute(report, layout, agent=None, validate_fn=None, approved=None):
         from .validate import validate as validate_fn
     import contextlib, io
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        lf = pathlib.Path(report).parent / "design" / "specs" / "layout.json"     # decorative shapes, IDs
-        lp = str(lf) if lf.exists() else None
-        full = validate_fn(report, layout=lp)
+        full = validate_fn(report, layout=lp)              # decorative shapes, IDs
         plain = validate_fn(report, layout=lp, use_a11y=False)
+    if made:
+        made.unlink(missing_ok=True)
     a11y = [w for w in full.warnings if w not in plain.warnings]
-    colour_warn = [w for w in full.warnings if re.search(r"colou?r|font", w, re.I) and w not in a11y]
+    colour_warn = [w for w in full.warnings if re.search(r"colou?r|font", w, re.I) and w not in a11y
+                   and "never seen in a Desktop-saved file" not in w]     # v1.13.23: about the setting, not a colour
     res[6] = (not hc and not colour_warn, f"written into the layout: {', '.join(hc[:5])}" if hc else
               (colour_warn[0] if colour_warn else ""))
     res[9] = (not a11y, f"{len(a11y)} accessibility warning(s)" if a11y else "")
     res[10] = (not full.errors, f"{len(full.errors)} error(s)" if full.errors else "")
     res.update(polish_checks(report, layout))
+    if wire:
+        by_wireframe(res, wire)
     for n, reason in not_applicable(layout).items():
         mark_na(res, n, reason)
     return res
@@ -555,11 +594,13 @@ def say(res):
     return lines
 
 
-def write_review(root, res, mode=None):
+def write_review(root, res, mode=None, layout=None):
     f = pathlib.Path(root) / "design" / "reviews" / "polish.md"
     f.parent.mkdir(parents=True, exist_ok=True)
     rows = ["# Polish score", "", *say(res), "", "| # | Item | Result | Why |", "| --- | --- | --- | --- |"]
     rows += [f"| {n} | {ITEMS[n]} | {result_word(ok)} | {why} |" for n, (ok, why) in sorted(res.items())]
+    if layout:
+        rows += ["", f"Scored the layout {layout}."]
     if mode:
         rows += ["", f"Build option: {mode}."]
     f.write_text("\n".join(rows) + "\n", encoding="utf-8")
