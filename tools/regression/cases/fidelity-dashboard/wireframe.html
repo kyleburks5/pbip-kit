@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Subscription health</title>
+<style>
+/* A made-up wireframe for a made-up subscription service (the kit's fidelity golden). No real brand, name or number. */
+:root { --ink:#1F2937; --muted:#5B6472; --line:#D9DEE7; --page:#F4F6FA; --card:#FFFFFF;
+        --teal:#0F766E; --indigo:#4338CA; --amber:#B45309; --teal-soft:#D7F0EC; --red-soft:#FBE3E0; --red:#A4262C; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:"Segoe UI",sans-serif; background:var(--page); color:var(--ink); font-size:15px; }
+.app { display:flex; min-height:100vh; }
+.side { width:208px; background:#17212F; padding:28px 16px; flex:none; }
+.side .brand { color:#fff; font-size:18px; font-weight:600; margin-bottom:28px; }
+.side a { display:block; color:#C9D2DF; text-decoration:none; padding:12px 14px; border-radius:8px; margin-bottom:6px; }
+.side a.on { background:#2B3B52; color:#fff; }
+.main { flex:1; padding:24px 32px 32px; min-width:0; }
+.top { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:16px; }
+h1 { font-size:32px; font-weight:600; line-height:40px; }
+.sub { font-size:16px; color:var(--muted); line-height:24px; }
+.more { background:#fff; border:1px solid var(--line); border-radius:8px; font:600 15px "Segoe UI"; color:var(--ink);
+        padding:0 18px; height:44px; cursor:pointer; }
+.filters { display:flex; gap:24px; align-items:flex-end; margin-bottom:16px; }
+.dd { width:232px; }
+.dd label { display:block; font-size:14px; color:var(--muted); margin-bottom:6px; }
+.dd .box { height:44px; border:1px solid var(--line); border-radius:8px; background:#fff; padding:0 14px; display:flex;
+           justify-content:space-between; align-items:center; cursor:pointer; font-size:15px; }
+.pills { display:flex; gap:8px; }
+.pill { height:40px; min-width:76px; border-radius:20px; border:1px solid var(--line); background:#fff; color:var(--ink);
+        font:600 15px "Segoe UI"; cursor:pointer; }
+.pill.on { background:var(--indigo); color:#fff; border-color:var(--indigo); }
+.slide { width:300px; }
+.slide .cap { display:flex; justify-content:space-between; font-size:14px; color:var(--muted); margin-bottom:10px; }
+.track { position:relative; height:6px; background:#D3D9E4; border-radius:3px; margin:0 10px 12px; }
+.track .fill { position:absolute; left:0; right:0; top:0; bottom:0; background:var(--indigo); border-radius:3px; }
+.knob { position:absolute; width:18px; height:18px; border-radius:50%; background:#fff; border:3px solid var(--indigo);
+        top:-6px; cursor:grab; }
+.chips { display:flex; gap:10px; align-items:center; margin-bottom:20px; font-size:14px; color:var(--muted); }
+.chip { background:#E6E9F7; color:#312E81; border-radius:14px; padding:4px 14px; font-size:14px; line-height:20px; }
+.panels { display:grid; grid-template-columns:repeat(3,1fr); gap:24px; margin-bottom:24px; }
+.panel { background:var(--card); border:1px solid var(--line); border-top:5px solid var(--accent); border-radius:10px;
+         padding:20px; }
+.kpi { display:flex; align-items:center; gap:16px; height:112px; flex-wrap:wrap; }
+.kpi .name { width:100%; font-size:16px; font-weight:600; line-height:20px; }
+.kpi .big { font-size:48px; font-weight:600; line-height:52px; color:var(--accent); }
+.delta { border-radius:14px; padding:4px 12px; font-size:15px; font-weight:600; line-height:20px; }
+.delta.up { background:var(--teal-soft); color:var(--teal); }
+.delta.down { background:var(--red-soft); color:var(--red); }
+.bench { font-size:14px; color:var(--muted); }
+.panel h3 { font-size:15px; font-weight:600; margin:12px 0 8px; line-height:20px; }
+.plot { height:200px; }
+.cssbars { display:flex; align-items:flex-end; gap:2px; height:200px; }
+.cssbars div { flex:1; background:var(--accent); border-radius:1px 1px 0 0; }
+table { width:100%; border-collapse:collapse; font-size:15px; }
+th { text-align:left; font-weight:600; color:var(--muted); border-bottom:1px solid var(--line); height:32px; font-size:14px; }
+td { height:30px; border-bottom:1px solid #EDF0F5; }
+th.n, td.n { text-align:right; }
+.panel table { margin-top:12px; }
+.cohort { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; }
+.cohort h2 { font-size:20px; font-weight:600; line-height:26px; }
+.cohort .note { font-size:14px; color:var(--muted); line-height:20px; margin-bottom:10px; }
+.cohort th, .cohort td { padding:0 12px; }
+tr.grp td { font-weight:600; background:#F2F4F9; }
+tr.leaf td:first-child { padding-left:36px; }
+.bar { position:relative; height:16px; }
+.bar i { position:absolute; top:0; bottom:0; left:0; background:#A5B4FC; }
+.bar span { position:relative; float:right; line-height:16px; }
+.drawer { display:none; position:absolute; right:32px; top:88px; width:360px; height:328px; background:#fff;
+          border:1px solid var(--line); border-radius:10px; padding:20px; box-shadow:0 8px 24px rgba(31,41,55,.18); z-index:9; }
+.drawer.open { display:block; }
+.drawer h2 { font-size:18px; font-weight:600; line-height:24px; margin-bottom:16px; }
+.drawer .dd { width:318px; margin-bottom:16px; }
+.close { position:absolute; right:16px; top:14px; width:72px; height:32px; border:1px solid var(--line); border-radius:8px;
+         background:#fff; font:600 14px "Segoe UI"; cursor:pointer; }
+.acts { display:flex; gap:12px; }
+.acts button { height:40px; width:120px; border-radius:8px; border:1px solid var(--line); background:#fff;
+               font:600 15px "Segoe UI"; cursor:pointer; }
+.acts .go { background:var(--indigo); color:#fff; border-color:var(--indigo); }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side">
+    <div class="brand">Menu</div>
+    <a class="on" href="#o">Overview</a><a href="#c">Cohorts</a><a href="#s">Service</a><a href="#n">Notes</a>
+  </nav>
+  <div class="main">
+    <div class="top">
+      <div><h1>Subscription health</h1><div class="sub">Renewals, deliveries and support by month</div></div>
+      <button class="more" id="openMore">More Filters</button>
+    </div>
+    <div class="filters" id="filters">
+      <div class="pills" id="pills"></div>
+      <div class="slide"><div class="cap"><span>Y5</span><span>Years shown</span><span>Y1</span></div>
+        <div class="track"><div class="fill"></div><div class="knob" style="left:-9px"></div>
+          <div class="knob" style="right:-9px"></div></div></div>
+    </div>
+    <div class="chips"><span>Filtered by</span><span class="chip">Plan: All</span><span class="chip">Region: All</span>
+      <span class="chip">Channel: All</span></div>
+    <div class="panels" id="panels"></div>
+    <div class="cohort"><h2>Renewal rate by plan and cohort</h2>
+      <div class="note">Share of subscriptions renewed each year, and the change from the year before</div>
+      <table id="cohort"></table></div>
+  </div>
+</div>
+<div class="drawer" id="drawer"><h2>More filters</h2><button class="close" id="closeMore">Close</button>
+  <div id="extra"></div><div class="acts"><button>Clear</button><button class="go">Apply</button></div></div>
+<script>
+var years = [2021, 2022, 2023, 2024, 2025];
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+function dropdown(name, host, first) { var d = el('div', 'dd'); d.appendChild(el('label', '', name));
+  var b = el('div', 'box'); b.appendChild(el('span', '', 'All')); b.appendChild(el('span', '', '\u25BE')); d.appendChild(b);
+  if (first) host.insertBefore(d, host.firstChild); else host.appendChild(d); }
+['Payment Type', 'Channel', 'Region', 'Plan Type'].forEach(function (n) { dropdown(n, document.getElementById('filters'), true); });
+['Sign-up Source', 'Box Size'].forEach(function (n) { dropdown(n, document.getElementById('extra')); });
+years.forEach(function (y, i) { document.getElementById('pills').appendChild(el('button', 'pill' + (i === 4 ? ' on' : ''), String(y))); });
+var panels = [
+  {name: 'Renewal rate', accent: '#0F766E', big: '84.2%', delta: '\u25B2 1.8 pts', up: true, bench: 'Benchmark 82.0%', how: 'svg', base: 60},
+  {name: 'On-time delivery', accent: '#4338CA', big: '91.6%', delta: '\u25BC 0.7 pts', up: false, bench: 'Benchmark 93.0%', how: 'css', base: 70},
+  {name: 'Tickets solved in a day', accent: '#B45309', big: '76.4%', delta: '\u25B2 2.4 pts', up: true, bench: 'Benchmark 75.0%', how: 'canvas', base: 50}];
+panels.forEach(function (p, k) {
+  var d = el('div', 'panel'); d.style.setProperty('--accent', p.accent);
+  var q = el('div', 'kpi'); q.appendChild(el('div', 'name', p.name)); q.appendChild(el('div', 'big', p.big));
+  q.appendChild(el('span', 'delta ' + (p.up ? 'up' : 'down'), p.delta)); q.appendChild(el('span', 'bench', p.bench)); d.appendChild(q);
+  d.appendChild(el('h3', '', p.name + ' by month'));
+  var vals = []; for (var i = 0; i < 60; i++) vals.push(p.base + 22 * Math.abs(Math.sin(i * 0.9 + k)) + i * 0.15);
+  document.getElementById('panels').appendChild(d);
+  var plot = el('div', p.how === 'css' ? 'cssbars' : 'plot'); d.appendChild(plot); var w = plot.clientWidth;
+  if (p.how === 'svg') {
+    var s = '<svg width="' + w + '" height="200" aria-label="line of the last five years">';
+    for (var g = 0; g < 4; g++) s += '<line x1="0" x2="' + w + '" y1="' + (10 + g * 60) + '" y2="' + (10 + g * 60) + '" stroke="#E5E9F0"/>';
+    vals.forEach(function (v, i) { s += '<rect x="' + (i * w / 60 + 1) + '" width="' + (w / 60 - 2) + '" y="' + (200 - v * 1.9) + '" height="' + v * 1.9 + '" fill="' + p.accent + '"/>'; });
+    plot.innerHTML = s + '</svg>';
+  } else if (p.how === 'css') { vals.forEach(function (v) { var b = el('div'); b.style.height = v + '%'; plot.appendChild(b); });
+  } else { var c = document.createElement('canvas'); c.width = w; c.height = 200; plot.appendChild(c); var x = c.getContext('2d'); x.fillStyle = p.accent;
+    vals.forEach(function (v, i) { x.fillRect(i * w / 60 + 1, 200 - v * 1.9, w / 60 - 2, v * 1.9); }); }
+  var t = '<tr><th>Year</th><th class="n">' + p.name + '</th><th class="n">Change</th></tr>';
+  years.forEach(function (y, i) { t += '<tr><td>' + y + '</td><td class="n">' + (p.base + 10 + i * 1.5).toFixed(1) + '%</td><td class="n">' + (i ? '+1.5 pts' : '') + '</td></tr>'; });
+  var tb = document.createElement('table'); tb.innerHTML = t; d.appendChild(tb);
+});
+var rows = '<tr><th>Plan and cohort</th>' + years.map(function (y) { return '<th class="n">' + y + '</th>'; }).join('') + '<th class="n" style="width:240px">YoY change</th></tr>';
+[['Monthly plan', 71], ['Quarterly plan', 79], ['Annual plan', 88]].forEach(function (g, gi) {
+  function cells(b, yoy) { return years.map(function (y, i) { return '<td class="n">' + (b + i * 1.1).toFixed(1) + '%</td>'; }).join('') +
+    '<td class="n"><div class="bar"><i style="width:' + yoy * 22 + '%"></i><span>' + yoy.toFixed(1) + '%</span></div></td>'; }
+  rows += '<tr class="grp"><td>' + g[0] + '</td>' + cells(g[1], 1.4 + gi * 0.6) + '</tr>';
+  ['Joined in spring', 'Joined in autumn'].forEach(function (c, ci) { rows += '<tr class="leaf"><td>' + c + '</td>' + cells(g[1] - 2 + ci * 4, 0.8 + gi * 0.7 + ci) + '</tr>'; });
+});
+document.getElementById('cohort').innerHTML = rows;
+document.getElementById('openMore').addEventListener('click', function () { document.getElementById('drawer').classList.add('open'); });
+document.getElementById('closeMore').addEventListener('click', function () { document.getElementById('drawer').classList.remove('open'); });
+</script>
+</body>
+</html>

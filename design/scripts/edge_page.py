@@ -114,3 +114,92 @@ def screenshot(page, out, width=1920, height=1080, hash_="", budget_ms=8000, tim
         srv.shutdown()
         stop_edge(tmp / "profile")
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- v1.13.23: a page in a frame of exact size
+FILE_TYPES = {".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json",
+              ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+              ".gif": "image/gif", ".webp": "image/webp", ".woff": "font/woff", ".woff2": "font/woff2",
+              ".ttf": "font/ttf"}
+OFFLINE = ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]
+
+
+def _serve_files(pages, base=None):
+    """A local server for several pages ({"/ref.html": text or bytes}); `base`: a folder whose styles, scripts and
+    pictures (FILE_TYPES, nothing else) are served beside them, for a page that links to them. POST /dump stores the
+    body. Returns (server, root url, got, box)."""
+    got, box = threading.Event(), {}
+    base = pathlib.Path(base).resolve() if base else None
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):                    # noqa: N802
+            import urllib.parse
+            path = urllib.parse.unquote(self.path.split("?")[0].split("#")[0])
+            body, kind = pages.get(path), "image/png" if path.lower().endswith(".png") else "text/html; charset=utf-8"
+            if body is None and base:
+                f = (base / path.lstrip("/")).resolve()
+                if base in f.parents and f.suffix.lower() in FILE_TYPES and f.is_file():
+                    body, kind = f.read_bytes(), FILE_TYPES[f.suffix.lower()]
+            body = body.encode("utf-8") if isinstance(body, str) else body
+            self.send_response(200 if body is not None else 404)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body or b"")))
+            self.end_headers()
+            self.wfile.write(body or b"")
+
+        def do_POST(self):                   # noqa: N802
+            n = int(self.headers.get("Content-Length") or 0)
+            box["body"] = self.rfile.read(n).decode("utf-8", errors="replace")
+            self.send_response(204)
+            self.end_headers()
+            got.set()
+
+        def log_message(self, *a):           # quiet
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}", got, box
+
+
+def framed(width, height, src="/ref.html"):
+    """A page holding `src` in a frame of exactly width x height (a headless window's own page is about 26 px narrower
+    than --window-size asks for)."""
+    return ("<!DOCTYPE html><html><body style='margin:0;overflow:hidden;background:#fff'><iframe "
+            f"src='{src}' style='border:0;display:block;width:{int(width)}px;height:{int(height)}px'></iframe>"
+            "</body></html>")
+
+
+def _browse(args, page, width, height, base, pages, until, offline):
+    srv, root, got, box = _serve_files({"/": framed(width, height), "/ref.html": page, **(pages or {})}, base)
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="edge_page-"))
+    try:
+        subprocess.Popen([EDGE, "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars",
+                          *(OFFLINE if offline else []), *args, f"--user-data-dir={tmp / 'profile'}", root + "/"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return until(got, box)
+    finally:
+        srv.shutdown()
+        stop_edge(tmp / "profile")
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def ask(page, width, height, base=None, timeout=None, offline=False, pages=None):
+    """Show `page` in a frame of exactly width x height and return what its own script posts to /dump (text)."""
+    def until(got, box):
+        if not got.wait(WAIT if timeout is None else timeout):
+            raise RuntimeError("Edge didn't answer (set EDGE_WAIT to wait longer)")
+        return box["body"]
+    return _browse([f"--window-size={int(width) + 40},{int(height) + 120}"], page, width, height, base, pages, until,
+                   offline)
+
+
+def picture(page, out, width, height, base=None, timeout=None, offline=False, budget_ms=8000, pages=None):
+    """A PNG of `page` at exactly width x height, drawn in a frame of that size."""
+    out = pathlib.Path(out).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        out.unlink()
+    return _browse(["--run-all-compositor-stages-before-draw", f"--window-size={int(width)},{int(height)}",
+                    f"--virtual-time-budget={budget_ms}", f"--screenshot={out}"], page, width, height, base, pages,
+                   lambda got, box: svg_to_png.wait_for_png(out, timeout), offline)

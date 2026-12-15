@@ -670,6 +670,14 @@ def _main(argv=None):
     lpa.add_argument("--layout")
     lpa.add_argument("--no-png", action="store_true", help="keep the icons as SVG (no Edge render)")
 
+    wf_ = sub.add_parser("wireframe", help="v1.13.23: an HTML wireframe read as an exact design spec").add_subparsers(
+        dest="sub", required=True)
+    wfr = wf_.add_parser("read", help="its parts (places, colours, fonts, kinds) and a reference picture")
+    wfr.add_argument("html")
+    wfr.add_argument("--out", default="design/specs/wireframe", help="folder for <name>.spec.json and "
+                                                                     "<name>.reference.png")
+    wfr.add_argument("--static", action="store_true", help="read it as text, without a browser (lower precision)")
+
     sc_ = sub.add_parser("score", help="the polish score (10 items; target 7 before showing colleagues)")
     sc_.add_argument("report", nargs="?")
     sc_.add_argument("--layout", default="design/specs/layout.json")
@@ -1312,6 +1320,9 @@ def _main(argv=None):
         except PL.PlanError as e:
             print(f"pbik: {e}", file=sys.stderr)
             return 2
+    elif c == "wireframe":
+        from . import wireread as WR
+        return WR.command(args)
     elif c == "layout" and args.sub == "panels":
         from . import panelstyle as PS
         try:
