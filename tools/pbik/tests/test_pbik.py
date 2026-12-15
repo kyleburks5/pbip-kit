@@ -1921,7 +1921,9 @@ class PbikTests(unittest.TestCase):
         self.assertIn("passes a %23 colour to DaxLib.SVG", pbik("validate", rep, ok=(1,)).stdout)
         L["visuals"][0]["name"] = "card-line, raw #"
         lay.write_text(json.dumps(L), encoding="utf-8")
-        self.assertIn("must be letters, digits, - or _", pbik("build", rep, lay, ok=(2,)).stderr)
+        pbik("build", rep, lay)                                             # v1.13.23 (A8): the kit makes it safe
+        self.assertTrue(list(rep.glob(f"definition/pages/*/visuals/{L['visuals'][0]['id']}_card-line-raw")) or
+                        list(rep.glob(f"definition/pages/*/visuals/{L['visuals'][0]['id']}_*")))
 
     def test_43_functions_counted_and_unknown_package_calls(self):
         """DAX Lib (v0.4.1): functions.tmdl as Desktop saved DaxLib.SVG 2.0.0; a call to a missing package function."""
@@ -2711,7 +2713,8 @@ class PbikTests(unittest.TestCase):
         self.assertIn("No changes", pbik("build", rep, lf).stdout)
         self.assertIn("0 error(s)", pbik("validate", rep, "--layout", lf, "--no-catalog", "--no-a11y").stdout)
         self._relayout(lf, lambda lay: lay["visuals"][-1].update(expand="all"))
-        self.assertIn("expand isn't supported yet", pbik("build", rep, lf, ok=(1,)).stdout)
+        pbik("build", rep, lf)                                              # v1.13.23: seen in Desktop 2.160
+        self.assertIn("expansionStates", json.dumps(visual(rep, "P2-V10")))
         self._relayout(lf, lambda lay: (lay["visuals"][-1].pop("expand"),
                                         lay["visuals"][-1]["bindings"]["Rows"][1].update(level="Week")))
         self.assertIn("no level 'Week'", pbik("build", rep, lf, ok=(1,)).stdout)

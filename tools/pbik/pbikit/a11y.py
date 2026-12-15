@@ -122,7 +122,8 @@ def texts(d):
     for where in ("objects", "visualContainerObjects"):
         for key, sel, props in _entries(vis, where):
             if key in ("background", "fill", "outline", "border", "dropShadow", "dataPoint", "shape", "glow",
-                       "accentBar", "divider", "fillCustom", "shadowCustom", "glowCustom", "cardCalloutArea"):
+                       "accentBar", "divider", "fillCustom", "shadowCustom", "glowCustom", "cardCalloutArea",
+                       "grid"):                          # v1.13.23: a gridline is a line, not text
                 continue
             if _lit(props.get("show")) == "false":
                 continue

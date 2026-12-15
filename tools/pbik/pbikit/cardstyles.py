@@ -21,6 +21,8 @@ every `%` in text is `%25`; numbers are FORMAT()ed, so the numbers audit can com
 """
 import re
 
+from . import wirecards as WC
+
 STYLES = {
     # name: (label, method, chart, use when)
     "column-trend": ("Column trend", "native", "column", "a value with its months as columns"),
@@ -331,6 +333,13 @@ def expand_layout(layout, tokens, image_props, notes=None):
             out.append(v)
             continue
         style = cs.get("style")
+        if style in WC.STYLES:                           # v1.13.23: a wireframe's own number card or chip strip
+            try:
+                out.append(svg_card(v, style, cs, tokens, int(v.get("w", 440)), int(v.get("h", 120)), image_props, measures))
+            except CardStyleError as e:
+                errors.append(f"{v.get('id')}: {e}")
+                out.append(v)
+            continue
         if style not in STYLES:
             errors.append(f"{v.get('id')}: cardStyle.style {style!r}: use one of {', '.join(STYLES)}")
             out.append(v)
@@ -382,7 +391,7 @@ def expand_layout(layout, tokens, image_props, notes=None):
 
 def svg_card(v, style, cs, tokens, w, h, image_props, measures):
     name = cs.get("name") or f"img {v['id']}"
-    measures[name] = measure(style, cs, tokens, w, h)
+    measures[name] = WC.STYLES[style](cs, tokens, w, h) if style in WC.STYLES else measure(style, cs, tokens, w, h)
     alt = (v.get("container") or {}).get("altText") or v.get("altText") or cs.get("altText")
     if not alt:
         raise CardStyleError("an SVG card is an image: give it alt text that says the number and the change in words "

@@ -677,6 +677,12 @@ def _main(argv=None):
     wfr.add_argument("--out", default="design/specs/wireframe", help="folder for <name>.spec.json and "
                                                                      "<name>.reference.png")
     wfr.add_argument("--static", action="store_true", help="read it as text, without a browser (lower precision)")
+    wfl = wf_.add_parser("layout", help="layout.json from it, in its own places, colours, fonts and words")
+    wfl.add_argument("html")
+    wfl.add_argument("--out", help="default design/specs/layout.json")
+    wfl.add_argument("--root", default=".")
+    wfl.add_argument("--model", help="the model script or folder whose names the headings are matched to")
+    wfl.add_argument("--static", action="store_true")
 
     sc_ = sub.add_parser("score", help="the polish score (10 items; target 7 before showing colleagues)")
     sc_.add_argument("report", nargs="?")
@@ -1321,8 +1327,8 @@ def _main(argv=None):
             print(f"pbik: {e}", file=sys.stderr)
             return 2
     elif c == "wireframe":
-        from . import wireread as WR
-        return WR.command(args)
+        from . import wirelayout as WL, wireread as WR
+        return WL.command(args) if args.sub == "layout" else WR.command(args)
     elif c == "layout" and args.sub == "panels":
         from . import panelstyle as PS
         try:

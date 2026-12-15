@@ -671,6 +671,10 @@ def from_raw(raw, W, H, removed=(), rails_gone=False):
 
 
 def finish(els, panels, W, H, bg, raw, removed):
+    sure = [e["chart"] for e in els if e["kind"] == "chart" and not e.get("unsure")]
+    for e in els:                                    # a drawing that couldn't be read: most likely like its neighbours
+        if e["kind"] == "chart" and e.get("unsure") and sure:
+            e["chart"] = max(sorted(set(sure)), key=sure.count)
     """Reading order, keys, and which card or panel holds what; the private parts taken out."""
     out = read_order(els)
     for p, kids in panels:
@@ -752,6 +756,24 @@ def stretch(spec, window):
             e["chip"]["x"] = [round((x - x0) * k, 1) for x in e["chip"]["x"]]
     spec["page"]["window"] = [round(x0, 1), round(x1, 1)]
     spec["notes"].append("The side bar's room was closed by stretching the content to the full width.")
+
+
+def blanked(spec):
+    """The spec of a guarded project's wireframe: its sample numbers as zeros of the same shape ("84.2%" -> "00.0%"), so
+    how a number is written is kept and the number isn't. Years stay (they are headings and choices)."""
+    def zero(t):
+        return t if re.fullmatch(r"\s*(19|20)\d\d\s*", t) else re.sub(r"\d", "0", t)
+    out = json.loads(json.dumps(spec))
+    for e in out["elements"]:
+        for k in ("value", "delta", "benchmark"):
+            if isinstance(e.get(k), dict) and e[k].get("text"):
+                e[k]["text"] = zero(e[k]["text"])
+            elif isinstance(e.get(k), str):
+                e[k] = zero(e[k])
+        for c in e.get("columns") or [] if isinstance(e.get("columns"), list) else []:
+            if c.get("sample"):
+                c["sample"] = zero(c["sample"])
+    return out
 
 
 def save(spec, out):

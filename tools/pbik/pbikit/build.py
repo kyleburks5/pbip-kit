@@ -58,7 +58,7 @@ LENGTH_PROPS = re.compile(r"(radius|curve|margin|padding|width|weight|top|bottom
 SLICER_MODES = {"list": "Basic", "basic": "Basic", "dropdown": "Dropdown", "between": "Between", "before": "Before",
                 "after": "After"}
 OPS = {"=": 0, "==": 0, ">": 1, ">=": 2, "<": 3, "<=": 4}
-COLOUR_PROPS = re.compile(r"(color|colour|fill|fillcolor)$", re.I)
+COLOUR_PROPS = re.compile(r"((color|colour)(primary|secondary)?|fill|fillcolor)$", re.I)   # v1.13.23: table bands
 THEME_RE = re.compile(r"theme:(\d+)(?::(-?\d+(?:\.\d+)?))?")
 
 
@@ -83,6 +83,7 @@ class Ctx:
         self.res = F.Resolver(report, layout.get("measureTable"))
         self.owned_new = {}        # vid -> [[where, key, selector, prop]]
         self.strict = False        # --strict: a property outside Microsoft's schema is an error, not a warning
+        self.filter_button = False  # v1.13.23: this Desktop's base theme has the table's "Filter (0)" button
         self.unverified = set()    # roadmap batch 2 features this build writes (pbikit/unverified.py)
         self.layout_orders = set()  # owners whose filterSortOrder pbik set on the last build (visual-map filterOrders)
 
@@ -127,6 +128,8 @@ class Ctx:
             return fam
         if v in ("semibold", "bold", "light"):
             return f"{fam} {v.capitalize()}"
+        if str(v).startswith("font."):                # v1.13.23: a font the layout's own tokens name
+            return (self.tokens.get("font") or {}).get(v[5:], fam)
         return v
 
     def field(self, text):
@@ -512,17 +515,17 @@ def apply_expand(ctx, vid, v, d):
     #ExpansionState: roles, levels with queryRefs and isCollapsed, root isToggled). Owned."""
     if not v.get("expand"):
         return
-    raise BuildError(f"{vid}: expand isn't supported yet: Desktop kept the expansion state pbik wrote but drew the "
-                     "matrix collapsed (pbik-smoke-bulk, 2026-11-11); expand it in Desktop, save, and `pbik roundtrip` "
-                     "shows the form (roadmap gap 8)")
     if v.get("expand") != "all" or v["type"] != "pivotTable":
         raise BuildError(f"{vid}: expand takes \"all\" on a matrix (pivotTable)")
     rows = d["visual"].get("query", {}).get("queryState", {}).get("Rows", {}).get("projections", [])
     if len(rows) < 2:
         raise BuildError(f"{vid}: expand needs two or more Rows fields")
     d["visual"]["expansionStates"] = [{"roles": ["Rows"],
-                                        "levels": [{"queryRefs": [p["queryRef"]], "isCollapsed": False} for p in rows[:-1]],
+                                        "levels": [{"queryRefs": [p["queryRef"]], "isCollapsed": k == len(rows) - 1,
+                                                    "identityKeys": [p["field"]], "isPinned": True} for k, p in enumerate(rows)],
                                         "root": {"isToggled": True}}]
+    for p in rows:
+        p["active"] = True
     ctx.owned_new.setdefault(vid, []).append(["visual", "expansionStates", None, None])
     ctx.unverified.add("hierarchies")
     tree_gate(ctx, vid, d.get("$schema", ""), ["visual", "expansionStates"], d["visual"]["expansionStates"])
@@ -775,12 +778,13 @@ def apply_container(ctx, vid, v, d):
     if c == "panel":                               # v1.13.3: the visual draws the panel itself
         c = {"background": {"color": "card"}, "border": {"color": "border", "width": 1, "radius": "container.radius"},
              "shadow": True, "padding": "container.padding"}
-    if c == "off":
+    if c == "off" or isinstance(c, dict) and c.get("off"):   # v1.13.23: {"off": true, "keepLayerOrder": true}
         tmp = {"visual": {}}
         chrome_off(tmp)
         for key, entries in tmp["visual"]["visualContainerObjects"].items():
             set_entries(ctx, vid, d, "visualContainerObjects", key, entries)
-        return
+        if c == "off":
+            return
 
     def put(key, props):
         for prop, val in props.items():
@@ -1417,6 +1421,8 @@ def apply_props(ctx, vid, v, d):
     fills = custom_fill_props(ctx, v)
     for key, val in UN.card_props(v).items():       # v1.13.4: a new card's value in whole numbers unless asked
         where = "objects"
+        if key.startswith("container:actionButtonSection") and not ctx.filter_button:
+            continue                                 # v1.13.23: an older Desktop has no such button (nor the setting)
         if key.startswith("container:"):
             where, key = "visualContainerObjects", key[len("container:"):]
         path, has_sel, sel = key.partition("@")     # first @ only: a JSON selector may contain @ itself
@@ -1756,6 +1762,8 @@ def schema_gate(ctx, owner, status, msg):
         return
     if ctx.strict and status == SP.UNKNOWN:
         raise BuildError(f"{msg} (--strict)")
+    if "actionButtonSection.show" in msg:            # v1.13.23: in Desktop 2.160's own base theme, seen working there
+        return
     ctx.res.warnings.append(f"{owner}: {msg}; Desktop may refuse the file (schema error) or ignore it")
 
 
@@ -1980,6 +1988,15 @@ def register_custom_visual(rep, name):
 THEME_FILE = "design/themes/pbip-polish.json"
 
 
+def with_layout_tokens(tokens, layout):
+    """v1.13.23: layout.json `tokens` (a wireframe's own colours and font, by name) over the project's tokens."""
+    own = layout.get("tokens") if isinstance(layout.get("tokens"), dict) else {}
+    out = dict(tokens or {})
+    for k, v in own.items():
+        out[k] = {**(out.get(k) or {}), **v} if isinstance(v, dict) and isinstance(out.get(k) or {}, dict) else v
+    return out
+
+
 def default_theme(design):
     """The project's theme (gen_theme.py writes it from tokens.json) when layout.json names none, else None."""
     f = pathlib.Path(design).parent / THEME_FILE
@@ -2023,9 +2040,17 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
               + " off: building their fallbacks")
     layout = load(layout_path)
     design = pathlib.Path(root).resolve() / "design" if root else layout_path.parent.parent
+    from . import houserules as HR, wirelayout as WL    # v1.13.23: house rules and safe names, in every build
+    layout, ruled = HR.apply(layout, design.parent)
+    named = WL.safe_names(layout)
+    if not quiet:
+        for line in ruled:
+            print(line)
+        if named:
+            print(f"names: {len(named)} visual(s) got a safe internal name ({', '.join(named[:8])}); the words on the page are as written")
     from . import gridsnap as GS                # v1.10: every visual on the grid with equal gaps, before the score
     snapped, off_grid = GS.snap(layout)
-    if snapped:
+    if snapped and not ruled:
         layout_path.write_text(json.dumps(layout, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if not quiet:
         for line in snapped:
@@ -2050,7 +2075,7 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
     if any("cardStyle" in v for v in layout.get("visuals", [])):      # v1.12.3: the card style library
         from . import cardstyles as CS, udf as U
         cs_notes = []
-        layout["visuals"], cs_measures, cs_errors = CS.expand_layout(layout, U.load_tokens(design.parent),
+        layout["visuals"], cs_measures, cs_errors = CS.expand_layout(layout, with_layout_tokens(U.load_tokens(design.parent), layout),
                                                                      U.CARD_IMAGE_PROPS, cs_notes)
         if not quiet:
             for n_ in cs_notes:
@@ -2061,7 +2086,7 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
     tokens_path = pathlib.Path(tokens_path) if tokens_path else design / "tokens.json"
     if not tokens_path.exists() and (design.parent / ".pbik" / "kit.json").exists() and             (KIT_ROOT / "design" / "tokens.json").exists():
         tokens_path = KIT_ROOT / "design" / "tokens.json"       # v1.13.2: a linked project without its own yet
-    tokens = load(tokens_path) if tokens_path.exists() else {}
+    tokens = with_layout_tokens(load(tokens_path) if tokens_path.exists() else {}, layout)
     layer_templates = not templates             # an explicit --templates folder is used as given
     templates = pathlib.Path(templates) if templates else design / "templates"
     if not templates.is_dir() and (design.parent / ".pbik" / "kit.json").exists():
@@ -2127,6 +2152,10 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
             fail(f"UDF cards: {e}")
     rep.changed.extend(theme_changed + [c for c in image_changed if c not in theme_changed])
     ctx = Ctx(rep, layout, tokens)
+    from . import leftovers as LO
+    rec_ = LO.Record(map_path, rep.path)
+    ctx.filter_button = any("actionButtonSection" in f.read_text(encoding="utf-8", errors="ignore") for f in
+                            (rep.path / "StaticResources" / "SharedResources" / "BaseThemes").glob("*.json"))
     ctx.images = images
     ctx.strict = strict
     errors, log = [], []
@@ -2152,10 +2181,6 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         cv_errors += [f"{v['id']}: project.json routes.html is false (HTML Content blocked here); give it a native, SVG "
                       "or Deneb visual" for v in visuals if HC.is_html_content(v.get("type")) or
                       (v.get("build") or {}).get("method") in ("html", "html-measure")]
-    from . import leftovers as LO
-    rec_ = LO.Record(map_path, rep.path)
-    ctx.filter_button = any("actionButtonSection" in f.read_text(encoding="utf-8", errors="ignore") for f in
-                            (rep.path / "StaticResources" / "SharedResources" / "BaseThemes").glob("*.json"))
     dn_errors = dn_errors + cv_errors
     if dn_errors:
         for e in dn_errors:
@@ -2584,7 +2609,7 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
                 ctx.unverified.add("data-bookmarks")
     bm_owned = BM.write(rep, layout, page_ids, vnames, {v["id"]: v["type"] for v in visuals}, old_map, prune, log, rec_.mine)
 
-    # prune
+    # prune (v1.13.23: a leftover that is exactly what the kit wrote goes without --prune)
     removed = []
     for key, rec in (old_map.get("pages") or {}).items():       # pages pbik made that left layout.json (gap 12)
         if key in pages_spec:
@@ -2618,6 +2643,10 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
             elif not m and vf.is_dir():
                 log.append(f"not managed by pbik (no visual ID): {key}/{vf.name}")
 
+    gone_refs, ref_lines = LO.dangling(rep, ID_RE)
+    removed += gone_refs
+    log += ref_lines + LO.bookmark_lines(rep, set(bm_owned["bookmarks"]))
+
     # ID map
     vis_map = {}
     for v in layout.get("visuals", []):
@@ -2643,10 +2672,6 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
         out_map["mobile"] = mobile_owned
     orders = sorted(([f"page:{k}" for k, sp in pages_spec.items() if sp.get("filterOrder")] +
                      [v["id"] for v in visuals if v.get("filterOrder")] +
-    gone_refs, ref_lines = LO.dangling(rep, ID_RE)
-    removed += gone_refs
-    log += ref_lines + LO.bookmark_lines(rep, set(bm_owned["bookmarks"]))
-
                      (["report"] if (layout.get("report") or {}).get("filterOrder") else [])))
     if orders:
         out_map["filterOrders"] = orders
@@ -2657,6 +2682,9 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
             d = load(f) if f.exists() else {}
             if d.get("$schema") and versions.capped_url(d["$schema"], rep.target) != d["$schema"]:
                 rep.write(f, d)
+    rec_.save([p for p in [rep.defn / "bookmarks" / f"{x}.bookmark.json" for x in bm_owned["bookmarks"]]] +
+              [p for k in pages_spec for p in (rep.defn / "pages" / page_ids[k]).rglob("*.json")
+               if p.parent.parent.name != "visuals" or (ID_RE.match(p.parent.name) and ID_RE.match(p.parent.name).group(1) in keep_ids)])
     if save(map_path, out_map):
         rep.changed.append(str(map_path))
 
@@ -2682,9 +2710,6 @@ def build(report_path, layout_path, prune=False, reset=False, map_path=None, res
             print(f"{len(rep.changed)} file(s) written:")
             for c in rep.changed:
                 print(f"  {c}")
-    rec_.save([p for p in [rep.defn / "bookmarks" / f"{x}.bookmark.json" for x in bm_owned["bookmarks"]]] +
-              [p for k in pages_spec for p in (rep.defn / "pages" / page_ids[k]).rglob("*.json")
-               if p.parent.parent.name != "visuals" or (ID_RE.match(p.parent.name) and ID_RE.match(p.parent.name).group(1) in keep_ids)])
         else:
             print("No changes: the report already matches layout.json.")
     return rep.changed, removed

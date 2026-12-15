@@ -149,6 +149,8 @@ def svg_issues(name, expr):
         return []
     out = []
     for s_ in strings:
+        if s_ == "%" and '"%", "%25"' in (expr or ""):
+            continue                                   # v1.13.23: SUBSTITUTE ( x, "%", "%25" ): the cure, not the fault
         for pos in raw_percent(s_):
             out.append(f"{name}: raw '%' in SVG text ...{s_[max(0, pos - 25):pos + 10]}... (write %25)")
     return out
