@@ -263,7 +263,26 @@ def screenshot(page, out, report=None, region=None, scale=1, bridge=None):
 NO_PAGE_EXACT = __import__("re").compile(r"(?i)capture/v2|unknown method|method not found|-32601|not supported|"
                                          r"no handler|unrecognized method")
 PAGE_EXACT_NOTE = ("note: not page-exact: this Desktop has no page-exact capture (Desktop 2.155), so the screenshot is "
-                   "the visible canvas (Filters strip included); say so in review.md and skip the fidelity check")
+                   "the visible canvas (Filters strip included); say so in review.md. The fidelity check still runs: it "
+                   "finds the page in the picture (v1.13.23)")
+
+
+def capture(page_id, out, region=None, scale=2, bridge=None):
+    """v1.13.23 (B2): a picture of the page for the build's own comparison. "page" when this Desktop takes a page-exact
+    one; "canvas" when it has none (2.155, 2.157): then the visible canvas, at twice its size so the page keeps its detail."""
+    pathlib.Path(out).resolve().parent.mkdir(parents=True, exist_ok=True)
+    args = ["-PageId", page_id, "-Out", str(pathlib.Path(out).resolve()), "-Scale", str(scale)]
+    ps = shutil.which("powershell") or shutil.which("powershell.exe") or shutil.which("pwsh")
+    script = pathlib.Path(bridge) if bridge else find_bridge()
+    if region and ps and script and script.exists():
+        code, _, raw = _call(ps, script, "screenshot", [*args, "-Region", region])
+        if code == 0:
+            return "page"
+        if not NO_PAGE_EXACT.search(raw or ""):
+            run("screenshot", *args, "-Region", region, bridge=bridge)     # any other error: waited for, or said plainly
+            return "page"
+    run("screenshot", *args, bridge=bridge)
+    return "canvas"
 
 
 # ---------------------------------------------------------------- closing Desktop (v1.7, decision D1)
@@ -332,7 +351,10 @@ def open_report(root, pbip, bridge=None, wait=True, start=None, pids=None, ready
     process and its state right after opening (Desktop's own on-open marks) are recorded, so the kit may reload or
     close it later when nothing else changed. Returns (exit code, plain lines)."""
     import datetime, time
+    from .dataclass_ import under_test
     from .synth import read_json, write_json
+    if start is None and under_test():                   # v1.13.23: no test opens Desktop, whatever it runs
+        return 3, ["a test run never opens Desktop"]
     root = pathlib.Path(root)
     pids_now = (pids or desktop_pids)()
     rec = read_json(record_file(root)) or {}

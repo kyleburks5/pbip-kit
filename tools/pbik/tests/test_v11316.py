@@ -6,6 +6,7 @@ the engine builds may miss (counted), placeholder date values by evidence or one
 Every model here is invented (tests/synth_11315/): generic names, no real names, IDs, values or sources.
 """
 import datetime as dt, hashlib, importlib.util, json, os, pathlib, sys, tempfile, unittest
+os.environ.setdefault("PBIK_NO_PROMPT", "1")                                # no approval window and no Desktop, ever
 os.environ.setdefault("PBIK_HOME", tempfile.mkdtemp(prefix="pbik_home_"))   # never the person's own settings
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -198,7 +199,7 @@ class CollectAllWordingTests(unittest.TestCase):
         lp = folder / "design" / "specs" / "layout.json"
         lp.write_text(json.dumps(lay), encoding="utf-8")
         r = subprocess.run([sys.executable, str(HERE.parent / "pbik.py"), "--report", "json", "synth", "run", str(src),
-                            "--root", str(folder), "--layout", str(lp), "--collect-all"], capture_output=True,
+                            "--root", str(folder), "--layout", str(lp), "--collect-all", "--no-open"], capture_output=True,
                            text=True, encoding="utf-8")
         doc = json.loads(r.stdout)
         self.assertFalse(doc["ok"])
