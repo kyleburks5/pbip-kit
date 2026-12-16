@@ -856,8 +856,8 @@ def _main(argv=None):
     st = ds.add_parser("state")
     st.add_argument("--fail-if-dirty", action="store_true", help="exit 4 when Desktop has unsaved changes")
     rl = ds.add_parser("reload", help="reload the report (not the model); refuses while unsaved")
-    rl.add_argument("--force", action="store_true", help="also when Desktop doesn't say whether it has unsaved changes; "
-                                                         "never when it says it has")
+    rl.add_argument("--force", action="store_true", help="kept for older habits: it changes nothing. A window that has "
+                                                         "unsaved changes, or doesn't say, is never reloaded")
     rl.add_argument("--report", help="the report folder (default: the project's one)")
     rl.add_argument("--root", default=".")
     dcl = ds.add_parser("close", help="close Desktop without saving, only when its only unsaved changes are its own "
@@ -911,6 +911,8 @@ def _main(argv=None):
             for x in RL0_.stopped("Desktop has unsaved changes; nothing was changed") + [said0_]:
                 print(x)
             return 4
+        for x in RL0_.recover(at0_.parent):             # a fix left by a build that was stopped from outside
+            print(x)
         from . import synthgen as SG_, synth as S_
         try:                                            # the made-up model first, made or updated from this plan (v1.12)
             said_ = []
@@ -1858,6 +1860,12 @@ def review_cmd(args):
         with cl.redirect_stdout(io.StringIO()):
             build(str(rep), str(root / lay), quiet=True, root=root)
         D.mark_built(root, rep)
+    if not D.edited(root, rep):
+        back = RL.recover(root)                          # a fix left by a build that was stopped from outside
+        for x in back:
+            print(x)
+        if back:
+            again()
     r = RL.run(root, rep, root / lay, again, out=print)
     for x in r["lines"]:
         print(x)

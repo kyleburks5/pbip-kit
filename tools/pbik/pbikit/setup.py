@@ -358,6 +358,10 @@ def build_test(root=KIT, desktop=True, keep=False):
             import contextlib, io
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 opened = desktop_test(tmp)       # its bridge lines are the kit's own, not the person's (v1.13.1)
+            from . import desktop as DK_
+            if opened is not None and DK_.desktop_pids():
+                return True, ("a tiny made-up report built and passed the checks (its window, Setup test, is still open in "
+                              "Power BI Desktop: close it without saving)"), opened
         return True, "a tiny made-up report built and passed the checks", opened
     finally:
         if not keep:

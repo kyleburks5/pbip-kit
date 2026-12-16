@@ -533,16 +533,22 @@ pbik desktop reload                                           rem report only; r
 pbik desktop screenshot --report "Sales.Report" --page "Overview" --out _snapshots\p1.png --region 0,0,1920,1080
 ```
 `desktop open` opens the project's report in Desktop. `desktop close` closes it only when it is the window the kit
-opened, it has no unsaved changes, and the report files changed only by `pbik build`; otherwise it leaves it open and says why.
+opened and it has no unsaved changes; otherwise it leaves it open and says why.
 
 **Unsaved changes (v1.13.23).** An unsaved mark found at the start of any step (`build`, `review`, `synth run`,
 `desktop reload`, `desktop close`) is a person's edit: nothing is written, reloaded or closed, the command says
-"Desktop has unsaved changes. Save, or close without saving, then type continue." and exits 4. `--force` doesn't get past
-it (it is only for a Desktop that doesn't say whether it has unsaved changes). The kit clears its own marks at the end of
-the step that made them: where this Desktop opens the report clean, it is closed and opened fresh ("unsaved: no");
-where Desktop marks the report by itself on opening, the kit closes its window and says so. One limit: while the
-kit takes its own picture right after recalculating (up to a minute), an edit in that same window can't be told from its own mark:
-leave the window alone until the build's summary is there.
+"Desktop has unsaved changes. Save, or close without saving, then type continue." and exits 4. `--force` changes
+nothing. A check that fails or isn't answered is never "clean": the kit's own window then stops the step the same way (a
+window the kit didn't open, with no bridge at all, stops `synth run` but not `build`, which only writes files). The kit
+counts an unsaved mark as its own only in a window this same run opened and saw clean right after opening; it clears that
+mark at the end of the step (closed and opened fresh, "unsaved: no"). Where Desktop marks the report by itself on opening,
+the window stays open and the summary says to save once; after the save the next step goes on from there. One limit: for
+the whole time the kit works in the window it opened, an edit there can't be told from its own mark, so before Desktop
+opens every build says "Don't edit the report window the kit opens until the summary appears, or your edits could be lost."
+
+**Stopped in the middle of a fix.** While the review loop tries a fix, `.pbik/fix-trial.json` and a copy of the layout from
+before it are on record. If the build is stopped from outside, the next `build`, `review` or `synth run` puts that copy
+back and says so; a layout changed since then is left, with the copy beside it.
 
 ## The pilot flow (v1.13, docs/guides/)
 

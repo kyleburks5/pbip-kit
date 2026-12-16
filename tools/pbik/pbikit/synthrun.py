@@ -268,11 +268,13 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
     try:
         # ---------------------------------------------------------------- a person's unsaved edits (v1.13.23): before
         from . import reviewloop as RL0                  # anything is written, so they and the files stay together
-        said = None if collect_all else RL0.wait_for_person(root, root / f"{name}.Report", asked, "synth run")
+        said = None if collect_all else RL0.wait_for_person(root, root / f"{name}.Report", asked, "synth run",
+                                                            strict=open_desktop and desktop is None)
         if said:
             res["lines"].append(said)
             res["problems"].append({"kind": "unsaved changes in Desktop", "rule": said, "counts": {}, "stage": "start"})
             raise RunStop("start", [])
+        res["lines"] += [] if collect_all else RL0.recover(root)   # a fix left by a run that was stopped from outside
         # ---------------------------------------------------------------- layout (a stage only when it can't be read)
         def read_layout():
             lp, copied = inside_layout(root, asked)      # v1.13.16: never a file outside the project
@@ -579,6 +581,8 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                 dk.report_measures = ctx.get("report_copy") or None
             except AttributeError:                       # a stand-in that takes no settings
                 pass
+            from . import desktop as DK_
+            out(DK_.HANDS_OFF)                           # before the window is there (v1.13.23)
             t0 = time.monotonic()
             try:                                         # v1.13.15: never wait on a refused or quiet Desktop
                 secs = dk.open(ctx["base"], ctx["report"].with_suffix(".pbip"))
@@ -592,6 +596,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                                             "seconds or less", "counts": {"seconds": round(secs)}})
                 dk.probe(root, ctx["cm"], ctx["plan"])
             except DesktopEdited as e:
+                ctx["told"] = str(e)                     # the last line the person reads
                 raise RunStop("open", [{"kind": "unsaved changes in Desktop", "rule": str(e), "counts": {}}])
             except DesktopRefused:
                 raise RunStop("open", [{"kind": "Desktop refused the model", "rule": "Desktop opened the window "
@@ -632,6 +637,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             skip("known-number check", "nothing open" if "open_s" not in ctx else "the model didn't load")
         if hasattr(ctx.get("dk"), "leave") and not collect_all:
             ctx["dk"].leave(ctx["base"])
+            ctx["left"] = True
         # ---------------------------------------------------------------- the review and polish loop (v1.13.23)
         def review():
             from . import build as B, desktop as D, reviewloop as RL, versions as V
@@ -645,7 +651,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             if dk is None and not ctx.get("loaded"):
                 dk = RL.NoDesk("the run was asked not to open Desktop" if not open_desktop else "the model isn't open in Desktop")
             also = [layout] if pathlib.Path(layout).resolve() != lp.resolve() else []
-            r = RL.run(root, rep, lp, again, desk=dk, slicers=(ctx.get("desktop") or {}).get("slicers"), also=also, out=out)
+            r = RL.run(root, rep, lp, again, desk=dk, slicers=(ctx.get("desktop") or {}).get("slicers"), also=also, out=out, warned=bool(ctx.get("loaded")))
             ctx["review"] = r
             res["lines"] += r["lines"]
             return f"{r['rounds']} round(s), " + (f"{r['fidelity']:g}% like the wireframe, " if r["fidelity"] is not None else
@@ -667,6 +673,12 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         res["stopped"] = e.stage
         if "report" in ctx and all(s != "review" for s, _, _ in res["stages"]):   # v1.13.23: never left out in silence
             skip("review", f"the run stopped at the {e.stage}")
+        if "open_s" in ctx and not ctx.get("left") and not collect_all and hasattr(ctx.get("dk"), "leave"):
+            said = ctx["dk"].leave(ctx["base"])          # its own recalculation's mark never waits for the next step
+            res["lines"] += [said] if said else []
+        if ctx.get("told"):
+            res["lines"].append(ctx["told"])
+            RL0.waiting(root, root / f"{name}.Report", asked, "synth run", ctx["told"])
     res["seconds"] = round(time.time() - started, 1)
     res["summary"] = SP.summary(ctx["plan"]) if "plan" in ctx else None
     res["values"] = ctx.get("vals")                       # the rows written (kept in memory only, never logged)
@@ -945,14 +957,12 @@ class DesktopCheck:
         t0 = clock()
         rep = next(pathlib.Path(root).glob("*.Report"), None)
         if D.desktop_pids() and rep:                     # v1.13.23: the last run's window holds the model before this one
-            try:
+            try:                                         # any doubt, a failed check included, is never "clean"
                 why = D.close(root, rep)
             except (Exception, SystemExit):              # noqa: BLE001
-                why = None
-            if why == D.UNSAVED:
-                raise DesktopEdited(why)
-            if not why:
-                D.gone()
+                why = D.UNSAVED
+            if why or not D.gone():
+                raise DesktopEdited(D.UNSAVED if D.is_mine(root) else D.OTHER)
         code, _ = D.open_report(root, pbip, wait=False)
         if code != 0:
             return None
@@ -1000,15 +1010,18 @@ class DesktopCheck:
         return _count(rows) * 2 < len(names)             # an empty table can be meant to be empty; most of them can't
 
     def leave(self, root):
-        """The end of this step: Desktop without unsaved changes, or closed (the review opens it again)."""
+        """The end of this step: its own marks closed away (the review opens it again). Returns the line to say when a
+        window was closed, or None; a window that marked itself on opening is left for the person."""
         from . import desktop as D
         rep = next(pathlib.Path(root).glob("*.Report"), None)
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 if rep and any(D.own_marks(p) for p in D.desktop_pids()):
-                    D.settle(root, rep, reopen=False)
+                    how, said = D.settle(root, rep, reopen=False)
+                    return said if how == "closed" else None
         except (Exception, SystemExit):                  # noqa: BLE001  the review says what it finds
             pass
+        return None
 
     def probe(self, root, c, plan):
         """Is the model loaded? One small count, within PROBE_TIMEOUT_S: an error means Desktop refused the model

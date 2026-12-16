@@ -164,6 +164,8 @@ def continue_lines(root):
     if was.get("notRun"):                                # v1.13.23: it stopped before writing anything
         how = "`pbik synth run`" if was["notRun"] == "synth run" else "`pbik build`"
         say.append(f"The last step stopped before it changed anything, because Desktop had unsaved changes. First: {how} again, the same way.")
+    elif (pathlib.Path(root) / RL.TRIAL).is_file():      # v1.13.23: stopped from outside in the middle of a fix
+        say.append("The last build was stopped in the middle of trying a fix. First: `pbik build` again, the same way: it puts the layout back as it was first.")
     elif was.get("waiting"):                             # v1.13.23: stopped for an open Desktop
         say.append("The last build's check stopped because Desktop was open. First: `pbik review` (picture, comparison, score and fixes).")
     say += [x[2:] for x in lines if x.startswith(("- Open questions: ", "- Last problem: ")) and

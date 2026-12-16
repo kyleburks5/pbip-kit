@@ -638,13 +638,15 @@ class PartB(Golden):
 class Window:
     """A simulated Power BI Desktop: one window, its unsaved mark, and who made it. Nothing real is started."""
 
-    def __init__(self, test, root, opens_clean=True, reload_marks=False):
+    def __init__(self, test, root, opens_clean=True, reload_marks=False, saving_helps=True, exact=True):
         self.root, self.opens_clean, self.reload_marks = pathlib.Path(root), opens_clean, reload_marks
+        self.saving_helps, self.exact = saving_helps, exact      # saved once, it opens clean; it takes page-exact pictures
+        self.silent, self.asked, self.at = 0, 0, {}              # checks that fail next; checks made; {event: what happens then}
         self.pid, self.next, self.dirty, self.mine, self.did, self.lost, self.during = None, 5000, False, False, [], [], None
         from pbikit import dataclass_ as DC
         for obj, name, new in ((DC, "under_test", lambda: False), (D, "desktop_pids", lambda: [self.pid] if self.pid else []),
                                (D, "run", self.run), (D, "start_desktop", self.start), (D, "stop_window", self.stop),
-                               (D, "calculate", self.calculate), (D, "capture", self.capture), (D, "_OWN", set())):
+                               (D, "calculate", self.calculate), (D, "capture", self.capture), (D, "_OWN", set()), (D, "_RUN", {})):
             m = mock.patch.object(obj, name, new)
             m.start()
             test.addCleanup(m.stop)
@@ -655,12 +657,24 @@ class Window:
     def new_command(self):
         """What the kit remembers in memory ends with a command."""
         D._OWN.clear()
+        D._RUN.clear()
 
     def person(self, edits=True):
         self.dirty, self.mine = edits, edits
 
+    def saves(self):
+        """A person saves in the window: Desktop writes the report's files its own way, and the mark goes."""
+        f = next(self.root.glob("*.Report")) / "definition/report.json"
+        f.write_text(json.dumps(load(f), separators=(",", ":")), encoding="utf-8")
+        self.person(False)
+        self.opens_clean = self.opens_clean or self.saving_helps
+
     def run(self, action, *a, **k):
         if action == "state":
+            self.asked += 1
+            if self.silent:
+                self.silent -= 1
+                raise SystemExit(D.UNAVAILABLE)
             return json.dumps({"currentFilePath": str(next(self.root.glob("*.pbip"))), "hasUnsavedChanges": self.dirty})
         assert action == "reload", action
         self._ends("reload")
@@ -669,12 +683,14 @@ class Window:
 
     def _ends(self, how):
         self.did.append(how)
+        self.at.pop(how, lambda: None)()
         if self.mine:
             self.lost.append(how)
         self.mine = False
 
     def start(self, pbip):
         self.did.append("open")
+        self.at.pop("open", lambda: None)()
         self.next += 1
         self.pid, self.dirty, self.mine = self.next, not self.opens_clean, False
 
@@ -692,7 +708,7 @@ class Window:
         shutil.copy(GOLD / "desktop.png", out)
         if self.during:
             self.during()
-        return "page"
+        return "page" if self.exact or not region else "canvas"
 
 
 class Unsaved(Golden):
@@ -721,20 +737,211 @@ class Unsaved(Golden):
         self.assertIn("calculate", w.did, "the numbers, so no bar hides the page")
         self.assertEqual((w.pid is not None, w.dirty), (True, False), "open, and unsaved: no")
         self.assertIn("no unsaved changes", text)
-        self.assertIn("leave its window alone", text)
+        self.assertIn(D.HANDS_OFF, text)
         w.did.clear()
         w.new_command()
         self.assertEqual(self.build(p)[0], 0, "the next build isn't stopped by the kit's own marks")
         self.assertFalse(w.dirty)
 
-    def test_an_older_desktop_that_marks_itself_is_closed_again(self):
+    def ask(self, p, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                code = cli.main([*args, "--root", str(p)])
+            except SystemExit as e:
+                code = e.code
+        return code or 0, out.getvalue()
+
+    def synth(self, p, w, approve=None, query=None):
+        """A whole `synth run` with the real Desktop steps; only the engine's answers are made up."""
+        out = []
+        with mock.patch.object(SR.DesktopCheck, "query", query or (lambda *a, **k: [["5"]])), \
+                mock.patch.object(SR.DesktopCheck, "verify", lambda *a, **k: {"problems": [], "line": "ok"}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            r = SR.run(str(p / "model.tmdl"), str(p), name="Subscription Health", layout=str(p / "design/specs/layout.json"),
+                       approve=approve or (lambda *a: True), today=TODAY, out=lambda *a: (out.append(" ".join(map(str, a))), w.did.append("said")))
+        return r, out
+
+    def test_a_failed_check_is_never_clean(self):
+        """The second review's blocker: unsaved edits there, and Desktop doesn't answer the first checks."""
+        for n in (0, 1, 2, 3, 5, 20, 10 ** 6):
+            for how in ("synth run", "build", "review", "reload", "close"):
+                with self.subTest(how, failed=n):
+                    p = self.copy()
+                    w = Window(self, p)
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        D.open_report(p, (p / self.rep.name).with_suffix(".pbip"))
+                    w.new_command()
+                    w.did.clear()
+                    w.person()
+                    w.silent, w.asked = n, 0
+                    if how == "synth run":
+                        r, _ = self.synth(p, w)
+                        self.assertFalse(r["ok"])
+                        text = "\n".join(r["lines"])
+                        self.assertEqual(text.splitlines()[-1], self.SAY)
+                    elif how == "build":
+                        code, text = self.build(p)
+                        self.assertEqual((code, text.strip().splitlines()[-1]), (4, self.SAY))
+                    elif how == "review":
+                        code, text = self.ask(p, "review")
+                        self.assertEqual((code, text.strip().splitlines()[-1]), (4, self.SAY))
+                    else:
+                        code, text = self.ask(p, "desktop", how)
+                        self.assertEqual(code, D.DIRTY)
+                        self.assertIn(self.SAY, text)
+                    self.assertEqual([x for x in w.did if x != "said"], [])
+                    self.assertEqual((w.lost, w.dirty, w.pid is not None), ([], True, True))
+
+    def test_checks_that_fail_later_in_the_run(self):
+        """The edit comes after the first check, and the later ones fail."""
+        for n in (0, 1, 2, 5, 20):
+            with self.subTest(failed=n):
+                p = self.copy()
+                w = Window(self, p)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    D.open_report(p, (p / self.rep.name).with_suffix(".pbip"))
+                w.new_command()
+                w.did.clear()
+
+                def edits(*a):
+                    w.person()
+                    w.silent = n
+                    return True
+                r, _ = self.synth(p, w, approve=edits)
+                self.assertEqual((r["stopped"], r["lines"][-1]), ("open", self.SAY))
+                self.assertEqual(([x for x in w.did if x != "said"], w.lost, w.dirty), ([], [], True))
+
+    def test_no_answer_from_a_window_the_kit_didnt_open(self):
+        """Without a bridge a build still writes its files (it never touches that window); synth run needs Desktop: it stops."""
         p = self.copy()
+        w = Window(self, p)
+        w.pid, w.silent = 77, 10 ** 6
+        w.person()
+        self.assertEqual(self.build(p)[0], 0)
+        r, _ = self.synth(p, w)
+        self.assertEqual((r["stopped"], r["lines"][-1]), ("start", self.SAY))
+        self.assertEqual((self.touched(w), w.lost), ([], []))
+
+    def test_only_a_window_seen_clean_by_this_run_is_claimed(self):
+        p = self.copy()
+        w = Window(self, p)
+        pbip = (p / self.rep.name).with_suffix(".pbip")
+        with contextlib.redirect_stdout(io.StringIO()):
+            D.open_report(p, pbip)
+            self.assertTrue(D.claim())
+            w.new_command()
+            self.assertFalse(D.claim(), "opened by an earlier run")
+            D.close(p)
+            w.opens_clean = False
+            D.open_report(p, pbip)
+            self.assertFalse(D.claim(), "never seen clean")
+            self.assertEqual(D.close(p), D.UNSAVED)
+            w.stop(w.pid)
+            w.opens_clean = True
+            w.at["open"] = lambda: setattr(w, "silent", 10 ** 6)
+            with mock.patch.object(D, "wait_ready", lambda *a: True):
+                D.open_report(p, pbip)
+            w.silent = 0
+            self.assertFalse(D.claim(), "it never answered, so it was never confirmed clean")
+
+    def test_the_warning_comes_before_desktop_opens(self):
+        say = "Don't edit the report window the kit opens until the summary appears, or your edits could be lost."
+        self.assertEqual(D.HANDS_OFF, say)
+        p = self.copy()
+        w = Window(self, p)
+        r, out = self.synth(p, w)
+        self.assertEqual((r["ok"], out.count(say)), (True, 1), r["lines"])
+        self.assertLess(w.did.index("said"), w.did.index("open"))
+        for how in ("build", "review"):
+            p = self.copy()
+            w = Window(self, p)
+            seen = []
+            real = RL.Desk.show
+            with mock.patch.object(RL.Desk, "show", lambda *a: (seen.append((sys.stdout.getvalue(), list(w.did))), real(*a))[1]):
+                _, text = self.build(p) if how == "build" else self.ask(p, "review")
+            self.assertIn(say, seen[0][0], how)
+            self.assertEqual(seen[0][1], [], "Desktop isn't open yet")
+            self.assertEqual(text.count(say), 1)
+
+    def test_a_desktop_that_marks_the_report_on_opening(self):
+        """Seen in 2.161 for a report never saved there; 2.157 isn't on record, so it may do it too."""
+        for exact in (True, False):
+            for how in ("build", "synth run"):
+                with self.subTest(how, exact=exact):
+                    p = self.copy()
+                    w = Window(self, p, opens_clean=False, exact=exact)
+                    if how == "build":
+                        code, text = self.build(p)
+                        self.assertEqual(code, 0, text)
+                    else:
+                        r, _ = self.synth(p, w)
+                        self.assertTrue(r["ok"], r["lines"])
+                        text = "\n".join(r["lines"])
+                    self.assertIn("picture", w.did)
+                    self.assertRegex(text, r"Take a picture of the page: done")
+                    self.assertNotIn("close", w.did, "nothing proves whose mark it is")
+                    self.assertIn("Save it once", text)
+
+    def test_save_then_continue_is_one_step(self):
+        for helps in (True, False):                      # saved once, it opens clean from then on; or it never does
+            for how in ("build", "changed", "theme", "review", "synth run", "reload", "close"):
+                with self.subTest(how, helps=helps):
+                    p = self.copy()
+                    w = Window(self, p, opens_clean=False, saving_helps=helps)
+                    self.build(p)
+                    w.new_command()
+                    if how != "review":                  # a step that writes stops first; "continue" after a build is review
+                        code, text = self.build(p)
+                        self.assertEqual((code, text.strip().splitlines()[-1]), (4, self.SAY))
+                    w.saves()
+                    w.did.clear()
+                    w.new_command()
+                    if how in ("changed", "theme"):
+                        f = p / ("design/specs/layout.json" if how == "changed" else load(p / "design/specs/layout.json")["theme"])
+                        d = load(f)
+                        if how == "changed":
+                            d["visuals"][0]["x"] += 10
+                        else:
+                            d["dataColors"] = ["#123456"]
+                        f.write_text(json.dumps(d), encoding="utf-8")
+                    if how == "synth run":
+                        r, _ = self.synth(p, w)
+                        self.assertTrue(r["ok"], r["lines"])
+                        code, text = 0, "\n".join(r["lines"])
+                    elif how in ("build", "changed", "theme"):
+                        code, text = self.build(p)
+                    elif how == "review":
+                        code, text = self.ask(p, "review")
+                    else:
+                        code, text = self.ask(p, "desktop", how)
+                    self.assertEqual(code, 0, text)
+                    self.assertNotIn(self.SAY, text, "not asked a second time")
+                    if how not in ("reload", "close"):
+                        self.assertIn("picture", w.did)
+                    if how == "review":
+                        self.assertEqual(self.touched(w), [], "the saved window is looked at as it is")
+                    self.assertEqual(w.lost, [])
+
+    def test_a_fix_still_to_try_waits_for_the_save(self):
+        """A Desktop that marks itself, and a fix worth trying: one look, the sentence, then review goes on after the save."""
+        p = self.copy()
+        lf = p / "design/specs/layout.json"
+        lay = load(lf)
+        for v in lay["visuals"]:
+            if v["type"] in ("tableEx", "pivotTable", "clusteredColumnChart", "columnChart"):
+                v.update(y=v["y"] - 120, w=v["w"] - 150)
+        lf.write_text(json.dumps(lay), encoding="utf-8")
         w = Window(self, p, opens_clean=False)
+        before = lf.read_bytes()
         code, text = self.build(p)
-        self.assertEqual(code, 0, text)
-        self.assertIn("picture", w.did)
-        self.assertIsNone(w.pid, "no window is left that says unsaved")
-        self.assertIn("Desktop is closed", text)
+        self.assertEqual(text.strip().splitlines()[-1], self.SAY)
+        self.assertEqual((lf.read_bytes(), w.lost), (before, []), "no fix is kept that nothing could check")
+        w.saves()
+        w.new_command()
+        code, text = self.ask(p, "review")
+        self.assertIn("Fixed: ", text)
+        self.assertEqual((code, w.lost, w.dirty), (0, [], False), text)
 
     def test_a_reload_ends_clean(self):
         p = self.copy()
@@ -841,8 +1048,85 @@ class Unsaved(Golden):
         """Whoever calls it: the reload asks for the unsaved mark first."""
         text = (KIT / ".claude/scripts/pbi-bridge.ps1").read_text(encoding="utf-8")
         part = text[text.index("'reload' {"):text.index("'screenshot' {")]
-        self.assertLess(part.index("hasUnsavedChanges"), part.index("file.reload/v1"))
+        self.assertLess(part.index("hasUnsavedChanges -ne $false"), part.index("file.reload/v1"), "no answer counts as unsaved")
         self.assertIn("throw", part[:part.index("file.reload/v1")])
+
+
+class StoppedMidFix(Golden):
+    """A build stopped from outside (a closed terminal, a time limit) while it tries a fix."""
+
+    def stopped(self, when="compare", nth=2, series=False):
+        p = self.copy()
+        self.rebuilder(p)()
+        lf, n, real = p / "design/specs/layout.json", [], FD.compare
+        before = lf.read_bytes()
+
+        def compare(*a, **k):
+            n.append(1)
+            if when == "compare" and len(n) == nth:
+                raise KeyboardInterrupt                  # nothing in the kit catches it: like a killed program
+            return {**real(*a, **k), "percent": 60 + 5 * len(n) if series else 60}
+
+        def one(root, layout, res, spec, tried, most=None):
+            layout["visuals"][0]["x"] += 40
+            return [f"moved the title, {len(n)}"]
+        with mock.patch.object(FD, "compare", compare), mock.patch.object(RL, "fix", one), \
+                mock.patch.object(SC, "total", lambda q: 5), self.assertRaises(KeyboardInterrupt):
+            self.loop(p)
+        self.assertNotEqual(lf.read_bytes(), before)
+        return p, lf, before
+
+    def test_the_next_run_puts_the_layout_back_and_says_so(self):
+        from pbikit import selfhelp as SH
+        for how in ("build", "review", "synth run"):
+            with self.subTest(how):
+                p, lf, before = self.stopped()
+                self.assertIn("in the middle of trying a fix", "\n".join(SH.continue_lines(p)))
+                out, here = io.StringIO(), os.getcwd()
+                try:
+                    os.chdir(p)
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                        if how == "synth run":
+                            r = SR.run(str(p / "model.tmdl"), str(p), name="Subscription Health", layout=str(lf), approve=lambda *a: True,
+                                       today=TODAY, out=quiet, open_desktop=False, review_desk=StandIn())
+                            print("\n".join(r["lines"]))
+                        else:
+                            cli.main(["build", self.rep.name, str(lf)] if how == "build" else ["review", "--root", str(p)])
+                finally:
+                    os.chdir(here)
+                self.assertIn("stopped in the middle of trying a fix (moved the title, 1). I put the layout back", out.getvalue())
+                self.assertEqual(load(lf)["visuals"][0]["x"], json.loads(before)["visuals"][0]["x"])
+                self.assertFalse((p / RL.TRIAL).exists() or (p / RL.TRIAL_COPY).exists())
+                self.assertFalse(lf.with_name("layout.before-fixes.json").exists())
+                self.assertEqual(RL.recover(p), [], "said once")
+
+    def test_an_earlier_fix_that_helped_is_kept(self):
+        p, lf, before = self.stopped(nth=3, series=True)
+        self.assertEqual(len(RL.recover(p)), 1)
+        self.assertEqual(load(lf)["visuals"][0]["x"], json.loads(before)["visuals"][0]["x"] + 40, "the first, not the second")
+        self.assertTrue(lf.with_name("layout.before-fixes.json").exists())
+
+    def test_a_half_written_layout_comes_back(self):
+        p, lf, before = self.stopped()
+        lf.write_text(lf.read_text(encoding="utf-8")[:500], encoding="utf-8")
+        self.assertIn("I put the layout back", RL.recover(p)[0])
+        self.assertEqual(lf.read_bytes(), before)
+
+    def test_someones_change_since_then_is_kept(self):
+        p, lf, before = self.stopped()
+        lay = load(lf)
+        lay["visuals"][1]["x"] += 5
+        lf.write_text(json.dumps(lay), encoding="utf-8")
+        now = lf.read_bytes()
+        self.assertIn("I left it as it is", RL.recover(p)[0])
+        self.assertEqual(lf.read_bytes(), now)
+        self.assertEqual((p / "design/specs/layout.before-stopped-fix.json").read_bytes(), before)
+
+    def test_a_normal_end_leaves_no_record(self):
+        p = self.copy()
+        self.loop(p)
+        self.assertFalse((p / RL.TRIAL).exists())
+        self.assertEqual(RL.recover(p), [])
 
 
 class OpensClean(unittest.TestCase):
