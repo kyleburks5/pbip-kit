@@ -358,6 +358,8 @@ Gaps 1 and 20 shipped in batch 1; every other gap is listed below, in the order 
 - [ ] One step to start a project: works in the current folder even when a script and a wireframe are already in it,
       and asks for the data class in plain words.
 - [ ] The approval window's summary and its dropdowns always agree.
+- [ ] Made-up calendar: a Year column is filled 1 to 18 when the calendar isn't marked as a date table (found in the
+      v1.13.23 review); it should hold the project's years like any other calendar.
 
 ### Next: v1.14.0 (binding)
 

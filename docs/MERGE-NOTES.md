@@ -382,7 +382,8 @@ Suite: tools/pbik/tests/test_v11323.py; golden build: tools/regression/cases/fid
 - The layout takes the wireframe's places, accent colours, fonts, corners and words; number cards with a change pill and
   a benchmark use the kit's SVG card style; hidden panels start hidden with a button to open and one to close; the page
   is 1920 wide and as tall as its content; dropdowns are at least 76 px tall; headings are the wireframe's, never raw
-  field names; any title builds (the kit makes the internal names safe).
+  field names; any title builds (the kit makes the internal names safe: path characters, quotes and control characters
+  never reach a folder name; a visual ID or a report name that holds them is refused; tools/pbik/README.md).
 - House rules (design/rules/house-rules.json): they override the wireframe and the agent. "No side navigation" ships
   off; a layer turns it on with `policy.houseRules` (docs/architecture/core-and-layers.md). The build says what it removed.
 - A rebuild clears the kit's own leftovers (visuals, pages, bookmarks, interactions) when they are exactly as the kit
@@ -390,12 +391,17 @@ Suite: tools/pbik/tests/test_v11323.py; golden build: tools/regression/cases/fid
 
 **The review and polish loop is part of every build** (`pbik build`, `pbik synth run`; no switch to leave it out)
 - Check, show in Desktop, picture, comparison with the wireframe, polish score, fixes: up to 5 rounds, until 90% and
-  7/10, or what is left is listed with a reason. A fix that doesn't help is taken back.
+  7/10, or what is left is listed with a reason. A fix is kept only when likeness doesn't drop, polish doesn't drop and
+  one of them gains more than noise (0.5 points or 1 point); otherwise it is taken back, and the summary says so. If the
+  check breaks after a fix, the fix is taken back and reported too.
 - The comparison goes part by part (place, kind, words, text sizes, colours, corners, empty, cut off, missing, extra) and
   draws the wireframe and the build side by side with the differences marked (design/reviews/, in the project only).
-- On a Desktop with no page-exact picture (2.155, 2.157) it uses the visible window and finds the page in it.
-- Desktop with changes the kit didn't make: nothing is discarded; it stops with "Close Desktop without saving, then type
-  continue." `pbik review` goes on from there.
+- On a Desktop with no page-exact picture (2.155, 2.157) it uses the visible window and finds the page in it. A real
+  Desktop 2.157 was never tried.
+- Unsaved changes in Desktop at the start of any step that would reload or close it (build, review, the made-up model's
+  run, reload, close; theme changes too) are a person's edit: nothing is written, reloaded or closed, and it says "Desktop
+  has unsaved changes. Save, or close without saving, then type continue." The kit ends its own steps with nothing
+  unsaved: its window is closed and opened fresh, or closed where that Desktop marks the report by itself on opening.
 - The score reads the layout that was built, and names it (before, always design/specs/layout.json). For a wireframe
   page, alignment and text sizes are judged against the wireframe; the header-band check doesn't apply.
 - Every build ends with each step, ran or skipped and why, the rounds, the percentage, the score and what is different.
@@ -407,18 +413,41 @@ Suite: tools/pbik/tests/test_v11323.py; golden build: tools/regression/cases/fid
 - A visual can declare the data it needs (`expect` in layout.json): a range, a list, or one value per row.
 - Warnings: a table whose rows are all the same, a slicer with no path to a visual, a measure no slicer changes.
 
+**Changed behaviour: matrix `expand`**
+- `expand: "all"` on a matrix builds again. Since roadmap gap 8 it stopped the build with an error; the form now written
+  opened every row group in Desktop 2.160. A layout that has the key and used to fail now builds with its groups open;
+  a layout without it is unchanged.
+
+**Fixed after the independent review** (the same version, cut again; it was never sent anywhere)
+- The loop kept fixes that gained nothing: now only a real gain with no drop is kept (above). Tested: no gain, +0.1% with
+  polish 9 to 3, a real gain, and a check that breaks after the fix.
+- A person's unsaved changes could be lost: now every step stops first (above). Tested with a simulated Desktop, and in
+  the real one on a made-up report: after a visual was moved by hand, build, reload and close each stopped, with the
+  window and the files untouched. One limit: a change made in the kit's own window during the seconds it takes its
+  picture can't be told from the kit's own work, so the build says to leave the window alone until the summary.
+- New tests: the go-live guard run for real through the loop; "a measure no slicer changes" appears; declared ranges are
+  checked in the finished rows.
+- Desktop 2.161 (2.161.732.0): its new base theme is recorded. That theme moves a matrix group's totals to a "Total" row
+  of their own (three more rows and a scroll bar in the golden build); the wireframe's theme puts them back on the
+  group's row, as drawn. The golden build's report check now covers the themes too, so such a change can't pass unseen.
+- A page that isn't made from a wireframe says so in its layout (`"wireframe": false`, /smoke's page): before, the loop
+  drew the project's wireframe onto it.
+
 **For the reviewer, please confirm**
-- `expand: "all"` on a matrix is allowed again (a build error since roadmap gap 8): the form now written opened the groups
-  in Desktop 2.160.
 - Tables: the "Filter (0)" button is turned off through the wireframe's own theme, only where Desktop's base theme has it.
 
-**Desktop check** (2.160.1233.0): fidelity-dashboard from wireframe to finished report: 97.8% like the wireframe, polish
-9/10, 1 round. The same with the page-exact picture switched off, as on 2.157: 97.8%, 9/10. Not clicked in Desktop: the
+**Desktop check** (2.161.732.0, the cut): fidelity-dashboard 97.8% like the wireframe, polish 9/10, 1 round, Desktop left
+with no unsaved changes; /smoke passed (card, button slicer, table, theme). Tables in the kit's standard theme now show
+"Sort (0)" beside "Filter (0)" (Desktop's own buttons).
+**Earlier Desktop check** (2.160.1233.0): fidelity-dashboard from wireframe to finished report: 97.8% like the wireframe, polish
+9/10, 1 round. The same with the page-exact picture switched off, as on 2.157: 97.8%, 9/10 (that is this
+Desktop with the feature off: a real Desktop 2.157 was never tried). Not clicked in Desktop: the
 More Filters panel's open and close buttons (their bookmarks are checked in the files, the panel seen open in a picture).
 
 **Older tests changed** (for a reviewer)
 - test_pbik.py: five tests that expected the kit's own unchanged leftovers kept without `--prune`, an error for a space in
   a name, and an error for `expand`. test_v11319.py: the run has two more stages (binding check, review).
+  test_v17.py and test_v11319.py: the stop for unsaved changes (its sentence, nothing closed or reloaded).
   test_v11316.py: never opens Desktop. regress.py: "case(s) pass" instead of "case(s) unchanged".
 
 **Copilot files**: synced with CLAUDE.md, the rules and the commands.

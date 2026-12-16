@@ -131,4 +131,4 @@ steps in design/known-gaps.md (the pre-pbik gaps are history in examples/known-g
 - Refresh is allowed when the source files exist in data/. Never repoint a source, and never refresh a model whose source is missing. A Calculate-only recalculation is always allowed.
 - After adding calculated columns or tables, run a Calculate-only recalculation (it reads no data source). If it fails with "base version must not be negative", reconnect the modeling MCP first.
 - Never reload or refresh while Desktop shows unsaved changes. Check first (`pbik desktop state --fail-if-dirty`) and stop if it's dirty; `pbik desktop reload` refuses on its own.
-- After the agent edits report files, and after any reload or refresh (it marks the report unsaved itself), close Desktop without saving and reopen before the next reload.
+- An unsaved mark at the start of a step is a person's edit: never reload or close that window; say "Desktop has unsaved changes. Save, or close without saving, then type continue." pbik ends its own steps with nothing unsaved; after an MCP refresh, ask the person to close without saving and reopen.

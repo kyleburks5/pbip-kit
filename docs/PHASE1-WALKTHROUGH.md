@@ -91,8 +91,8 @@ and why; say "switch to guided" or "quick build" to change it. This walkthrough 
    (fixed before you're asked), guided build, restricted, the model. *You say:* one change: "Make the bar chart rank
    channels, not regions." *Expect:* the picture again, the old assumptions replaced, not piled up. *You say:* "OK".
 9. *Expect:* a stop after the colours, the build, the checks and the polish, each with what changed. Say "OK" each
-   time. Desktop opens the report by itself ("Still opening ..." once a minute while it does); if the agent can't
-   prove Desktop holds only its own reload marks, it asks you to close Desktop without saving.
+   time. Desktop opens the report by itself ("Still opening ..." once a minute while it does); if Desktop has
+   unsaved changes, it stops and asks you to save them, or close without saving, and type continue.
 10. *Expect:* the result: before and after screenshots, "Polish n/10 (target 7 ...)", what's not done yet and what it
     couldn't fix with click steps. Note the score and your interaction count.
 11. *You say:* "Share this model with the team." *Expect:* the **Share the model pack** window (Yes / No).

@@ -154,8 +154,8 @@ writes a ranked list to `design\reviews\review.md`. It fixes nothing yet.
 It fixes the high and medium items (or the ones you name: `/fix P1-V04 P2-V01`), reloads, re-checks and commits. It
 may propose lessons for the kit: approve or decline each one. Repeat `/review` and `/fix` until the review is clean.
 
-Before every reload: if Desktop shows unsaved changes, close it without saving and reopen the `.pbip`. The assistant
-stops when Desktop is "dirty".
+If Desktop shows unsaved changes, the assistant stops and leaves the window alone: save them, or close without saving,
+then type continue.
 
 ## Done when
 

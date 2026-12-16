@@ -108,13 +108,13 @@ do (their files say how), with a check after each step and one fix and recheck w
 - the review and polish loop (v1.13.23) runs inside `pbik build` and `pbik synth run`, never as your own step: picture
   in Desktop, comparison with the wireframe, polish score, fixes, up to 5 rounds. Say its closing summary in plain words:
   every step that ran or was skipped and why, the percentage, the score, what is still different. If it ends with
-  "Close Desktop without saving, then type continue.", say exactly that and wait; then `pbik review`;
+  "Desktop has unsaved changes. Save, or close without saving, then type continue.", say exactly that and wait; then
+  `pbik continue` says what to run;
 - before further screenshots: open the report in Desktop (`pbik desktop open`: it waits until Desktop answers, saying "still
   opening" meanwhile; it never opens a second window: when another Desktop window is open it asks the person to close
-  it), reload (`pbik desktop reload`: it reloads when Desktop's only unsaved marks are its own from opening or the
-  last reload), screenshot each page (`pbik desktop screenshot`); polish: up to two rounds of review and fix against
+  it), reload (`pbik desktop reload`: it refuses while Desktop has unsaved changes), screenshot each page (`pbik desktop screenshot`); polish: up to two rounds of review and fix against
   the approved picture and design/checks.md; after screenshots. Before a reload after your own edits:
-  `pbik desktop close`; if it leaves Desktop open, ask the person to close it without saving and wait.
+  `pbik desktop close`; if it leaves Desktop open, say what it said and wait.
 - Guided build: stop after each stage, show what changed, wait for an OK. Quick build: don't stop, except when
   unsure: a check still failing after its fix, a fallback not in the plan, a measure the plan didn't name, two
   measures that fit one KPI, an approval window, a Desktop or bridge failure. Then ask one plain question with the

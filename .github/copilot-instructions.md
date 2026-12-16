@@ -139,7 +139,7 @@ steps in design/known-gaps.md (the pre-pbik gaps are history in examples/known-g
 - Refresh is allowed when the source files exist in data/. Never repoint a source, and never refresh a model whose source is missing. A Calculate-only recalculation is always allowed.
 - After adding calculated columns or tables, run a Calculate-only recalculation (it reads no data source). If it fails with "base version must not be negative", reconnect the modeling MCP first.
 - Never reload or refresh while Desktop shows unsaved changes. Check first (`pbik desktop state --fail-if-dirty`) and stop if it's dirty; `pbik desktop reload` refuses on its own.
-- After the agent edits report files, and after any reload or refresh (it marks the report unsaved itself), close Desktop without saving and reopen before the next reload.
+- An unsaved mark at the start of a step is a person's edit: never reload or close that window; say "Desktop has unsaved changes. Save, or close without saving, then type continue." pbik ends its own steps with nothing unsaved; after an MCP refresh, ask the person to close without saving and reopen.
 
 ---
 
@@ -194,8 +194,10 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   review.md. The build's own comparison with the wireframe then reads the report's files only, and says so.
 
 ## Desktop and PBIR facts
-- Desktop flags the report "unsaved" after opening and after every reload. Never reload while it's unsaved: close
-  without saving and reopen first.
+- Unsaved changes in Desktop at the start of a step are a person's edit (v1.13.23): never reload or close that window, say
+  "Desktop has unsaved changes. Save, or close without saving, then type continue." and wait. The kit ends its own steps
+  with nothing unsaved (closed and opened fresh, or closed). Seen in 2.161: a report never saved in that Desktop can say
+  "unsaved" by itself on opening; a recalculation always does; a reload and a picture don't.
 - Page-only screenshots: `pbik desktop screenshot --report <Report> --page <display name> --out <png> --region 0,0,1920,1080`
   (bridge capture v2), no Filters strip.
 - Page-navigation buttons target the page **name** (the page.json `name`, a hex id), not the display name; pbik writes
@@ -263,8 +265,8 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   (the PBIDesktop.exe id from Task Manager > Details), `pbik desktop port --pid <id>`, run-dax.ps1 `-ProcessId <id>`.
   The port comes from the running Analysis Services process, never from a port file (a closed Desktop leaves one).
 - The review loop (v1.13.23, pbikit/reviewloop.py) runs in every `pbik build` and `synth run`; `pbik review` runs it
-  again. It uses only the Desktop window the kit opened, never forces a reload, changes layout.json only where the
-  comparison or the score gets better (the layout before the first fix is kept as layout.before-fixes.json), and never
+  again. It uses only the Desktop window the kit opened, never forces a reload, keeps a fix only when neither likeness nor
+  polish drops and one gains more than noise (0.5 points or 1), else takes it back and says so (the layout before the first fix is kept as layout.before-fixes.json), and never
   removes a visual. Closing and reopening happens by itself when report.json or the theme changed.
 - Tables on Desktop 2.160 (seen 2026-12-15): the theme's `actionButtonSection` `show: false` per table type hides the
   "Filter (0)" button; the same on the visual is outside the schema.
