@@ -139,7 +139,7 @@ steps in design/known-gaps.md (the pre-pbik gaps are history in examples/known-g
 - Refresh is allowed when the source files exist in data/. Never repoint a source, and never refresh a model whose source is missing. A Calculate-only recalculation is always allowed.
 - After adding calculated columns or tables, run a Calculate-only recalculation (it reads no data source). If it fails with "base version must not be negative", reconnect the modeling MCP first.
 - Never reload or refresh while Desktop shows unsaved changes. Check first (`pbik desktop state --fail-if-dirty`) and stop if it's dirty; `pbik desktop reload` refuses on its own.
-- An unsaved mark at the start of a step is a person's edit: never reload or close that window; say "Desktop has unsaved changes. Save, or close without saving, then type continue." pbik ends its own steps with nothing unsaved; after an MCP refresh, ask the person to close without saving and reopen.
+- An unsaved mark at the start of a step is a person's edit: never reload or close that window; say "Desktop has unsaved changes. Save, or close without saving, then type continue." no answer from Desktop counts as unsaved. After an MCP refresh, ask the person to close without saving and reopen.
 
 ---
 
@@ -195,8 +195,10 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
 
 ## Desktop and PBIR facts
 - Unsaved changes in Desktop at the start of a step are a person's edit (v1.13.23): never reload or close that window, say
-  "Desktop has unsaved changes. Save, or close without saving, then type continue." and wait. The kit ends its own steps
-  with nothing unsaved (closed and opened fresh, or closed). Seen in 2.161: a report never saved in that Desktop can say
+  "Desktop has unsaved changes. Save, or close without saving, then type continue." and wait; no answer from Desktop counts
+  as unsaved. The kit closes only a clean window of its own, or its own marks in a window the same run opened and saw
+  clean; pass on its line "Don't edit the report window the kit opens until the summary appears, or your edits could be
+  lost." before it opens. Seen in 2.161: a report never saved in that Desktop can say
   "unsaved" by itself on opening; a recalculation always does; a reload and a picture don't.
 - Page-only screenshots: `pbik desktop screenshot --report <Report> --page <display name> --out <png> --region 0,0,1920,1080`
   (bridge capture v2), no Filters strip.

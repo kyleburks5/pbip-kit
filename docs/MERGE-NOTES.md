@@ -400,8 +400,18 @@ Suite: tools/pbik/tests/test_v11323.py; golden build: tools/regression/cases/fid
   Desktop 2.157 was never tried.
 - Unsaved changes in Desktop at the start of any step that would reload or close it (build, review, the made-up model's
   run, reload, close; theme changes too) are a person's edit: nothing is written, reloaded or closed, and it says "Desktop
-  has unsaved changes. Save, or close without saving, then type continue." The kit ends its own steps with nothing
-  unsaved: its window is closed and opened fresh, or closed where that Desktop marks the report by itself on opening.
+  has unsaved changes. Save, or close without saving, then type continue." A check that fails or isn't answered counts as
+  unsaved, never as clean. The kit closes only a clean window of its own, or its own marks in a window the same run
+  opened and saw clean right after opening. After a save the next step goes on from there.
+- Before Desktop opens, every build and the made-up model's run say: "Don't edit the report window the kit opens until the
+  summary appears, or your edits could be lost." That limit covers the whole time the kit works in that window (opening,
+  recalculating, its check queries, the pictures, the rounds), not only the picture.
+- A Desktop that marks a report unsaved by itself on opening (seen in 2.161 for a report never saved there; 2.157 isn't on
+  record, so take it that it may): the kit takes its picture, leaves that window open and says to save once. Fixes still
+  worth trying wait for that save.
+- A build stopped from outside in the middle of trying a fix: the next build, review or run of the made-up model notices
+  it, puts the layout from before that fix back and says so. A layout someone changed since then is left, with the earlier
+  copy beside it (layout.before-stopped-fix.json).
 - The score reads the layout that was built, and names it (before, always design/specs/layout.json). For a wireframe
   page, alignment and text sizes are judged against the wireframe; the header-band check doesn't apply.
 - Every build ends with each step, ran or skipped and why, the rounds, the percentage, the score and what is different.
@@ -423,8 +433,8 @@ Suite: tools/pbik/tests/test_v11323.py; golden build: tools/regression/cases/fid
   polish 9 to 3, a real gain, and a check that breaks after the fix.
 - A person's unsaved changes could be lost: now every step stops first (above). Tested with a simulated Desktop, and in
   the real one on a made-up report: after a visual was moved by hand, build, reload and close each stopped, with the
-  window and the files untouched. One limit: a change made in the kit's own window during the seconds it takes its
-  picture can't be told from the kit's own work, so the build says to leave the window alone until the summary.
+  window and the files untouched. One limit: a change made in the kit's own window while the kit works there can't be
+  told from the kit's own work, so every build says so before Desktop opens (above).
 - New tests: the go-live guard run for real through the loop; "a measure no slicer changes" appears; declared ranges are
   checked in the finished rows.
 - Desktop 2.161 (2.161.732.0): its new base theme is recorded. That theme moves a matrix group's totals to a "Total" row
@@ -432,6 +442,17 @@ Suite: tools/pbik/tests/test_v11323.py; golden build: tools/regression/cases/fid
   group's row, as drawn. The golden build's report check now covers the themes too, so such a change can't pass unseen.
 - A page that isn't made from a wireframe says so in its layout (`"wireframe": false`, /smoke's page): before, the loop
   drew the project's wireframe onto it.
+
+**Fixed after the second independent review** (cut again; still never sent anywhere)
+- The made-up model's run took "Desktop didn't answer" for "nothing unsaved" and could then close a window with a person's
+  edits. Tested with the simulated Desktop: 0, 1, 2, 3, 5, 20 and endless failed checks with an unsaved edit there, for that
+  run, build, review, reload and close: never closed or reloaded, the person always told. Tried once in the real Desktop
+  2.161 on a made-up report (unsaved changes there, 0, 2, 5 and endless failed checks): the window stayed open, with the
+  same sentence. Going on after a save was tested with the simulated Desktop only.
+- Without a bridge at all, a window the kit didn't open doesn't stop `pbik build`: it only writes files and never touches
+  that window. The made-up model's run needs Desktop, so it stops there too.
+- `pbik desktop reload --force` no longer gets past a Desktop that doesn't say whether it has unsaved changes. The kit's
+  window from an earlier run is closed (when clean) and opened again instead of reloaded.
 
 **For the reviewer, please confirm**
 - Tables: the "Filter (0)" button is turned off through the wireframe's own theme, only where Desktop's base theme has it.
