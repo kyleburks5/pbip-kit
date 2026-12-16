@@ -324,7 +324,7 @@ Versions are pinned and recorded in [VERSIONS.md](../VERSIONS.md). Plugin auto-u
 | Symptom | What to do |
 | --- | --- |
 | pbik exits 3 ("bridge not available") | The Desktop Bridge isn't there. That means "not checked", not "clean". Reload by hand: File > Close (don't save), open the `.pbip` again, check the title bar shows no unsaved mark. Take screenshots by hand at 100% zoom into `_snapshots\<page>.png` |
-| pbik exits 4, or "unsaved changes" | Someone's changes in Desktop aren't saved. Save them, or close without saving, then type continue: the kit never reloads or closes that window itself |
+| pbik exits 4, or "unsaved changes" | Someone's changes in Desktop aren't saved. Save them, or close without saving, then type continue: the kit never reloads or closes that window itself, and writes nothing while they are there. The same when Desktop gives no clear answer within 2 minutes. A change made by hand doesn't last even when saved: the next build puts back whatever the plan sets |
 | The second `pbik build` doesn't print "No changes" | Something in layout.json or a template isn't stable. Check `git diff` and report it |
 | `pbik validate`: visual without an ID | A visual made in Desktop. Give it an ID in layout.json, or remove it in Desktop |
 | `pbik validate`: "not cached" schema warning | Run `pbik schemas fetch <Report>` with network access. Microsoft doesn't publish every version Desktop writes, so a few may stay uncached |

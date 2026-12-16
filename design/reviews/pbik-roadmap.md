@@ -360,6 +360,9 @@ Gaps 1 and 20 shipped in batch 1; every other gap is listed below, in the order 
 - [ ] The approval window's summary and its dropdowns always agree.
 - [ ] Made-up calendar: a Year column is filled 1 to 18 when the calendar isn't marked as a date table (found in the
       v1.13.23 review); it should hold the project's years like any other calendar.
+- [ ] A guide "change a finished report": what to say in the chat, and what happens to a change made by hand in Desktop.
+      With it, offer to pull hand edits into the layout: after a save in Desktop, list what differs from the plan and ask
+      which to keep (found in the v1.13.23 review: today the next build puts the plan back, and says so).
 
 ### Next: v1.14.0 (binding)
 

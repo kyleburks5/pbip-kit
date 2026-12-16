@@ -139,7 +139,7 @@ steps in design/known-gaps.md (the pre-pbik gaps are history in examples/known-g
 - Refresh is allowed when the source files exist in data/. Never repoint a source, and never refresh a model whose source is missing. A Calculate-only recalculation is always allowed.
 - After adding calculated columns or tables, run a Calculate-only recalculation (it reads no data source). If it fails with "base version must not be negative", reconnect the modeling MCP first.
 - Never reload or refresh while Desktop shows unsaved changes. Check first (`pbik desktop state --fail-if-dirty`) and stop if it's dirty; `pbik desktop reload` refuses on its own.
-- An unsaved mark at the start of a step is a person's edit: never reload or close that window; say "Desktop has unsaved changes. Save, or close without saving, then type continue." no answer from Desktop counts as unsaved. After an MCP refresh, ask the person to close without saving and reopen.
+- An unsaved mark at the start of a step is a person's edit: never reload or close that window; say pbik's own sentence ("Desktop has unsaved changes. ...") in full; no clear answer from Desktop counts as unsaved. Every write and every touch of a window goes through one gate (pbikit/deskgate.py); never work round it. After an MCP refresh, ask the person to close without saving and reopen.
 
 ---
 
@@ -194,10 +194,12 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   review.md. The build's own comparison with the wireframe then reads the report's files only, and says so.
 
 ## Desktop and PBIR facts
-- Unsaved changes in Desktop at the start of a step are a person's edit (v1.13.23): never reload or close that window, say
-  "Desktop has unsaved changes. Save, or close without saving, then type continue." and wait; no answer from Desktop counts
-  as unsaved. The kit closes only a clean window of its own, or its own marks in a window the same run opened and saw
-  clean; pass on its line "Don't edit the report window the kit opens until the summary appears, or your edits could be
+- One safety gate (v1.13.23, pbikit/deskgate.py): before report files are written or a window is touched, every Desktop
+  window showing this report (told apart by its file and process, also with several open) must say "nothing unsaved" right
+  then. Unsaved, an error, or no clear answer within 2 minutes: the step stops, nothing is written. Say its sentence in full
+  ("Desktop has unsaved changes. Save, or close without saving, then type continue. Even if you save, the next build puts
+  back whatever the plan sets ...") and wait. The one exception: the kit's own mark (its recalculation or reload) in a window
+  the same run opened and saw clean; so pass on its line "Don't edit the report window the kit opens until the summary appears, or your edits could be
   lost." before it opens. Seen in 2.161: a report never saved in that Desktop can say
   "unsaved" by itself on opening; a recalculation always does; a reload and a picture don't.
 - Page-only screenshots: `pbik desktop screenshot --report <Report> --page <display name> --out <png> --region 0,0,1920,1080`
@@ -267,7 +269,7 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   (the PBIDesktop.exe id from Task Manager > Details), `pbik desktop port --pid <id>`, run-dax.ps1 `-ProcessId <id>`.
   The port comes from the running Analysis Services process, never from a port file (a closed Desktop leaves one).
 - The review loop (v1.13.23, pbikit/reviewloop.py) runs in every `pbik build` and `synth run`; `pbik review` runs it
-  again. It uses only the Desktop window the kit opened, never forces a reload, keeps a fix only when neither likeness nor
+  again. It never forces a reload, keeps a fix only when neither likeness nor
   polish drops and one gains more than noise (0.5 points or 1), else takes it back and says so (the layout before the first fix is kept as layout.before-fixes.json), and never
   removes a visual. Closing and reopening happens by itself when report.json or the theme changed.
 - Tables on Desktop 2.160 (seen 2026-12-15): the theme's `actionButtonSection` `show: false` per table type hides the

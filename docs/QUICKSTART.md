@@ -154,8 +154,9 @@ writes a ranked list to `design\reviews\review.md`. It fixes nothing yet.
 It fixes the high and medium items (or the ones you name: `/fix P1-V04 P2-V01`), reloads, re-checks and commits. It
 may propose lessons for the kit: approve or decline each one. Repeat `/review` and `/fix` until the review is clean.
 
-If Desktop shows unsaved changes, the assistant stops and leaves the window alone: save them, or close without saving,
-then type continue.
+If Desktop shows unsaved changes, or doesn't answer, the assistant stops and leaves the window and the files alone: save
+them, or close without saving, then type continue. Saving doesn't make a hand-made change last: the next build puts back
+whatever the plan sets. Say the change in the chat instead.
 
 ## Done when
 

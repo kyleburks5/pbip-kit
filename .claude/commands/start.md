@@ -108,7 +108,7 @@ do (their files say how), with a check after each step and one fix and recheck w
 - the review and polish loop (v1.13.23) runs inside `pbik build` and `pbik synth run`, never as your own step: picture
   in Desktop, comparison with the wireframe, polish score, fixes, up to 5 rounds. Say its closing summary in plain words:
   every step that ran or was skipped and why, the percentage, the score, what is still different. If it ends with
-  "Desktop has unsaved changes. Save, or close without saving, then type continue.", say exactly that and wait; then
+  "Desktop has unsaved changes. Save, or close without saving, then type continue. ...", say all of it and wait; then
   `pbik continue` says what to run;
 - before further screenshots: open the report in Desktop (`pbik desktop open`: it waits until Desktop answers, saying "still
   opening" meanwhile; it never opens a second window: when another Desktop window is open it asks the person to close
