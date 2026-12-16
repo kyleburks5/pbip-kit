@@ -81,8 +81,14 @@ try {
     switch ($Action) {
         'manifest' { Invoke-Bridge $pipe 1 'bridge.manifest' @{} | ConvertTo-Json -Depth 20 }
         'state' { Invoke-Bridge $pipe 1 'application.state.get/v1' @{} | ConvertTo-Json -Depth 5 }
-        # reloadModelDefinition defaults to true on the bridge; keep the model untouched.
-        'reload' { Invoke-Bridge $pipe 1 'file.reload/v1' @{ reloadModelDefinition = $false } | ConvertTo-Json }
+        # reloadModelDefinition defaults to true on the bridge; keep the model untouched. A reload throws unsaved edits
+        # away, so it never runs while Desktop says it has any, whoever asks.
+        'reload' {
+            if ((Invoke-Bridge $pipe 1 'application.state.get/v1' @{}).hasUnsavedChanges) {
+                throw 'Desktop has unsaved changes: not reloading'
+            }
+            Invoke-Bridge $pipe 2 'file.reload/v1' @{ reloadModelDefinition = $false } | ConvertTo-Json
+        }
         'screenshot' {
             if (-not $PageId -or -not $Out) { throw 'screenshot needs -PageId and -Out' }
             if ($Region) {

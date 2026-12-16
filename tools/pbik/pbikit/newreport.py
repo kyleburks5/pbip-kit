@@ -6,12 +6,29 @@ base theme the target Desktop writes, from tools/pbik/desktop-observed.json: pbi
 Desktop saved in the kit's fixtures. Nothing is copied from an old report:
 no pages, visuals, custom theme, bookmarks or resources. An existing folder is never touched.
 """
-import json, pathlib, uuid
+import json, pathlib, re, uuid
 
 SKELETON = pathlib.Path(__file__).resolve().parents[1] / "skeleton"
 BASE_THEME = "Fluent2-CY26SU09"                    # Desktop 2.159's; a new report takes the target's (basetheme.py)
 AT_IMPORT = {"visual": "2.13.0", "report": "3.4.0", "page": "2.3.1"}
 SCHEMAS = "https://developer.microsoft.com/json-schemas/fabric/"
+
+
+NAME_BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
+
+
+def bad_name(name):
+    """The plain reason a report can't be called `name`, or None. It becomes a folder and a file: spaces, accents, dots
+    inside and brackets are fine; path characters, quotes and control characters are refused, never quietly changed."""
+    n = str(name or "")
+    if not n.strip():
+        return "the report needs a name"
+    if NAME_BAD.search(n) or n != n.strip() or n.endswith(".") or n.startswith("."):
+        return ('a report name can\'t hold / \\ : * ? " < > | or line breaks, or start or end with a dot or a space: '
+                "pick a plain one, such as Orders Overview")
+    if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", n):
+        return f"Windows keeps the name {n} for itself: pick another report name"
+    return None
 
 
 def report_folder(path):
@@ -39,6 +56,9 @@ def create(folder, model=None, target=None):
     if folder.exists():
         raise FileExistsError(f"{folder.name} already exists")
     name = folder.name[:-len(".Report")]
+    why = bad_name(name)
+    if why:
+        raise ValueError(why)
     model = model or f"{name}.SemanticModel"
     defn = folder / "definition"
     files = {
@@ -67,6 +87,9 @@ def create(folder, model=None, target=None):
             "$schema": SCHEMAS + "item/report/definition/pagesMetadata/1.1.0/schema.json", "pageOrder": []},
     }
     written = []
+    # v1.13.23: what a Desktop writes at the top of report.json on its first save; without it that Desktop marks a new
+    # report unsaved as soon as it opens it (seen in 2.161). Only where the recorded release wrote it.
+    files[defn / "report.json"].update((entry.get("schemas") and entry.get("reportProperties")) or {})
     for f, doc in files.items():
         _write(f, doc)
         written.append(f)

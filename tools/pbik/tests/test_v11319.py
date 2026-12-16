@@ -505,7 +505,11 @@ class CollectAllEveryStage(unittest.TestCase):
         self.assertIn("changed", SR.close_diagnostic(base, rep, pids=[41], kill=killed.append))
         self.assertEqual(killed, [])
         S.write_json(D.record_file(base), {"pid": 41, "files": D.files_hash(rep)})
-        self.assertIsNone(SR.close_diagnostic(base, rep, pids=[41], kill=killed.append))
+        for st in ({"hasUnsavedChanges": True}, {}):     # v1.13.23: a person's edit, or no answer: left alone
+            self.assertIn("unsaved", SR.close_diagnostic(base, rep, pids=[41], kill=killed.append, read_state=lambda: st))
+        self.assertEqual(killed, [])
+        self.assertIsNone(SR.close_diagnostic(base, rep, pids=[41], kill=killed.append,
+                                              read_state=lambda: {"hasUnsavedChanges": False}))
         self.assertEqual(killed, [41])
 
 

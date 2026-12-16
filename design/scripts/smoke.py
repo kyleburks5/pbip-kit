@@ -72,7 +72,7 @@ rows = math.ceil(len(items) / cols)
 slicer_h = rows * BTN_H + (rows - 1) * GAP
 print(f"slicer: {len(items)} item(s), longest needs ~{need}px: {rows} x {cols} grid, {SLOT_W} x {slicer_h}")
 
-layout = {"_note": "Written by design/scripts/smoke.py.", "pages": {"P0": {"displayName": PAGE, "background": "background"}},
+layout = {"_note": "Written by design/scripts/smoke.py.", "wireframe": False, "pages": {"P0": {"displayName": PAGE, "background": "background"}},
           "visuals": [
               {"id": "P0-V01", "name": "smoke-card", "page": "P0", "type": "cardVisual", "x": 32, "y": 32, "w": 300,
                "h": 160, "bindings": {"Data": [a.measure]}},

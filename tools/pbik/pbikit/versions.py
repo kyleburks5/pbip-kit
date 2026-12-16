@@ -250,11 +250,16 @@ def lower(report_path, project=None):
     if not rep.target.pinned:
         print(f"target {rep.target.desktop}: {rep.target.note}; nothing to lower")
         return 0
+    from . import basetheme as BT                 # v1.12.2: the base theme goes down to the target's too
     for f in sorted(rep.defn.rglob("*.json")):
         d = load(f)
         if isinstance(d, dict) and d.get("$schema") and capped_url(d["$schema"], rep.target) != d["$schema"]:
+            if f == rep.defn / "report.json":     # v1.13.23: a property the older schema refuses goes with it
+                keep = (BT.target_release(rep.target).get("reportProperties") or {}) if BT.releases() else {}
+                for k in BT.FIRST_SAVE:
+                    if k in d and k not in keep:
+                        d.pop(k)
             rep.write(f, d)
-    from . import basetheme as BT                 # v1.12.2: the base theme goes down to the target's too
     if BT.issue(BT.report_theme(rep.defn)[0], rep.target):
         if BT.apply(rep.path, BT.target_release(rep.target)):
             rep.changed.append(str(rep.defn / "report.json"))

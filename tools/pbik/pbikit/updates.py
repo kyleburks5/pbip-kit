@@ -84,10 +84,9 @@ def busy(root=KIT):
         return "a build is running"
     try:
         from . import desktop as D
-        st = D.state(quiet=True)
-        if isinstance(st, dict) and D.dirty_flag(st):
+        if D.desktop_pids() and D.state(quiet=True) is True:      # v1.13.23: it gives the mark, not the whole state
             return "Power BI Desktop has unsaved changes"
-    except Exception:                    # noqa: BLE001  no bridge: nothing open that we can see
+    except (Exception, SystemExit):                    # noqa: BLE001  no bridge: nothing open that we can see
         pass
     return None
 

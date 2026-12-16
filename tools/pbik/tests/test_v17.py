@@ -908,6 +908,11 @@ class DesktopCloseTests(Tmp):
         self.D.mark_built(self.tmp, self.report)                         # the agent's own build after the reload
         self.assertIsNone(self.D.why_not_close(self.tmp, self.report, later))
         killed = []
+        self.assertEqual(self.D.close(self.tmp, self.report, kill=killed.append, read_state=lambda: later), self.D.UNSAVED,
+                         "v1.13.23: an unsaved mark from an earlier step is a person's edit")
+        self.assertEqual(killed, [])
+        self.D._OWN.add(4242)                                            # this very step made the mark
+        self.addCleanup(self.D._OWN.clear)
         self.assertIsNone(self.D.close(self.tmp, self.report, kill=killed.append, read_state=lambda: later))
         self.assertEqual(killed, [4242])
         self.assertFalse(self.D.record_file(self.tmp).exists())

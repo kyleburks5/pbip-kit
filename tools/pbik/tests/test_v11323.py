@@ -317,6 +317,26 @@ class PartB(Golden):
         self.assertEqual(len(now["pages"]["P1"]["bookmarks"]), 2, "the hidden panel opens and closes")
         self.assertIn("theme", now)
 
+    def test_b1_a_page_of_its_own_is_left_alone(self):
+        """/smoke's page in a project with a wireframe: `"wireframe": false` keeps the loop from drawing it there."""
+        p = self.copy()
+        lf = p / "design/specs/smoke-layout.json"
+        lay = {"wireframe": False, "pages": {"P0": {"displayName": "_smoke"}},
+               "visuals": [{"id": "P0-V01", "name": "smoke-card", "page": "P0", "type": "cardVisual", "x": 32, "y": 32, "w": 300, "h": 160,
+                            "bindings": {"Data": ["[Renewal Rate]"]}}]}
+        lf.write_text(json.dumps(lay), encoding="utf-8")
+        here = os.getcwd()
+        try:
+            os.chdir(p)
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                code = cli.main(["build", self.rep.name, str(lf), "--map", "design/specs/smoke-visual-map.json"])
+        finally:
+            os.chdir(here)
+        self.assertEqual(code or 0, 0, out.getvalue())
+        self.assertIn("this page isn't made from a wireframe", out.getvalue())
+        self.assertEqual([v["id"] for v in load(lf)["visuals"]], ["P0-V01"])
+        self.assertIn('"wireframe": False', (KIT / "design/scripts/smoke.py").read_text(encoding="utf-8"))
+
     def test_b1_at_most_five_rounds(self):
         p = self.copy()
         seen = []
@@ -367,7 +387,7 @@ class PartB(Golden):
     def test_b1_unsaved_changes_stop_it(self):
         p = self.copy()
         r = self.loop(p, StandIn(fail=RL.DeskStop("Desktop has changes I didn't make", close=True)))
-        self.assertEqual(r["stop"], "Close Desktop without saving, then type continue.")
+        self.assertEqual(r["stop"], "Desktop has unsaved changes. Save, or close without saving, then type continue.")
         self.assertEqual(r["lines"][-1], r["stop"])
         self.assertIn("changes I didn't make", r["steps"]["picture"][1])
         self.assertIsNotNone(r["fidelity"], "still compared, from the files")
@@ -385,14 +405,144 @@ class PartB(Golden):
         self.assertNotIn("force", pathlib.Path(RL.__file__).read_text(encoding="utf-8").lower())
 
     def test_b1_someone_elses_window(self):
-        with mock.patch.object(D, "desktop_pids", return_value=[4242]), self.assertRaises(RL.DeskStop) as e:
+        with mock.patch.object(D, "desktop_pids", return_value=[4242]), self.assertRaises(RL.DeskStop) as e, \
+                mock.patch.object(D, "look", return_value={"currentFilePath": "C:/Other/Theirs.pbip", "hasUnsavedChanges": True}):
             RL.Desk().show(self.copy(), self.rep)
         self.assertTrue(e.exception.close)
+        self.assertEqual(e.exception.say, D.OTHER, "never told to throw away what is in it")
 
     def test_b1_restricted_after_go_live(self):
+        """The real guard, through the whole loop: nothing is asked of Desktop once restricted data is live."""
         from pbikit import dataclass_ as DC
-        with mock.patch.object(DC, "guard", return_value="the report is on real data: the bridge is off"):
-            self.assertIn("bridge is off", RL.Desk().ready(self.p))
+        p = self.copy()
+        (p / "design/specs/project.json").write_text(json.dumps({"dataClass": "restricted", "houseRules": {"no-side-nav": True}}), encoding="utf-8")
+        calls = []
+        touch = lambda what, gives=None: (lambda *a, **k: calls.append(what) or gives)   # noqa: E731
+        with mock.patch.object(DC, "under_test", return_value=False), mock.patch.object(D, "desktop_pids", touch("pids", [4242])), \
+                mock.patch.object(D, "run", touch("run", "{}")), mock.patch.object(D, "_call", touch("call", (1, "", ""))), \
+                mock.patch.object(D, "start_desktop", touch("start")), mock.patch.object(D, "stop_window", touch("stop")):
+            self.assertIsNone(RL.Desk().ready(p), "on made-up data it may look")
+            self.assertIn("pids", calls)
+            (p / ".pbik/bind").mkdir(parents=True, exist_ok=True)
+            (p / ".pbik/bind/state.json").write_text(json.dumps({"mode": "live", "model": "M"}), encoding="utf-8")
+            calls.clear()
+            r = self.loop(p, RL.Desk())
+            self.assertIsNone(D.edited(p, p / self.rep.name))
+        self.assertEqual(calls, [], "no window looked for, read, opened, reloaded, pictured or closed")
+        for k in ("desktop", "picture"):
+            self.assertEqual(r["steps"][k][0], "skipped")
+            self.assertIn("locked", r["steps"][k][1])
+        self.assertIsNotNone(r["fidelity"], "compared from the files")
+
+    # ---- only a real gain is kept
+    def scored(self, p, series, desk=None, fix=None, rebuild=None):
+        """The loop on a project whose rounds score `series`: [(likeness, polish), ...], with a fix that always finds something."""
+        real, seen, at = FD.compare, [], {"n": -1}
+
+        class Pol(dict):
+            t = 0
+
+        def compare(*a, **k):
+            at["n"] += 1
+            return {**real(*a, **k), "percent": series[min(at["n"], len(series) - 1)][0]}
+
+        def compute(*a, **k):
+            q = Pol(real_compute(*a, **k))
+            q.t = series[min(at["n"], len(series) - 1)][1]
+            return q
+        real_compute = SC.compute
+
+        def one(root, layout, res, spec, tried, most=None):
+            seen.append(1)
+            if len(seen) > 1 and fix != "again":
+                return []
+            layout["visuals"][0]["x"] += 1
+            return [f"change {len(seen)}"]
+        self.rebuilder(p)()
+        with mock.patch.object(FD, "compare", compare), mock.patch.object(SC, "compute", compute), mock.patch.object(RL, "fix", one), \
+                mock.patch.object(RL, "polish_fix", lambda *a: []), mock.patch.object(SC, "total", lambda q: getattr(q, "t", 0)):
+            return RL.run(p, p / self.rep.name, p / "design/specs/layout.json", rebuild or self.rebuilder(p), desk=desk or StandIn())
+
+    def state(self, p):
+        return (p / "design/specs/layout.json").read_bytes(), D.files_hash(p / self.rep.name)
+
+    def test_b1_only_a_real_gain_is_kept(self):
+        for name, was, now, kept in (("no gain at all", (80, 6), (80, 6), False),
+                                     ("+0.1% for polish 9 to 3", (80, 9), (80.1, 3), False),
+                                     ("+5% for one polish point", (80, 9), (85, 8), False),
+                                     ("polish up, likeness down", (80, 6), (79.9, 9), False),
+                                     ("under the noise", (80, 6), (80.4, 6), False),
+                                     ("likeness up, polish held", (80, 6), (80.5, 6), True),
+                                     ("polish up, likeness held", (80, 6), (80, 7), True)):
+            with self.subTest(name):
+                p = self.copy()
+                self.rebuilder(p)()
+                before = self.state(p)
+                r = self.scored(p, [was, now, was if not kept else now])
+                self.assertEqual(r["fixes"], ["change 1"] if kept else [])
+                self.assertEqual(r["undone"], [] if kept else ["change 1"])
+                self.assertEqual(self.state(p) == before, not kept, "the layout and the report")
+                self.assertEqual((r["fidelity"], r["polish"]), now if kept else was)
+                text = "\n".join(r["lines"])
+                if kept:
+                    self.assertIn("Fixed: change 1", text)
+                else:
+                    self.assertIn("Taken back (it didn't make the report better): change 1", text)
+                    self.assertFalse((p / "design/specs/layout.before-fixes.json").exists())
+
+    def test_b1_files_never_outvote_a_picture(self):
+        self.assertFalse(RL.better((99, 9, False), (80, 6, True)), "seen in a picture, then only in the files: no proof of a gain")
+        self.assertTrue(RL.better((80.5, 6, True), (80, 6, True)))
+
+    def test_b1_a_crash_after_a_fix_takes_it_back(self):
+        p = self.copy()
+        self.rebuilder(p)()
+        before = self.state(p)
+        real, n = SC.compute, []
+
+        def breaks(*a, **k):
+            n.append(1)
+            if len(n) == 2:
+                raise KeyError("x")
+            return real(*a, **k)
+
+        def one(root, layout, res, spec, tried, most=None):
+            layout["visuals"][0]["x"] += 40
+            return ["moved the title"]
+        with mock.patch.object(SC, "compute", breaks), mock.patch.object(RL, "fix", one), mock.patch.object(FD, "TARGET", 99.9):
+            r = self.loop(p)
+        self.assertEqual(len(n), 2)
+        self.assertEqual(self.state(p), before)
+        self.assertEqual((r["fixes"], r["undone"]), ([], ["moved the title"]))
+        self.assertIn("  Taken back: moved the title", r["lines"])
+        self.assertIn("taken back", r["steps"]["fix"][1])
+        self.assertIn("not fully checked", r["lines"][-1])
+
+    def test_b1_a_crash_later_still_names_the_fix_that_was_kept(self):
+        p = self.copy()
+        real, n = RL.Tries.start, []
+
+        def start(self_, done, layout):
+            real(self_, done, layout)
+            n.append(1)
+            if len(n) == 2:
+                raise_at.append(1)
+        raise_at = []
+        show = StandIn()
+        show.show = lambda *a: (_ for _ in ()).throw(KeyError("y")) if raise_at else None
+        with mock.patch.object(RL.Tries, "start", start):
+            r = self.scored(p, [(70, 5), (75, 5), (80, 5)], desk=show, fix="again")
+        self.assertEqual((r["fixes"], r["undone"]), (["change 1"], ["change 2"]))
+        self.assertIn("  Fixed: change 1", r["lines"])
+
+    def test_b1_a_small_step_that_gains_nothing_is_tried_bigger(self):
+        """A table still cut off: one step less padding may gain nothing. It is taken back, then two steps at once."""
+        v = {"id": "P1-V01", "props": {"grid.rowPadding": 4, "values.fontSize": 12}}
+        d = {"check": "whole", "reason": None, "key": "k", "ids": ["P1-V01"], "what": "", "name": ""}
+        for steps, want in (((), 3), ((("steps", 1),), 2), ((("steps", 1), ("steps", 2)), 1)):
+            lay = {"visuals": [copy.deepcopy(v)]}
+            RL.fix(self.p, lay, {"differences": [d], "parts": []}, {}, set(steps))
+            self.assertEqual(lay["visuals"][0]["props"]["grid.rowPadding"], want)
 
     def canvas(self):
         """The golden picture inside a Desktop window: grey around it, a Filters strip at the right."""
@@ -485,6 +635,297 @@ class PartB(Golden):
         self.assertEqual(sum(1 for x in r["lines"] if "skipped (not reached)" in x), 2, "the score and the fixes")
 
 
+class Window:
+    """A simulated Power BI Desktop: one window, its unsaved mark, and who made it. Nothing real is started."""
+
+    def __init__(self, test, root, opens_clean=True, reload_marks=False):
+        self.root, self.opens_clean, self.reload_marks = pathlib.Path(root), opens_clean, reload_marks
+        self.pid, self.next, self.dirty, self.mine, self.did, self.lost, self.during = None, 5000, False, False, [], [], None
+        from pbikit import dataclass_ as DC
+        for obj, name, new in ((DC, "under_test", lambda: False), (D, "desktop_pids", lambda: [self.pid] if self.pid else []),
+                               (D, "run", self.run), (D, "start_desktop", self.start), (D, "stop_window", self.stop),
+                               (D, "calculate", self.calculate), (D, "capture", self.capture), (D, "_OWN", set())):
+            m = mock.patch.object(obj, name, new)
+            m.start()
+            test.addCleanup(m.stop)
+        m = mock.patch.object(D.time, "sleep", lambda s: None)
+        m.start()
+        test.addCleanup(m.stop)
+
+    def new_command(self):
+        """What the kit remembers in memory ends with a command."""
+        D._OWN.clear()
+
+    def person(self, edits=True):
+        self.dirty, self.mine = edits, edits
+
+    def run(self, action, *a, **k):
+        if action == "state":
+            return json.dumps({"currentFilePath": str(next(self.root.glob("*.pbip"))), "hasUnsavedChanges": self.dirty})
+        assert action == "reload", action
+        self._ends("reload")
+        self.dirty = self.reload_marks
+        return '{"success": true}'
+
+    def _ends(self, how):
+        self.did.append(how)
+        if self.mine:
+            self.lost.append(how)
+        self.mine = False
+
+    def start(self, pbip):
+        self.did.append("open")
+        self.next += 1
+        self.pid, self.dirty, self.mine = self.next, not self.opens_clean, False
+
+    def stop(self, pid):
+        self._ends("close")
+        self.pid, self.dirty = None, False
+
+    def calculate(self, *a, **k):
+        self.did.append("calculate")
+        self.dirty = True
+        return "Recalculated the made-up model (no data source is read)."
+
+    def capture(self, page, out, region=None, **k):
+        self.did.append("picture")
+        shutil.copy(GOLD / "desktop.png", out)
+        if self.during:
+            self.during()
+        return "page"
+
+
+class Unsaved(Golden):
+    """An unsaved mark found at the start of a step is a person's edit; the kit's own steps end without one."""
+    SAY = "Desktop has unsaved changes. Save, or close without saving, then type continue."
+
+    def build(self, p):
+        out, here = io.StringIO(), os.getcwd()
+        try:
+            os.chdir(p)
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = cli.main(["build", self.rep.name, "design/specs/layout.json"])
+        finally:
+            os.chdir(here)
+        return code, out.getvalue()
+
+    def touched(self, w):
+        return [x for x in w.did if x in ("reload", "close", "open", "calculate")]
+
+    def test_a_build_ends_clean(self):
+        p = self.copy()
+        w = Window(self, p)
+        code, text = self.build(p)
+        self.assertEqual(code, 0, text)
+        self.assertIn("picture", w.did)
+        self.assertIn("calculate", w.did, "the numbers, so no bar hides the page")
+        self.assertEqual((w.pid is not None, w.dirty), (True, False), "open, and unsaved: no")
+        self.assertIn("no unsaved changes", text)
+        self.assertIn("leave its window alone", text)
+        w.did.clear()
+        w.new_command()
+        self.assertEqual(self.build(p)[0], 0, "the next build isn't stopped by the kit's own marks")
+        self.assertFalse(w.dirty)
+
+    def test_an_older_desktop_that_marks_itself_is_closed_again(self):
+        p = self.copy()
+        w = Window(self, p, opens_clean=False)
+        code, text = self.build(p)
+        self.assertEqual(code, 0, text)
+        self.assertIn("picture", w.did)
+        self.assertIsNone(w.pid, "no window is left that says unsaved")
+        self.assertIn("Desktop is closed", text)
+
+    def test_a_reload_ends_clean(self):
+        p = self.copy()
+        w = Window(self, p, reload_marks=True)
+        rep = p / self.rep.name
+        with contextlib.redirect_stdout(io.StringIO()):
+            D.open_report(p, rep.with_suffix(".pbip"))
+            D.reload(report=rep, root=p)
+        self.assertEqual(w.did, ["open", "reload", "close", "open"], "its own mark: closed and opened fresh")
+        self.assertEqual((w.pid is not None, w.dirty), (True, False))
+        w.reload_marks = False
+        w.did.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            D.reload(report=rep, root=p)
+        self.assertEqual((w.did, w.dirty), (["reload"], False), "a reload that leaves no mark: nothing more to do")
+
+    def test_a_person_edits_then_a_build_runs(self):
+        p = self.copy()
+        w = Window(self, p)
+        self.build(p)
+        for again in (w.new_command, lambda: None):          # also within the same program
+            again()
+            w.person()
+            w.did.clear()
+            lf = p / "design/specs/layout.json"
+            lay = load(lf)
+            lay["visuals"][0]["x"] += 10
+            lf.write_text(json.dumps(lay), encoding="utf-8")
+            before = D.files_hash(p / self.rep.name)
+            code, text = self.build(p)
+            self.assertEqual(code, 4)
+            self.assertEqual(text.strip().splitlines()[-1], self.SAY)
+            self.assertEqual(w.did, [], "no reload, no close, not even a picture")
+            self.assertEqual((w.lost, w.dirty), ([], True))
+            self.assertEqual(D.files_hash(p / self.rep.name), before, "nothing was written under the open edits")
+            from pbikit import selfhelp as SH
+            self.assertIn("`pbik build` again", "\n".join(SH.continue_lines(p)))
+        w.person(False)                                      # saved
+        self.assertEqual(self.build(p)[0], 0)
+        self.assertEqual(w.lost, [])
+
+    def test_a_theme_change_never_closes_edits(self):
+        p = self.copy()
+        w = Window(self, p)
+        self.build(p)
+        rep = p / self.rep.name
+        theme = next((rep / "StaticResources/RegisteredResources").glob("*.json"))
+        touch = lambda f: f.write_text(f.read_text(encoding="utf-8") + "\n", encoding="utf-8")   # noqa: E731
+        for what, f in (("theme", theme), ("report.json", rep / "definition/report.json")):
+            touch(f)
+            D.mark_built(p, rep)                             # as `pbik build` does after it wrote files
+            w.new_command()
+            w.person()
+            w.did.clear()
+            with self.subTest(what), self.assertRaises(RL.DeskStop) as e:
+                RL.Desk().show(p, rep)
+            self.assertEqual((e.exception.say, w.did, w.lost), (self.SAY, [], []))
+            w.person(False)
+            with contextlib.redirect_stdout(io.StringIO()):
+                RL.Desk().show(p, rep)
+            self.assertEqual(w.did[:2], ["close", "open"], "without edits it is opened fresh")
+            with contextlib.redirect_stdout(io.StringIO()):
+                D.settle(p, rep)
+            self.assertFalse(w.dirty)
+
+    def test_an_edit_while_the_kit_looks_stops_it(self):
+        p = self.copy()
+        sm = next(p.glob("*.SemanticModel"))
+        (sm / ".pbi").mkdir(exist_ok=True)
+        (sm / ".pbi/cache.abf").write_bytes(b"x")            # saved once in Desktop: no recalculation, no mark of the kit's
+        w = Window(self, p)
+        w.during = w.person
+        r = self.loop(p, RL.Desk())
+        self.assertEqual(r["stop"], self.SAY)
+        self.assertEqual((w.lost, w.dirty), ([], True))
+        self.assertNotIn("close", w.did)
+
+    def test_no_command_gets_past_it(self):
+        p = self.copy()
+        w = Window(self, p)
+        rep = p / self.rep.name
+        with contextlib.redirect_stdout(io.StringIO()):
+            D.open_report(p, rep.with_suffix(".pbip"))
+        w.person()
+        for args in (["reload"], ["reload", "--force"], ["close"]):
+            out = io.StringIO()
+            with self.subTest(args), contextlib.redirect_stdout(out):
+                try:
+                    code = cli.main(["desktop", *args, "--root", str(p)])
+                except SystemExit as e:
+                    code = e.code
+                self.assertEqual(code, D.DIRTY)
+                self.assertIn(self.SAY, out.getvalue())
+        self.assertEqual((w.did, w.lost), (["open"], []))
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = SR.run(str(p / "model.tmdl"), str(p), name="Subscription Health", layout=str(p / "design/specs/layout.json"),
+                       approve=lambda *a: True, today=TODAY, out=quiet)
+        self.assertEqual((r["ok"], r["stopped"], w.did, w.lost), (False, "start", ["open"], []))
+        self.assertIn(self.SAY, r["lines"])
+        from pbikit import updates as UP
+        self.assertIn("unsaved", UP.busy(p))
+
+    def test_the_bridge_script_refuses_too(self):
+        """Whoever calls it: the reload asks for the unsaved mark first."""
+        text = (KIT / ".claude/scripts/pbi-bridge.ps1").read_text(encoding="utf-8")
+        part = text[text.index("'reload' {"):text.index("'screenshot' {")]
+        self.assertLess(part.index("hasUnsavedChanges"), part.index("file.reload/v1"))
+        self.assertIn("throw", part[:part.index("file.reload/v1")])
+
+
+class OpensClean(unittest.TestCase):
+    """A new report carries what its Desktop writes on a first save, only where that Desktop is on record as writing it."""
+
+    def test_the_property_follows_the_recorded_release(self):
+        from pbikit import basetheme as BT, newreport as NR, versions as V
+        t = pathlib.Path(tempfile.mkdtemp(prefix="pbik-v11323-o-"))
+        self.addCleanup(shutil.rmtree, t, True)
+        obs = load(BT.OBSERVED)
+        old = next(r for r in obs["releases"] if r["desktop"].startswith("2.160."))
+        new = copy.deepcopy(old)
+        new.update(desktop="2.199.1.0", released="2029-01", reportProperties={"linguisticSchemaSyncVersion": 2})
+        new["schemas"]["report"] = "3.5.0"
+        (t / "observed.json").write_text(json.dumps({"releases": [old, new]}), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"PBIK_DESKTOP_OBSERVED": str(t / "observed.json")}):
+            NR.create(t / "New.Report", target="2.199.1.0")
+            NR.create(t / "Old.Report", target=old["desktop"])
+            rj = lambda n: load(t / f"{n}.Report/definition/report.json")   # noqa: E731
+            self.assertEqual(rj("New")["linguisticSchemaSyncVersion"], 2)
+            self.assertNotIn("linguisticSchemaSyncVersion", rj("Old"))
+            with contextlib.redirect_stdout(io.StringIO()):
+                e = BT.observe(t / "New.Report", "2.199.2.0", path=t / "observed.json")
+                self.assertEqual(e["reportProperties"], {"linguisticSchemaSyncVersion": 2})
+                self.assertNotIn("reportProperties", BT.observe(t / "Old.Report", "2.160.9.0", path=t / "observed.json"))
+                pj = t / "project.json"
+                pj.write_text(json.dumps({"targetDesktop": old["desktop"]}), encoding="utf-8")
+                V.lower(str(t / "New.Report"), str(pj))
+            self.assertNotIn("linguisticSchemaSyncVersion", rj("New"), "the older schema refuses it")
+            self.assertIn("/report/3.4.0/", rj("New")["$schema"])
+
+
+    def test_group_totals_stay_on_the_groups_row(self):
+        t = pathlib.Path(tempfile.mkdtemp(prefix="pbik-v11323-g-"))
+        self.addCleanup(shutil.rmtree, t, True)
+        (t / "design/specs").mkdir(parents=True)
+        for target, want in (("2.161.732.0", [{"rowSubtotalsPositionV2": "Top"}]), ("2.160.1151.0", None), ("2.155.756.0", None)):
+            (t / "design/specs/project.json").write_text(json.dumps({"targetDesktop": target}), encoding="utf-8")
+            with self.subTest(target):
+                self.assertEqual(WL.theme_of(t, {})["visualStyles"]["pivotTable"]["*"].get("subTotals"), want)
+
+
+class Names(Golden):
+    def test_unsafe_names_are_made_safe(self):
+        bad = ["..\\..\\evil", "../../evil", "a/b:c*d?", "say \"hi\" 'there'", "line\nbreak\ttab\x00nul\x1f", "con", "...", "\u202egnp.exe", "x" * 300, 7]
+        lay = {"visuals": [{"id": f"P1-V{k:02d}", "name": n, "type": "card"} for k, n in enumerate(bad, 1)]}
+        WL.safe_names(lay)
+        for v in lay["visuals"]:
+            self.assertRegex(v["name"], r"\A[A-Za-z0-9_-]+\Z")
+            self.assertLessEqual(len(v["id"]) + 1 + len(v["name"]), 50)
+            self.assertNotRegex(v.get("label", ""), r"[\x00-\x1f\x7f]")
+        ok = {"visuals": [{"id": "P1-V01", "name": "Kept_as-is9", "type": "card"}]}
+        self.assertEqual((WL.safe_names(ok), ok["visuals"][0]["name"]), ([], "Kept_as-is9"))
+
+    def test_a_build_stays_in_its_folder(self):
+        p = self.copy()
+        lf = p / "design/specs/layout.json"
+        lay = load(lf)
+        lay["visuals"][0]["name"] = "../../../evil \"x\"\n"
+        lf.write_text(json.dumps(lay), encoding="utf-8")
+        self.rebuilder(p)()
+        self.assertEqual([f for f in p.parent.rglob("*evil*") if f.parent.name != "visuals"], [])
+        for bad in ("../../evil", "P1-V01/x", "P1-V01\n", 'P1-V1"a'):
+            lay["visuals"][0]["id"] = bad
+            lf.write_text(json.dumps(lay), encoding="utf-8")
+            with self.subTest(bad), self.assertRaises(SystemExit):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.rebuilder(p)()
+
+    def test_report_names(self):
+        from pbikit import newreport as NR
+        for good in ("Orders Overview", "Réport (v1.2)", "R&D - 2026", "Bob's"):
+            self.assertIsNone(NR.bad_name(good), good)
+        for bad in ("", " ", "../evil", "a\\b", "a/b", 'say "x"', "a:b", "a\nb", "a\x07", "NUL", "com1.x", "dot.", " x", ".hidden"):
+            self.assertTrue(NR.bad_name(bad), repr(bad))
+        t = pathlib.Path(tempfile.mkdtemp(prefix="pbik-v11323-n-"))
+        self.addCleanup(shutil.rmtree, t, True)
+        (t / "p").mkdir()
+        with self.assertRaises(ValueError):
+            SR.run("none.tmdl", str(t / "p"), name="../evil")
+        self.assertEqual(list(t.rglob("*")), [t / "p"], "nothing was written")
+
+
 class NoWireframe(unittest.TestCase):
     def test_a_plan_is_left_as_it_is(self):
         """Without a wireframe a fix that gains nothing is taken back: the plan is the person's."""
@@ -572,6 +1013,28 @@ class PartC(unittest.TestCase):
         got, said = SF.expected(c, {"visuals": [{"id": "P1-V01", "expect": {"Shots[X]": [0, 50], "Shots[Nope]": {"min": 0, "max": 1}}}]})
         self.assertEqual(got, {("Shots", "X"): {"min": 0, "max": 50}})
         self.assertEqual(len(said), 1)
+
+    def test_c4_a_declared_range_is_in_the_finished_rows(self):
+        """Not only in the helper: every value the model got, and the rows written into its files."""
+        lay = _layout([("tableEx", {"Values": ["Team[Team Name]", "Shots[X]", "Shots[Made]", "[Shots Taken]"]})])
+        lay["visuals"][0]["expect"] = {"Shots[X]": {"min": 610, "max": 640}, "Shots[Made]": {"values": [3, 8]}}
+        res = self.model(lay, {"seed": 3, "years": [2024, 2024]})
+        self.assertFalse(res.get("stopped"), res.get("problems"))
+        x, made = res["values"]["Shots"]["X"], res["values"]["Shots"]["Made"]
+        self.assertGreater(len(x), 50)
+        self.assertEqual((min(x), max(x)), (610, 640), "the whole range, and nothing outside it")
+        self.assertGreater(len(set(x)), 10)
+        self.assertEqual(set(made), {3, 8})
+        self.assertTrue((self.tmp / "Shots.SemanticModel/definition/tables/Shots.tmdl").is_file())
+
+    def test_c6_a_measure_no_slicer_changes_is_said(self):
+        lay = _layout([("slicer", {"Values": ["Island[Colour]"]}), ("tableEx", {"Values": ["Team[Team Name]", "[Shots Taken]"]})])
+        res = self.model(lay, {"seed": 3, "years": [2024, 2024]})
+        self.assertIn(("measure no slicer changes", "P1-V02"), {(w["kind"], w["visual"]) for w in res["bindings"]})
+        self.assertIn("Check the binding: P1-V02: none of the page's slicers changes Shots Taken.", "\n".join(map(str, res["lines"])))
+        lay["visuals"][0]["bindings"] = {"Values": ["Team[Team Name]"]}
+        res = self.model(lay, {"seed": 3, "years": [2024, 2024]})
+        self.assertNotIn("measure no slicer changes", {w["kind"] for w in res["bindings"]}, "a slicer that works: no warning")
 
     def test_c_whole_run(self):
         lay = _layout([("slicer", {"Values": ["Island[Colour]"]}), ("slicer", {"Values": [{"field": "Team[Team Name]", "displayName": "Team"}]}),

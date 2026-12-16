@@ -31,6 +31,7 @@ import datetime as dt
 import io
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -200,7 +201,10 @@ def default_approve(root, out):
 def run(source, root=".", name="Made Up", layout=None, collect_all=False, approve=None, open_desktop=True,
         today=None, engine=None, out=print, desktop=None, review_desk=None):
     """Returns the result dict: {"ok", "stages": [(stage, seconds, result)], "problems", "summary", ...}."""
-    root = pathlib.Path(root).resolve()
+    from .newreport import bad_name
+    root, unsafe = pathlib.Path(root).resolve(), bad_name(name)
+    if unsafe:                                           # v1.13.23 (A8): it names folders, so nothing is written first
+        raise ValueError(unsafe)
     S.specs(root).mkdir(parents=True, exist_ok=True)
     res = {"ok": False, "stages": [], "problems": [], "diagnostic": collect_all, "lines": [], "warnings": [],
            "openSeconds": None, "noLayout": not layout}
@@ -262,6 +266,13 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
     diag = root / DIAGNOSTIC
 
     try:
+        # ---------------------------------------------------------------- a person's unsaved edits (v1.13.23): before
+        from . import reviewloop as RL0                  # anything is written, so they and the files stay together
+        said = None if collect_all else RL0.wait_for_person(root, root / f"{name}.Report", asked, "synth run")
+        if said:
+            res["lines"].append(said)
+            res["problems"].append({"kind": "unsaved changes in Desktop", "rule": said, "counts": {}, "stage": "start"})
+            raise RunStop("start", [])
         # ---------------------------------------------------------------- layout (a stage only when it can't be read)
         def read_layout():
             lp, copied = inside_layout(root, asked)      # v1.13.16: never a file outside the project
@@ -580,6 +591,8 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                     res["warnings"].append({"kind": "slow first open", "rule": f"the target is {FIRST_OPEN_LIMIT_S} "
                                             "seconds or less", "counts": {"seconds": round(secs)}})
                 dk.probe(root, ctx["cm"], ctx["plan"])
+            except DesktopEdited as e:
+                raise RunStop("open", [{"kind": "unsaved changes in Desktop", "rule": str(e), "counts": {}}])
             except DesktopRefused:
                 raise RunStop("open", [{"kind": "Desktop refused the model", "rule": "Desktop opened the window "
                                         "but didn't load the model (its own message says why: copy it with Copy "
@@ -617,6 +630,8 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             stage("known-number check", known)
         else:
             skip("known-number check", "nothing open" if "open_s" not in ctx else "the model didn't load")
+        if hasattr(ctx.get("dk"), "leave") and not collect_all:
+            ctx["dk"].leave(ctx["base"])
         # ---------------------------------------------------------------- the review and polish loop (v1.13.23)
         def review():
             from . import build as B, desktop as D, reviewloop as RL, versions as V
@@ -630,7 +645,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             if dk is None and not ctx.get("loaded"):
                 dk = RL.NoDesk("the run was asked not to open Desktop" if not open_desktop else "the model isn't open in Desktop")
             also = [layout] if pathlib.Path(layout).resolve() != lp.resolve() else []
-            r = RL.run(root, rep, lp, again, desk=dk, slicers=(ctx.get("desktop") or {}).get("slicers"), also=also)
+            r = RL.run(root, rep, lp, again, desk=dk, slicers=(ctx.get("desktop") or {}).get("slicers"), also=also, out=out)
             ctx["review"] = r
             res["lines"] += r["lines"]
             return f"{r['rounds']} round(s), " + (f"{r['fidelity']:g}% like the wireframe, " if r["fidelity"] is not None else
@@ -645,8 +660,8 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             why = close_diagnostic(ctx["base"], ctx["report"])
             res["lines"].append("The diagnostic Desktop window was closed (nothing in it is kept)." if why is None
                                 else "The diagnostic Desktop window is closed already." if why == NOTHING_OPEN
-                                else f"The diagnostic Desktop window is still open ({why}): close it without "
-                                     "saving before the next run.")
+                                else f"The diagnostic Desktop window is still open ({why}): save it or close it "
+                                     "without saving before the next run.")
         res["ok"] = not res["problems"] and not collect_all
     except RunStop as e:
         res["stopped"] = e.stage
@@ -702,7 +717,7 @@ def _where_of(p):
 NOTHING_OPEN = "no Desktop window is open any more"
 
 
-def close_diagnostic(base, report, pids=None, kill=None):
+def close_diagnostic(base, report, pids=None, kill=None, read_state=None):
     """v1.13.19: close the Desktop window collect-all opened on its diagnostic copy: only when it is the one window
     open, it is the window this run opened (its process on record), and the diagnostic report's files are as written
     (nothing saved). Returns None after closing, else the plain reason it didn't."""
@@ -717,10 +732,18 @@ def close_diagnostic(base, report, pids=None, kill=None):
         return "the open Desktop window isn't the one this run opened"
     if rec.get("files") and D.files_hash(report) != rec["files"]:
         return "the diagnostic report's files changed (a save?)"
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            flag = D.dirty_flag(D.look(read_state=read_state))
+    except SystemExit:
+        flag = None
+    if flag is not False and not D.own_marks(pids[0]):   # v1.13.23: an unsaved mark this run didn't make is a person's
+        return "it has unsaved changes" if flag else "Desktop doesn't say whether it has unsaved changes"
     if kill:
         kill(pids[0])
     else:
-        subprocess.run(["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {pids[0]}"], capture_output=True)
+        D.stop_window(pids[0])
+    D._OWN.discard(pids[0])
     D.record_file(base).unlink(missing_ok=True)
     return None
 
@@ -895,6 +918,10 @@ class DesktopRefused(Exception):
     """Desktop opened the window but didn't load the model (it shows its own error; the engine has no model)."""
 
 
+class DesktopEdited(Exception):
+    """v1.13.23: Desktop has unsaved changes a person made: nothing is closed or reloaded."""
+
+
 class DesktopQuiet(Exception):
     """Desktop didn't answer within its set time."""
 
@@ -916,6 +943,16 @@ class DesktopCheck:
         the first answer, or None when Desktop wasn't opened."""
         from . import desktop as D
         t0 = clock()
+        rep = next(pathlib.Path(root).glob("*.Report"), None)
+        if D.desktop_pids() and rep:                     # v1.13.23: the last run's window holds the model before this one
+            try:
+                why = D.close(root, rep)
+            except (Exception, SystemExit):              # noqa: BLE001
+                why = None
+            if why == D.UNSAVED:
+                raise DesktopEdited(why)
+            if not why:
+                D.gone()
         code, _ = D.open_report(root, pbip, wait=False)
         if code != 0:
             return None
@@ -936,17 +973,42 @@ class DesktopCheck:
                 raise DesktopRefused(last or "no model")
             pause(2)                                     # the open time is to the nearest few seconds
         secs = clock() - t0
-        folder = next(pathlib.Path(root).glob("*.Report"), None)
+        folder, clean = next(pathlib.Path(root).glob("*.Report"), None), False
         try:
-            D.remember_open(root, folder, tries=3)       # Desktop's on-open marks, for a safe close later
-        except Exception:                                # noqa: BLE001  close then asks the person instead
+            clean = D.settled_open(root, folder, open_tries=3)     # Desktop's on-open marks, for a safe close later
+        except (Exception, SystemExit):                  # noqa: BLE001  close then asks the person instead
             pass
         try:                                             # bounded: a refused model never answers it
-            D.calculate(root, pbip, runner=lambda cmd: subprocess.run(
-                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=CALC_TIMEOUT_S))
-        except Exception:                                # noqa: BLE001  the probe that follows says what is wrong
+            if not (clean and self.filled(root, pbip)) and D.calculate(root, pbip, runner=lambda cmd: subprocess.run(
+                    cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=CALC_TIMEOUT_S)):
+                D.own_calculation(root, folder)
+        except (Exception, SystemExit):                  # noqa: BLE001  the probe that follows says what is wrong
             pass
         return secs
+
+    def filled(self, root, pbip):
+        """v1.13.23: Desktop worked the made-up tables out by itself on opening (2.161): no recalculation, no unsaved mark."""
+        names = []
+        for f in sorted((pathlib.Path(pbip).with_suffix(".SemanticModel") / "definition" / "tables").glob("*.tmdl")):
+            m = re.match(r"(?m)^table (?:'((?:[^']|'')+)'|(\S+))", f.read_text(encoding="utf-8"))
+            if m:
+                names.append((m.group(1) or m.group(2)).replace("''", "'"))
+        if not names:
+            return False
+        rows = self.query(root, "EVALUATE ROW ( \"n\", " + " + ".join(f"INT ( ISEMPTY ( {_q(t)} ) )" for t in names) + " )",
+                          timeout=PROBE_TIMEOUT_S)
+        return _count(rows) * 2 < len(names)             # an empty table can be meant to be empty; most of them can't
+
+    def leave(self, root):
+        """The end of this step: Desktop without unsaved changes, or closed (the review opens it again)."""
+        from . import desktop as D
+        rep = next(pathlib.Path(root).glob("*.Report"), None)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                if rep and any(D.own_marks(p) for p in D.desktop_pids()):
+                    D.settle(root, rep, reopen=False)
+        except (Exception, SystemExit):                  # noqa: BLE001  the review says what it finds
+            pass
 
     def probe(self, root, c, plan):
         """Is the model loaded? One small count, within PROBE_TIMEOUT_S: an error means Desktop refused the model

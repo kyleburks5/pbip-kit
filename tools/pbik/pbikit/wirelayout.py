@@ -45,7 +45,11 @@ def slug(text, most=36):
 
 def safe_names(layout):
     """A8: every visual gets a name the report folder can hold, whatever layout.json said; its old name becomes the
-    title it shows in the Selection pane's place (`label`). Returns the IDs changed."""
+    title it shows in the Selection pane's place (`label`). Returns the IDs changed.
+
+    Kept as written: letters a to z, digits, `-` and `_`, up to 50 characters with the ID. Anything else (spaces, accents,
+    quotes, `/ \\ : * ? " < > |`, dots, line breaks and other control characters) is made safe by `slug`, so no name can
+    reach outside its folder. An ID is never repaired: one that isn't P<page>-V<nn> stops the build."""
     done = []
     for v in layout.get("visuals") or []:
         if not isinstance(v, dict) or not v.get("id"):
@@ -54,7 +58,7 @@ def safe_names(layout):
         room = 50 - len(str(v["id"])) - 1
         if not isinstance(n, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", n) or len(n) > room:
             if n:
-                v.setdefault("label", str(n))
+                v.setdefault("label", re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(n)).strip())
             v["name"] = slug(n or v.get("type") or "part", min(36, room))
             done.append(v["id"])
     return done
@@ -709,7 +713,21 @@ def theme_of(root, layout):
     t["name"] = "Wireframe"
     for typ in ("tableEx", "pivotTable"):
         t.setdefault("visualStyles", {})[typ] = {"*": {"actionButtonSection": [{"show": False}]}}   # the rest of a table's
-    return t                                             # look is the wireframe's, on the visual
+    if own_row_totals(root):                             # look is the wireframe's, on the visual
+        t["visualStyles"]["pivotTable"]["*"]["subTotals"] = [{"rowSubtotalsPositionV2": "Top"}]
+    return t
+
+
+def own_row_totals(root):
+    """Desktop 2.161's base theme moved a group's totals from the group's own row to a "Total" row under it (seen
+    2026-12-15: three more rows, a scroll bar). A wireframe draws them on the group's row, so a target whose base theme
+    has the new setting gets it back; an older one doesn't know the setting and isn't given it."""
+    from . import basetheme as BT, versions as V
+    try:
+        f = BT.theme_file(BT.target_release(V.target_for(root)[0])["baseTheme"])
+        return "rowSubtotalsPositionV2" in f.read_text(encoding="utf-8")
+    except (BT.BaseThemeError, OSError, ValueError):
+        return False
 
 
 def command(args):

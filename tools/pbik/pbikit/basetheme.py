@@ -26,6 +26,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 OBSERVED = HERE.parent / "desktop-observed.json"
 SKELETON = HERE.parent / "skeleton"
 NAME_RE = re.compile(r"CY(\d{2})SU(\d{2})", re.I)
+FIRST_SAVE = ("linguisticSchemaSyncVersion",)     # v1.13.23: report.json properties a new report needs to open "saved"
 KINDS = ("report", "page", "pagesMetadata", "visualContainer", "bookmark", "bookmarksMetadata", "reportExtension",
          "versionMetadata")
 
@@ -245,6 +246,9 @@ def observe(report, desktop, released=None, path=None, note=None):
              "reportVersionAtImport": dict(bt.get("reportVersionAtImport") or {}), "schemas": schemas,
              "themeFile": file_facts(src),
              "source": note or f"{folder.name}, made and saved in Desktop {v}"}
+    extra = {k: d[k] for k in FIRST_SAVE if k in d}
+    if extra:
+        entry["reportProperties"] = extra
     obs = load_observed(path)
     obs.setdefault("_note", "What each Power BI Desktop release wrote, read from a report that Desktop made and saved "
                             "(`pbik desktop observe`; pbikit/basetheme.py). Never edited from memory.")

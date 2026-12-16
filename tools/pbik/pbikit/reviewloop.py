@@ -7,17 +7,22 @@ up to ROUNDS times, until the comparison reaches 90% and the score 7, or nothing
 remains is then listed with a reason each. Every step says whether it ran, or was skipped and why (`Steps`): the summary
 can't leave one out, because the loop starts with all of them marked "not reached".
 
-Desktop: only the window the kit opened, and only while its unsaved marks are the kit's own. Anything else stops the
-Desktop steps with CLOSE, in the person's words; nothing is discarded. The bridge is used while the report is on made-up
-data; on a guarded project that went live, dataclass_.guard refuses it (the bridge is then off).
+A fix is kept only when it helps: likeness and polish both hold, and one of them gains more than noise (`better`).
+Anything else, a build that refuses it and a check that breaks down after it included, is taken back, and said.
+
+Desktop: an unsaved mark found when a step starts is a person's edit: nothing is reloaded or closed, and the steps stop
+with CLOSE, in the person's words. Each step ends with "unsaved: no", or with the kit's own window closed (desktop.settle).
+The bridge is used while the report is on made-up data; on a guarded project that went live, dataclass_.guard refuses it
+(the bridge is then off).
 Tests never start Desktop: they pass a stand-in (`desk`), or get "a test run never opens Desktop".
 """
 import contextlib, copy, hashlib, io, json, pathlib, re, time
 
-from . import fidelity as FD, score as SC
+from . import desktop as DK, fidelity as FD, score as SC
 
 ROUNDS = 5
-CLOSE = "Close Desktop without saving, then type continue."
+GAIN = {"likeness": 0.5, "polish": 1}                    # less than this is noise, not a better report
+CLOSE = DK.UNSAVED
 STEPS = (("wireframe", "Read the wireframe"), ("build", "Build"), ("check", "Check the files"), ("desktop", "Show it in Desktop"),
          ("picture", "Take a picture of the page"), ("compare", "Compare with the wireframe"), ("score", "Polish score"), ("fix", "Fix the top issues"))
 REVIEW = "design/reviews"
@@ -25,11 +30,11 @@ STATE = ".pbik/review.json"
 
 
 class DeskStop(Exception):
-    """Desktop can't be used now: the plain reason. `close`: the person has to close it first."""
+    """Desktop can't be used now: the plain reason. `close`: the person has to do something there first (`say`)."""
 
-    def __init__(self, why, close=False):
+    def __init__(self, why, close=False, say=None):
         super().__init__(why)
-        self.why, self.close = why, close
+        self.why, self.close, self.say = why, close, (say or CLOSE) if close else None
 
 
 class Steps:
@@ -80,7 +85,7 @@ class Desk:
         except SystemExit as e:
             said = next((x for x in buf.getvalue().splitlines() if x.strip() and not x.startswith("[raw]")), "Desktop didn't answer")
             if e.code == D.DIRTY:
-                raise DeskStop("Desktop has changes I didn't make", close=True)
+                raise DeskStop("Desktop has unsaved changes", close=True)
             raise DeskStop(said.strip()[:200])
         except (OSError, ValueError, RuntimeError) as e:
             raise DeskStop(f"Desktop didn't answer ({str(e)[:120]})")
@@ -90,30 +95,29 @@ class Desk:
         pbip = pathlib.Path(report).with_suffix(".pbip")
         code, said = self._quiet(D.open_report, root, pbip)
         if code == 4:
-            raise DeskStop("Desktop is open with a window I didn't open", close=True)
+            raise DeskStop("Desktop is open with a window I didn't open", close=True, say=D.OTHER)
         if code:
             raise DeskStop(said[-1])
-        if self._quiet(D.calculate, root, pbip):
-            self._quiet(D.wait_dirty)
-            self._quiet(D.remember_open, root, report)
+        self.fitted = False
+        self._quiet(D.with_numbers, root, pbip, report)
 
     def _reopen(self, root, report):
-        """The kit's safe close (it refuses when Desktop holds anything but its own marks), then open again."""
+        """The kit's safe close (it refuses any unsaved changes this step didn't make itself), then open again."""
         from . import desktop as D
         why = self._quiet(D.close, root, report)
         if why:
-            raise DeskStop(f"Desktop has changes I can't account for: {why}", close=True)
-        for _ in range(30):
-            if not D.desktop_pids():
-                break
-            time.sleep(1)
+            raise DeskStop("Desktop has unsaved changes" if why == D.UNSAVED else why, close=True)
+        self._quiet(D.gone)
         self._open(root, report)
+
+    fitted = False                                       # the window shows the page fitted, for a canvas picture
 
     def show(self, root, report):
         """Make Desktop show the files as they are now: opened, reloaded, or (report.json or the theme changed: a reload
-        doesn't apply those) closed and opened again. Raises DeskStop."""
+        doesn't apply those) closed and opened again. Raises DeskStop: with unsaved changes there, nothing is touched."""
         from . import desktop as D
         from .synth import read_json, write_json
+        self.used = True
         root, report = pathlib.Path(root), pathlib.Path(report)
         mark = root / ".pbik" / "desktop-shown.json"
         now = {"files": D.files_hash(report), "fixed": fixed_hash(report)}
@@ -121,15 +125,24 @@ class Desk:
         if not pids:
             self._open(root, report)
         else:
-            rec = read_json(D.record_file(root)) or {}
-            if len(pids) != 1 or rec.get("pid") != pids[0]:
-                raise DeskStop("Desktop is open with a window I didn't open", close=True)
+            rec, pbip = read_json(D.record_file(root)) or {}, report.with_suffix(".pbip")
+            if len(pids) != 1:
+                raise DeskStop("more than one Desktop window is open", close=True, say=D.OTHER)
+            st = self._quiet(D.look)
+            mine, this = rec.get("pid") == pids[0], D.shows(st, pbip)
+            if this is False or this is None and not mine:
+                raise DeskStop("Desktop is open with a window I didn't open", close=True, say=D.OTHER)
+            if D.dirty_flag(st) is not False:
+                raise DeskStop("Desktop has unsaved changes" if D.dirty_flag(st) else "Desktop doesn't say whether it has unsaved changes", close=True)
             if was.get("pid") == pids[0] and was.get("files") == now["files"] or not was and rec.get("files") == now["files"]:
-                pass                                     # it shows these files already
-            elif was.get("fixed") != now["fixed"]:
+                if mine and rec.get("numbers") != pids[0]:      # it shows these files already; a picture needs the bar gone
+                    self._quiet(D.with_numbers, root, pbip, report)
+            elif was.get("fixed") != now["fixed"] or D.needs_numbers(pbip):
+                if not mine:                             # a window the person opened is theirs to close
+                    raise DeskStop("Desktop has to open the report again to show this build, and I didn't open that window", close=True, say=D.OTHER)
                 self._reopen(root, report)
             else:
-                self._quiet(D.reload, report=report, root=root)
+                self._quiet(D.reload, report=report, root=root, tidy=False)
         write_json(mark, {"pid": (D.desktop_pids() or [None])[0], **now})
 
     def shoot(self, root, report, page, out):
@@ -138,6 +151,9 @@ class Desk:
         a page's view only when it opens the report, not on a reload: seen in 2.160)."""
         from . import desktop as D
         region = f"0,0,{page['width']:g},{page['height']:g}"
+        if self.fitted:                                  # a second look at the same window
+            self._quiet(D.capture, page["name"], out, None)
+            return "canvas"
         how = self._quiet(D.capture, page["name"], out, region)
         if how == "canvas" and page.get("view") != "FitToPage":
             before = page["file"].read_bytes()
@@ -147,12 +163,51 @@ class Desk:
                 page["file"].write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
                 D.mark_built(root, report)
                 self._reopen(root, report)
+                self.fitted = True
                 self._quiet(D.capture, page["name"], out, None)
             finally:
                 page["file"].write_bytes(before)
                 D.mark_built(root, report)
-            self._quiet(D.reload, report=report, root=root)
         return how
+
+    used = False                                         # nothing is asked of Desktop before `show`
+    closed = False                                       # this run closed its own window: `finish` opens it fresh
+
+    def done(self, root, report):
+        """The end of a picture: the kit's own marks are closed away. A person's edit made meanwhile stops the steps."""
+        from . import desktop as D
+        if not self.used or not D.desktop_pids():
+            return
+        self.reopens = (self._record(root)).get("opensClean") or False
+        if self.fitted and D.dirty_flag(self._quiet(D.look)) is False:
+            self.fitted = False                          # it holds the fitted page, which the files don't
+            why = self._quiet(D.close, root, report)
+            how = "edited" if why else "closed"
+            self._quiet(D.gone)
+        else:
+            how, why = self._quiet(D.settle, root, report, reopen=False)
+        self.closed = self.closed or how == "closed"
+        if how == "edited":
+            raise DeskStop("Desktop has unsaved changes" if why == D.UNSAVED else why, close=True)
+
+    reopens = False
+
+    def _record(self, root):
+        from . import desktop as D
+        from .synth import read_json
+        return read_json(D.record_file(root)) or {}
+
+    def finish(self, root, report):
+        """The end of the run: the report open again with "unsaved: no", where this Desktop opens it clean; else Desktop
+        stays closed. Returns the plain line for the summary, or None when Desktop wasn't closed here."""
+        from . import desktop as D
+        if not self.closed or D.desktop_pids():
+            return None
+        if self.reopens:
+            code, _ = self._quiet(D.open_report, root, pathlib.Path(report).with_suffix(".pbip"))
+            if code == 0:
+                return self._quiet(D.settle, root, report)[1]
+        return "Desktop is closed, so nothing is left unsaved there. Say \"open my report\" to look at it."
 
     def wait(self, seconds):
         time.sleep(seconds)
@@ -181,6 +236,8 @@ def fixed_hash(report):
 def find_wireframe(root, layout):
     """(html path, None) or (None, why): the one the layout was made from, else the only HTML page in the Reference folder."""
     root, w = pathlib.Path(root), layout.get("wireframe")
+    if w is False:                                       # a page of its own beside the report (/smoke's)
+        return None, "this page isn't made from a wireframe"
     if isinstance(w, dict) and w.get("source"):
         f = pathlib.Path(w["source"])
         f = f if f.is_absolute() else root / f
@@ -309,7 +366,7 @@ def fix(root, layout, res, spec, tried, most=None):
         tried.add((d["key"], d["check"]))
         new, mine = fresh.get(d["key"]) or [], [by_id[i] for i in d["ids"] if i in by_id]
         if d["check"] == "whole":
-            said = [x for v in mine for x in shrink(v)]
+            said = [x for v in mine for _ in range(1 + sum(1 for k in tried if k[0] == "steps")) for x in shrink(v)]
             done += said
             if said:
                 tried.discard((d["key"], "whole"))       # one step at a time: the next round may take another
@@ -444,23 +501,89 @@ def agent_checks(root, layout, res, slicers=None):
     return out
 
 
+class Tries:
+    """The fixes of one run: the one being tried, the ones kept, the ones taken back, and the layout before the trial."""
+
+    def __init__(self, lf, rebuild, also=()):
+        self.lf, self.rebuild, self.also = lf, rebuild, also
+        self.trying, self.kept, self.undone, self.good = None, [], [], None
+
+    def before(self):
+        return self.lf.with_name(self.lf.stem + ".before-fixes.json")
+
+    def start(self, done, layout):
+        if not self.kept:                                # the layout as it was before the first fix
+            self.before().write_text(self.good, encoding="utf-8")
+        self.trying = done
+        self.lf.write_text(json.dumps(layout, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        self.rebuild()
+
+    def keep(self):
+        if self.trying:
+            self.kept.append(self.trying)
+        self.trying = None
+
+    def back(self):
+        """Take the fix being tried back: the layout as it was, and the report built from it again."""
+        self.lf.write_text(self.good, encoding="utf-8")
+        self.undone, self.trying = self.undone + self.trying, None
+        self.rebuild()
+
+    def end(self):
+        if self.kept:
+            for f in self.also:
+                carry(f, self.lf)
+        elif self.undone:
+            self.before().unlink(missing_ok=True)        # the layout is back as it was
+
+    def flat(self):
+        return [x for r in self.kept for x in r]
+
+
+def better(new, old):
+    """Did a fix help? (likeness, polish, seen in a picture): neither may drop, and one has to gain more than noise. A
+    likeness from the files alone says nothing against one from a picture."""
+    if new[2] != old[2] or new[0] < old[0] or new[1] < old[1]:
+        return False
+    return round(new[0] - old[0], 6) >= GAIN["likeness"] or new[1] - old[1] >= GAIN["polish"]
+
+
 def run(root, report, layout_path, rebuild, desk=None, slicers=None, also=(), problems=(), rounds=ROUNDS, out=None):
     """The loop after a first build. `rebuild()` builds the report again from the layout file. Returns {"steps", "rounds",
     "fidelity", "polish", "differences", "stop", "lines", ...}; never raises: the report is built, so a fault in the
-    check itself is said in the summary, with the steps it didn't reach."""
-    st = Steps()
+    check itself is said in the summary, with the steps it didn't reach and what became of the fixes."""
+    st, tries, desk = Steps(), Tries(pathlib.Path(layout_path).resolve(), rebuild, also), desk or Desk()
     try:
-        return _run(st, root, report, layout_path, rebuild, desk, slicers, also, problems, rounds, out)
-    except Exception as e:                               # noqa: BLE001
-        why = f"the check itself stopped: {type(e).__name__}: {str(e)[:160]}"
-        lines = ["What this build did:"] + st.lines() + [f"The report is built, but not fully checked: {why}."]
-        return {"steps": st.state, "rounds": 0, "fidelity": None, "pictures": why, "polish": 0, "differences": [], "fixes": [], "undone": [],
+        return _run(st, tries, root, report, desk, slicers, problems, rounds, out)
+    except (Exception, SystemExit) as e:                 # noqa: BLE001
+        why, more = f"the check itself stopped: {type(e).__name__}: {str(e)[:160]}", []
+        if tries.trying:
+            try:
+                tries.back()
+            except (Exception, SystemExit):              # noqa: BLE001
+                more.append("The layout is back as it was, but the report couldn't be built from it again: build it once more.")
+        try:
+            tries.end()
+        except (Exception, SystemExit):                  # noqa: BLE001
+            more.append("The plan's other copy doesn't have the kept fixes.")
+        for step in (desk.done, desk.finish):
+            try:
+                step(pathlib.Path(root).resolve(), pathlib.Path(report).resolve())
+            except (Exception, SystemExit):              # noqa: BLE001  Desktop stays as it is
+                pass
+        flat, undone = tries.flat(), tries.undone
+        if flat or undone:
+            st.ran("fix", f"{len(flat)} change(s) kept; {len(undone)} taken back" + (" (the last ones because the check stopped before it could tell whether they helped)"
+                                                                                    if undone else ""))
+        lines = ["What this build did:"] + st.lines() + [f"  Fixed: {x}" for x in flat] + [f"  Taken back: {x}" for x in undone] + more
+        lines.append(f"The report is built, but not fully checked: {why}.")
+        return {"steps": st.state, "rounds": 0, "fidelity": None, "pictures": why, "polish": 0, "differences": [], "fixes": flat, "undone": undone,
                 "stop": None, "layout": rel(root, layout_path), "errors": 0, "failed": why, "lines": lines}
 
 
-def _run(st, root, report, layout_path, rebuild, desk, slicers, also, problems, rounds, out):
+def _run(st, tries, root, report, desk, slicers, problems, rounds, out):
     from .validate import validate
-    root, report, lf = pathlib.Path(root).resolve(), pathlib.Path(report).resolve(), pathlib.Path(layout_path).resolve()
+    root, report, lf = pathlib.Path(root).resolve(), pathlib.Path(report).resolve(), tries.lf
     out = out or (lambda *a: None)
     st.ran("build", "done" + (f", {len(problems)} part(s) left out" if problems else ""))
     layout = json.loads(lf.read_text(encoding="utf-8"))
@@ -473,93 +596,99 @@ def _run(st, root, report, layout_path, rebuild, desk, slicers, also, problems, 
     else:
         st.skip("wireframe", why)
         st.skip("compare", why)
-    desk = desk or Desk()
     stop, off = None, desk.ready(root) if spec else "nothing to compare a picture with"
     for k in ("desktop", "picture"):
         if off:
             st.skip(k, off)
-    used, res, pol, best, tried, fixed, shot, canvas = 0, None, None, None, set(), [], None, False
-    undone = []
-    while True:
-        used += 1
-        with contextlib.redirect_stdout(io.StringIO()):
-            found = validate(str(report), layout=str(lf))
-        st.ran("check", f"{len(found.errors)} error(s), {len(found.warnings)} warning(s)")
-        if spec:
-            if not off:
+    shot = None
+    if not off and out:                                  # an edit made during the kit's own picture can't be told apart
+        out("Looking at the report in Power BI Desktop now. Please leave its window alone until the summary is here.")
+
+    def look():
+        """Show it, picture it, compare it -> the comparison, or None without a wireframe. Desktop is left clean."""
+        nonlocal stop, off, shot
+        if not spec:
+            return None
+        res = None
+        if not off:
+            try:
                 try:
                     desk.show(root, report)
                     st.ran("desktop", "done")
                     shot = rv / "build.png"
                     shot.parent.mkdir(parents=True, exist_ok=True)
                     res, canvas = _seen(desk, root, report, layout, spec, ref, shot)
-                    st.ran("picture", "done" if not canvas else "done, of Desktop's window (this Desktop has no page-exact picture; "
-                           + ("the page was found in it)" if res["pictures"] is True else "the page couldn't be found in it)"))
-                except DeskStop as e:
-                    off, stop = e.why, CLOSE if e.close else None
-                    if st.state["desktop"][0] == "skipped":
-                        st.skip("desktop", e.why)
-                    st.skip("picture", e.why)
-                    shot = None
-            if off:
-                res = FD.compare(spec, layout, report)
-            st.ran("compare", f"{res['percent']:g}% the same" + ("" if res["pictures"] is True else f", from the report's files only: {res['pictures'] if not off else off}"))
+                finally:
+                    desk.done(root, report)
+                st.ran("picture", "done" if not canvas else "done, of Desktop's window (this Desktop has no page-exact picture; "
+                       + ("the page was found in it)" if res["pictures"] is True else "the page couldn't be found in it)"))
+            except DeskStop as e:
+                off, stop = e.why, e.say
+                if st.state["desktop"][0] == "skipped":
+                    st.skip("desktop", e.why)
+                st.skip("picture", e.why)
+                shot = None
+        if off:
+            res = FD.compare(spec, layout, report)
+        st.ran("compare", f"{res['percent']:g}% the same" + ("" if res["pictures"] is True else f", from the report's files only: {res['pictures'] if not off else off}"))
+        return res
+
+    def check():
+        with contextlib.redirect_stdout(io.StringIO()):
+            found = validate(str(report), layout=str(lf))
+        st.ran("check", f"{len(found.errors)} error(s), {len(found.warnings)} warning(s)")
+        return found
+    used, best, tried = 0, None, set()
+    while True:
+        used += 1
+        found = check()
+        res = look()
         pol = SC.compute(str(report), layout, agent_checks(root, layout, res, slicers), layout_path=lf, wire=res,
                          validate_fn=lambda r, layout=None, use_a11y=True: found if use_a11y else NoA11y(found))
         t = SC.total(pol)
         st.ran("score", f"{t}/10")
-        got = (res["percent"] if res else 100, t)
+        got = (res["percent"] if res else 100, t, bool(res) and res["pictures"] is True)
         out(f"Round {used}: " + (f"{got[0]:g}% like the wireframe, " if res else "") + f"polish {t}/10")
-        if best and (got < best[0] or not res and got == best[0]):
-            # a fix that made it worse is taken back; without a wireframe the plan is the person's own, so one that
-            # gained nothing is taken back too
-            lf.write_text(best[1], encoding="utf-8")
-            layout = json.loads(best[1])
-            rebuild()
-            undone, fixed = fixed[-1], fixed[:-1]
-            res, pol = best[2], best[3]
-            with contextlib.redirect_stdout(io.StringIO()):
-                found = validate(str(report), layout=str(lf))
+        stale = bool(best) and not better(got, best[0])
+        if stale:
+            small = any("so nothing is cut off" in x for x in tries.trying)
+            out(f"  {len(tries.trying)} change(s) taken back: no real gain")
+            tries.back()
+            layout = json.loads(tries.good)
+            got, res, pol, found = best
             st.ran("check", f"{len(found.errors)} error(s), {len(found.warnings)} warning(s)")
             st.ran("score", f"{SC.total(pol)}/10")
             if res:
                 st.ran("compare", f"{res['percent']:g}% the same")
-            if not off and spec:
-                try:
-                    desk.show(root, report)
-                    res, canvas = _seen(desk, root, report, layout, spec, ref, shot)
-                except DeskStop as e:
-                    off, stop = e.why, CLOSE if e.close else None
-            break
-        best = (got, lf.read_text(encoding="utf-8"), res, pol)
-        if stop or used >= rounds or got[0] >= FD.TARGET and t >= SC.TARGET and not (res and worth(res)):
+            if small:                                    # a table still cut off: next time one step more at once
+                tried.add(("steps", len(tried)))
+            if stop or used >= rounds or not small:
+                break
+        else:
+            tries.keep()
+            tries.good, best = lf.read_text(encoding="utf-8"), (got, res, pol, found)
+        if stop or used >= rounds or got[0] >= FD.TARGET and got[1] >= SC.TARGET and not (res and worth(res)):
             break
         done = fix(root, layout, res, spec, tried) if res else []
-        if not res or t < SC.TARGET:
+        if not res or got[1] < SC.TARGET:
             done += polish_fix(layout, bool(res))
         if not done:
             break
-        if not fixed:                                    # the layout as it was before the first fix
-            (lf.with_name(lf.stem + ".before-fixes.json")).write_text(best[1], encoding="utf-8")
-        text = json.dumps(layout, indent=2, ensure_ascii=False) + "\n"
-        lf.write_text(text, encoding="utf-8")
-        fixed.append(done)
         try:
-            rebuild()
+            tries.start(done, layout)
         except (Exception, SystemExit):                  # a fix the build refuses is taken back like a worse one
-            lf.write_text(best[1], encoding="utf-8")
-            layout = json.loads(best[1])
-            undone, fixed = fixed[-1], fixed[:-1]
-            rebuild()
+            tries.back()
+            layout, stale = json.loads(tries.good), True
             break
-    if fixed:
-        for f in also:
-            carry(f, lf)
-    elif undone:
-        lf.with_name(lf.stem + ".before-fixes.json").unlink(missing_ok=True)     # the layout is back as it was
-    flat = [x for r in fixed for x in r]
+    if stale and spec and not off:                       # Desktop and the picture show what was taken back
+        was, res = res, look()
+        if off:
+            res = was
+    tries.end()
+    end = desk.finish(root, report) if spec else None
+    flat, undone = tries.flat(), tries.undone
     if flat:
-        st.ran("fix", f"{len(flat)} change(s) in {len(fixed)} round(s)"
+        st.ran("fix", f"{len(flat)} change(s) in {len(tries.kept)} round(s)"
                + (f"; {len(undone)} more tried and taken back (no better)" if undone else ""))
     elif undone:
         st.ran("fix", f"{len(undone)} change(s) tried and taken back: the result was no better")
@@ -572,6 +701,8 @@ def _run(st, root, report, layout_path, rebuild, desk, slicers, also, problems, 
          "errors": len(found.errors)}
     _write(root, rv, r, res, ref, shot if not off else None, pol, layout, keep)
     r["lines"] = summary(st, r, res, pol)
+    if end:
+        r["lines"].insert(len(r["lines"]) - bool(stop), end)
     return r
 
 
@@ -646,6 +777,9 @@ def summary(st, r, res, pol):
     out.append(f"Polish: {r['polish']}/10 (target {SC.TARGET}).")
     for x in r["fixes"]:
         out.append(f"  Fixed: {x}")
+    out += [f"  Taken back (it didn't make the report better): {x}" for x in r["undone"][:12]]
+    if len(r["undone"]) > 12:
+        out.append(f"  and {len(r['undone']) - 12} more taken back")
     if res:
         left, known = [d for d in r["differences"] if not d["reason"]], {}
         for d in r["differences"]:
@@ -671,6 +805,17 @@ def summary(st, r, res, pol):
     if r["stop"]:
         out.append(r["stop"])
     return out
+
+
+def wait_for_person(root, report, layout, step):
+    """The line to say when Desktop holds a person's unsaved edits of this report, else None: asked before a build writes
+    anything, so the edits and the files never go separate ways. "continue" then knows the step still has to run."""
+    from .synth import write_json
+    said = DK.edited(root, report)
+    if said:
+        write_json(pathlib.Path(root) / STATE, {"layout": rel(root, layout) if layout else None, "report": pathlib.Path(report).name, "waiting": said,
+                                                "notRun": step})
+    return said
 
 
 def stopped(why):

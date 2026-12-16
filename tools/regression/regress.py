@@ -168,7 +168,7 @@ def fidelity_case(case, desktop=False, keep=False, root=None):
             save(src / "desktop.json", {"_note": "The picture the real Power BI Desktop drew of this build (made-up data), and the hash of the report it drew.",
                                         "report": now, "fidelity": r["fidelity"], "polish": r["polish"], "rounds": r["rounds"]})
             from pbikit import desktop as D
-            why = D.close(work, rep)
+            why = D.close(work, rep) if D.desktop_pids() else None
             print("Desktop closed." if why is None else f"Desktop left open: {why}")
             keep = keep or why is not None
         elif rec.get("report") != now:
@@ -203,7 +203,8 @@ def fidelity_case(case, desktop=False, keep=False, root=None):
 
 
 def report_hash(rep):
-    """What Desktop draws from: every report file but the ones that differ per machine (versions, schemas)."""
+    """What Desktop draws from: every report file but the ones that differ per machine (versions, schemas), and the
+    themes (v1.13.23: a new base theme moved a table's totals with no page file changed)."""
     import hashlib
     h = hashlib.sha1()
     for f in sorted(rep.glob("definition/**/*.json")):
@@ -211,6 +212,8 @@ def report_hash(rep):
             d = load(f)
             d.pop("$schema", None)
             h.update(f.relative_to(rep).as_posix().encode() + json.dumps(d, sort_keys=True).encode())
+    for f in sorted(rep.glob("StaticResources/**/*.json")):
+        h.update(f.name.encode() + json.dumps(load(f), sort_keys=True).encode())
     return h.hexdigest()[:16]
 
 

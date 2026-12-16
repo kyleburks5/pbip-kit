@@ -316,8 +316,9 @@ def desktop_screenshot(report_dir, page, out, w, h):
 
 
 def own_marks_only(root, report_dir):
-    """True when Desktop's unsaved marks are proven to be only its own from opening or the kit's reload (the same proof
-    `pbik desktop reload` uses: pbikit.desktop.why_not_close); any doubt is False (v1.12, Rep test 1)."""
+    """True when Desktop's state is the one recorded right after the kit opened or reloaded it, and the files are as the
+    kit left them (pbikit.desktop.why_not_close); any doubt is False (v1.12, Rep test 1). Only good enough for looking:
+    since v1.13.23 it never lets a window be reloaded or closed."""
     try:
         import json as _j, sys as _s
         _s.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools" / "pbik"))

@@ -856,7 +856,8 @@ def _main(argv=None):
     st = ds.add_parser("state")
     st.add_argument("--fail-if-dirty", action="store_true", help="exit 4 when Desktop has unsaved changes")
     rl = ds.add_parser("reload", help="reload the report (not the model); refuses while unsaved")
-    rl.add_argument("--force", action="store_true")
+    rl.add_argument("--force", action="store_true", help="also when Desktop doesn't say whether it has unsaved changes; "
+                                                         "never when it says it has")
     rl.add_argument("--report", help="the report folder (default: the project's one)")
     rl.add_argument("--root", default=".")
     dcl = ds.add_parser("close", help="close Desktop without saving, only when its only unsaved changes are its own "
@@ -899,6 +900,17 @@ def _main(argv=None):
             harvest(args.report, args.out, args.page or "Patterns")
     elif c == "build":
         from .build import build
+        from . import reviewloop as RL0_
+        from .newreport import bad_name as bad_, report_folder as rfold_
+        at0_ = pathlib.Path(args.report if pathlib.Path(args.report, "definition").is_dir() else rfold_(args.report)).resolve()
+        if not at0_.is_dir() and bad_(at0_.name[:-len(".Report")]):
+            print(f"pbik: {bad_(at0_.name[:-len('.Report')])}", file=sys.stderr)
+            return 2
+        said0_ = RL0_.wait_for_person(at0_.parent, at0_, args.layout, "build")    # v1.13.23: before anything is written
+        if said0_:
+            for x in RL0_.stopped("Desktop has unsaved changes; nothing was changed") + [said0_]:
+                print(x)
+            return 4
         from . import synthgen as SG_, synth as S_
         try:                                            # the made-up model first, made or updated from this plan (v1.12)
             said_ = []
@@ -1794,23 +1806,28 @@ def _main(argv=None):
         elif args.sub == "close":
             why = D.close(args.root, args.report, args.bridge)
             if why:
-                print(f"I left Desktop open: {why}. Please close it yourself without saving (File > Close, then "
-                      "Don't save) and tell me.")
+                print(why if why == D.UNSAVED else f"I left Desktop open: {why}. Save your work there if you need it, close it, then type continue.")
                 return 4
-            print("Closed Desktop without saving (it held only its own reload marks).")
+            print("Closed Desktop (it had no unsaved changes).")
             print("next: I'll open the report again")
         elif args.sub == "open":
             pbip = next(pathlib.Path(args.root).glob("*.pbip"), None)
             if not pbip:
                 print("pbik: there is no report in this project yet", file=sys.stderr)
                 return 2
+            was_open = bool(D.desktop_pids())
             code, lines = D.open_report(args.root, pbip, bridge=args.bridge, wait=not args.no_wait)
-            if code == 0 and not args.no_wait:
-                said = D.calculate(args.root, pbip)
-                if said:                       # its own change: remembered as Desktop's state right after opening
-                    lines.append(said)
-                    D.wait_dirty(args.bridge)   # Desktop marks the recalculation as unsaved a moment later
-                    D.remember_open(args.root, next(pathlib.Path(args.root).glob("*.Report"), None), bridge=args.bridge)
+            if code == 0 and not args.no_wait and not was_open:
+                from .synth import read_json as rj_
+                if (rj_(D.record_file(args.root)) or {}).get("opensClean"):   # v1.13.23: it stays clean for the person
+                    if D.needs_numbers(pbip):
+                        lines.append("The numbers are right, though Desktop shows a bar asking for a refresh. Click Refresh and "
+                                     "save once, and it's gone for good.")
+                else:                          # it marks itself unsaved anyway: then with its numbers worked out
+                    said = D.calculate(args.root, pbip)
+                    if said:
+                        lines.append(said)
+                        D.own_calculation(args.root, next(pathlib.Path(args.root).glob("*.Report"), None), args.bridge)
             for ln in lines:
                 print(ln)
             return code
@@ -1830,6 +1847,10 @@ def review_cmd(args):
     lay = args.layout or was.get("layout") or "design/specs/layout.json"
     if not rep or not (root / lay).is_file():
         print("pbik: there is no built report to check yet", file=sys.stderr)
+        return 2
+
+    if was.get("notRun") and not args.report:
+        print("The last build stopped before it changed anything: run it again first.")
         return 2
 
     def again():
@@ -2002,6 +2023,10 @@ def synth_one_run(args):
     from . import synth as S, synthstop as ST
     if args.sub == "run":
         from . import synthrun as SR
+        from .newreport import bad_name
+        if bad_name(args.name):
+            print(f"pbik: {bad_name(args.name)}", file=sys.stderr)
+            return 2
         res = SR.run(args.source, args.root, args.name, args.layout, collect_all=args.collect_all,
                      open_desktop=not args.no_open)
         for x in res["lines"]:

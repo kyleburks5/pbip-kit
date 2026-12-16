@@ -69,6 +69,33 @@
         "sha256": "a77b1f1bec35c5bcd6f44be42b32d172b464827c15bc9f28d7cc30a8917a6a2d",
         "contentSha256": "4025c43039d1b06ec87bdf01dd07cb4e6f6d582c8baae3da99f5536e61543062"
       }
+    },
+    {
+      "desktop": "2.161.732.0",
+      "released": "2026-12",
+      "baseTheme": "Fluent2-CY26SU12",
+      "reportVersionAtImport": {
+        "visual": "2.16.0",
+        "report": "3.5.0",
+        "page": "2.4.0"
+      },
+      "schemas": {
+        "page": "2.2.0",
+        "visualContainer": "2.16.0",
+        "pagesMetadata": "1.1.0",
+        "report": "3.5.0",
+        "versionMetadata": "1.0.0"
+      },
+      "themeFile": {
+        "name": "Fluent2-CY26SU12.json",
+        "size": 102429,
+        "sha256": "18e6e5f57da5bf2b8c8a3a9e06c3192d00094bd369f9d1ef6bab4ed118598c55",
+        "contentSha256": "6fc0d6f8632cbe3de64c03f1295581a314b2c143309878bbe1038c9ea23e5142"
+      },
+      "source": "DecReference (a blank report with one text box), made and saved in Desktop 2.161.732.0 (Microsoft Store, December 2026) on 2026-12-15; reportProperties from the made-up fidelity-dashboard report with a model, saved in the same Desktop (a report without a model doesn't have it)",
+      "reportProperties": {
+        "linguisticSchemaSyncVersion": 2
+      }
     }
   ]
 }

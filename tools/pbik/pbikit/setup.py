@@ -370,6 +370,7 @@ def desktop_test(tmp, D=None, stop=None):
     (another Desktop window is open, or there's no bridge script)."""
     if D is None:
         from . import desktop as D
+    from .desktop import UNSAVED
     from .synth import read_json
     tmp = pathlib.Path(tmp)
     if not D.find_bridge() or D.desktop_pids():
@@ -387,7 +388,8 @@ def desktop_test(tmp, D=None, stop=None):
         except (Exception, SystemExit):          # noqa: BLE001
             why = "couldn't check"
         pid = pid or (read_json(D.record_file(tmp)) or {}).get("pid")
-        if why and pid and pid in D.desktop_pids():  # the window the kit opened on a throwaway report: closed anyway
+        # the window the kit opened on a throwaway report is closed anyway, unless someone changed something in it
+        if why and why != UNSAVED and pid and pid in D.desktop_pids():
             (stop or (lambda p: subprocess.run(["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {p}"],
                                               capture_output=True)))(pid)
     return ok

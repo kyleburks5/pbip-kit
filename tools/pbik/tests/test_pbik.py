@@ -1922,8 +1922,8 @@ class PbikTests(unittest.TestCase):
         L["visuals"][0]["name"] = "card-line, raw #"
         lay.write_text(json.dumps(L), encoding="utf-8")
         pbik("build", rep, lay)                                             # v1.13.23 (A8): the kit makes it safe
-        self.assertTrue(list(rep.glob(f"definition/pages/*/visuals/{L['visuals'][0]['id']}_card-line-raw")) or
-                        list(rep.glob(f"definition/pages/*/visuals/{L['visuals'][0]['id']}_*")))
+        made = [f.name for f in rep.glob(f"definition/pages/*/visuals/{L['visuals'][0]['id']}_*")]
+        self.assertEqual(made, [f"{L['visuals'][0]['id']}_card-line-raw"])
 
     def test_43_functions_counted_and_unknown_package_calls(self):
         """DAX Lib (v0.4.1): functions.tmdl as Desktop saved DaxLib.SVG 2.0.0; a call to a missing package function."""
@@ -2691,8 +2691,8 @@ class PbikTests(unittest.TestCase):
         self.assertIn("is not a page with `drillthrough`", pbik("build", rep, lf, ok=(1,)).stdout)
 
     def test_132_hierarchies_and_expand(self):
-        """Gap 8: a hierarchy level as a field (checked against the TMDL, active flags as Desktop saves them); expand is
-        an error until Desktop shows its form."""
+        """Gap 8: a hierarchy level as a field (checked against the TMDL, active flags as Desktop saves them); `expand`
+        opens the row groups (allowed again since v1.13.23: its form was seen working in Desktop 2.160)."""
         def edit(lay):
             lay["visuals"].append({"id": "P2-V10", "name": "by-period", "page": "P2", "type": "pivotTable",
                                    "x": 32, "y": 700, "w": 600, "h": 300, "sort": {"field": "[Revenue]"},

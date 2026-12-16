@@ -160,7 +160,11 @@ def continue_lines(root):
     say = [f"Picking up {pathlib.Path(root).name}: next is {nxt}."]
     from .synth import read_json
     from . import reviewloop as RL
-    if (read_json(pathlib.Path(root) / RL.STATE) or {}).get("waiting"):     # v1.13.23: stopped for an open Desktop
+    was = read_json(pathlib.Path(root) / RL.STATE) or {}
+    if was.get("notRun"):                                # v1.13.23: it stopped before writing anything
+        how = "`pbik synth run`" if was["notRun"] == "synth run" else "`pbik build`"
+        say.append(f"The last step stopped before it changed anything, because Desktop had unsaved changes. First: {how} again, the same way.")
+    elif was.get("waiting"):                             # v1.13.23: stopped for an open Desktop
         say.append("The last build's check stopped because Desktop was open. First: `pbik review` (picture, comparison, score and fixes).")
     say += [x[2:] for x in lines if x.startswith(("- Open questions: ", "- Last problem: ")) and
             not x.endswith(": 0")]

@@ -132,7 +132,7 @@ saves them) = Microsoft's #ExplorationSettings (`exportDataMode`, `hideVisualCon
 | page | bookmark `select: {ID: {field, values}}`, `sort: {ID: {field, direction}}` (or a list) | a data bookmark that saves a slicer selection (the visual's `singleVisual.objects.merge.general` `filter`, the same filter as `selection`) and a sort (`singleVisual.orderBy`, Direction 1 ascending / 2 descending); those visuals join the targets and `data` defaults to true (`data: false` with them is an error). Page and report filter states aren't written. Confirmed in Desktop 2026-11-11 (roadmap gap 5) |
 | page | bookmark `spotlight: [IDs]`, `focus: ID` or `{visual: ID, table: accessible / normal}` | display modes beside `hidden`: `spotlight` and `maximize` (focus mode; `table` opens the data table, `accessible` being the screen-reader one) on those visuals' `singleVisual.display`; a visual takes one mode. Confirmed in Desktop 2026-11-11 (roadmap gap 28). `elevate` is an error: Desktop dropped the elevation mode on save |
 | page | `bookmarkGroups: [{name, displayName, bookmarks: [names]}]` | a group item in `bookmarks.json` (a grouped bookmark isn't also listed on its own) |
-| visual | `id`, `name`, `page`, `type`, `x`, `y`, `w`, `h`, `z` | folder and name `<ID>_<name>`; z = layer × 1000 + visual number; tab order = visual number × 100 (number IDs in reading order) |
+| visual | `id`, `name`, `page`, `type`, `x`, `y`, `w`, `h`, `z` | folder and name `<ID>_<name>`; a `name` of letters, digits, `-` and `_` (50 characters with the ID) is kept, anything else (spaces, accents, quotes, path and control characters) is made safe and the build says so; an `id` that isn't `P<page>-V<nn>` stops the build; a report name with path characters, quotes or control characters is refused (v1.13.23); z = layer × 1000 + visual number; tab order = visual number × 100 (number IDs in reading order) |
 | visual | `tabOrder: <whole number>` | `position.tabOrder` when reading order can't follow the IDs (Rep 9: a header slicer before an earlier-numbered subtitle); keep the × 100 scale, e.g. 350 between V03 and V04 |
 | visual | `template` | start from `design/templates/<template>.json` (default: `<type>.json` if it exists) |
 | visual | `bindings: {Role: [field or {field, displayName, active} or {fieldParameter, project, selected, displayName}]}` | `query.queryState`; `nativeQueryRef` stays the field's own name, as Desktop saves it. Shapes, text boxes, buttons and navigators without bindings get Desktop's empty `query: {queryState: {}}` (a template without a query, or `emptyQuery: false`, writes none). A `fieldParameter` item projects the parameter's fields from its calculated table in the TMDL, in parameter order, plus `fieldParameters`: `project: "all"` (default, every field, the Rep 3 form) or `"selected"` (one field, `selected` = its label, as Desktop saved it in Rep 5) |
@@ -532,11 +532,17 @@ pbik desktop state --fail-if-dirty                            rem exit 4 when De
 pbik desktop reload                                           rem report only; refuses while unsaved
 pbik desktop screenshot --report "Sales.Report" --page "Overview" --out _snapshots\p1.png --region 0,0,1920,1080
 ```
-`desktop open` opens the project's report in Desktop. `desktop close` (v1.7, decision D1) closes it without saving only
-when it is proven that its only unsaved changes are its own reload marks: the agent's `desktop reload` recorded
-Desktop's state right after the reload (.pbik/desktop.json), there is one Desktop window and it is that one, its state
-now is the same (times aside), and the report files changed only by `pbik build`. Any doubt, or any change by the
-person: it leaves Desktop open, says why, and the agent asks the person to close it.
+`desktop open` opens the project's report in Desktop. `desktop close` closes it only when it is the window the kit
+opened, it has no unsaved changes, and the report files changed only by `pbik build`; otherwise it leaves it open and says why.
+
+**Unsaved changes (v1.13.23).** An unsaved mark found at the start of any step (`build`, `review`, `synth run`,
+`desktop reload`, `desktop close`) is a person's edit: nothing is written, reloaded or closed, the command says
+"Desktop has unsaved changes. Save, or close without saving, then type continue." and exits 4. `--force` doesn't get past
+it (it is only for a Desktop that doesn't say whether it has unsaved changes). The kit clears its own marks at the end of
+the step that made them: where this Desktop opens the report clean, it is closed and opened fresh ("unsaved: no");
+where Desktop marks the report by itself on opening, the kit closes its window and says so. One limit: while the
+kit takes its own picture right after recalculating (up to a minute), an edit in that same window can't be told from its own mark:
+leave the window alone until the build's summary is there.
 
 ## The pilot flow (v1.13, docs/guides/)
 
@@ -681,6 +687,7 @@ out. The comparison goes part by part: place, kind, words, text sizes, colours, 
 It writes design/reviews/fidelity.json, wireframe-and-build.png (side by side, differences marked) and polish.md (naming
 the layout it scored), and prints each step with "skipped" and the reason where it didn't run. It stops, discarding
 nothing, when Desktop holds changes the kit didn't make. `pbik review` runs it again ("continue").
+A layout whose page isn't the wireframe's (/smoke's) says `"wireframe": false`: checked and scored, never compared.
 Made-up data: years come from generate.json (`years`: a number or a list), else the years the report shows, else the one
 kit default, the last five years; `expect` on a visual declares ranges (design/reference/layout-schema.md).
 
