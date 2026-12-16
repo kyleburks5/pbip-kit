@@ -190,8 +190,11 @@ def agent_terminal(env=None):
 
 def under_test():
     """True inside the kit's tests: they must never wait for a person."""
-    if os.environ.get(NO_PROMPT):
-        return True
+    return bool(os.environ.get(NO_PROMPT)) or test_program()
+
+
+def test_program():
+    """True when the program that runs is itself a test (never for `pbik` started by one)."""
     main = pathlib.Path(sys.argv[0] if sys.argv and sys.argv[0] else "").name.lower()
     return main.startswith("test_") or main in ("pytest", "py.test", "unittest") or "unittest" in main
 

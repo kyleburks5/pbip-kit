@@ -18,6 +18,9 @@ import argparse, fnmatch, os, pathlib, re, subprocess, sys, tempfile, time
 os.environ.setdefault("PBIK_HOME", tempfile.mkdtemp(prefix="pbik_home_"))
 # v1.13.2: no test ever waits for a person: person-only prompts refuse, and every suite's stdin is empty
 os.environ["PBIK_NO_PROMPT"] = "1"
+# v1.13.23: nor sees this machine's own Desktop windows (the safety gate would rightly stop for one); a test that needs
+# a window makes one up
+os.environ.setdefault("PBIK_DESKTOP_PIDS", "")
 # v1.12.6: nor this machine's kit.local.json. The core suites run on the core alone (no layer); the active layer's
 # own suites run with it (PBIK_LAYER set by the caller wins, e.g. the layers suite's tests).
 _KIT = pathlib.Path(__file__).resolve().parents[1]
@@ -56,6 +59,7 @@ SUITES = [("pbik", "tools/pbik/tests/test_pbik.py"), ("synth", "tools/pbik/tests
           ("v11321", "tools/pbik/tests/test_v11321.py"),
           ("v11322", "tools/pbik/tests/test_v11322.py"),
           ("v11323", "tools/pbik/tests/test_v11323.py"),
+          ("deskgate", "tools/pbik/tests/test_deskgate.py"),
           ("encoding", "tools/pbik/tests/test_encoding.py"),
           ("kit", "tools/tests/test_kit.py")]
 
@@ -93,7 +97,9 @@ RELATED = [("tools/run_tests.py", ALL),
            ("tools/pbik/pbikit/fidelity.py", ["v11323"]), ("tools/pbik/pbikit/reviewloop.py", ["v11323", "pbik"]),
            ("tools/pbik/pbikit/houserules.py", ["v11323", "layers"]), ("design/rules/*", ["v11323", "layers"]),
            ("tools/pbik/pbikit/leftovers.py", ["v11323", "pbik"]),
-           ("tools/pbik/pbikit/desktop.py", ["v11323", "v1134", "v11320", "v11321", "pbik"]),
+           ("tools/pbik/pbikit/deskgate.py", PBIK_CORE + ["v1131", "v1134", "v11319", "v11320", "v11321", "v11323", "deskgate"]),
+           ("tools/pbik/tests/test_deskgate.py", ["deskgate"]),
+           ("tools/pbik/pbikit/desktop.py", ["deskgate", "v11323", "v1134", "v11320", "v11321", "pbik"]),
            ("tools/pbik/pbikit/cli.py", PBIK_CORE), ("tools/export_check.py", ["v17", "kit"]),
            ("docs/layouts/starters/*", ["v17", "kit"]),
            ("tools/pbik/pbikit/summary.py", ["phase1"]), ("tools/pbik/pbikit/projectinit.py", ["phase1", "v17"]),

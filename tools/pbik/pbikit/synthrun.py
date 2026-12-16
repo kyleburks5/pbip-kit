@@ -38,7 +38,7 @@ import sys
 import time
 
 from . import synth as S, synthpipe as SP, synthinvariants as IV, synthstop as ST, refusals as RF, synthdates as SD
-from . import synthreport as RP
+from . import deskgate as DG, synthreport as RP
 
 STATE = pathlib.Path(".pbik") / "synth-run.json"
 LOG = pathlib.Path("design") / "reviews" / "synth-run-log.json"
@@ -233,6 +233,11 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             if not collect_all:
                 raise
             return None
+        except DG.Stop as e:                             # v1.13.23: unsaved changes in Desktop end the run, whatever the
+            res["stages"].append((nm, round(time.time() - t0, 2), "stopped"))      # stage and the mode
+            res["problems"].append({"kind": "unsaved changes in Desktop", "rule": e.said, "counts": {}, "stage": nm})
+            ctx["told"] = e.said
+            raise RunStop(nm, [])
         except SP.Stop as e:
             e.stage = nm
             res["stages"].append((nm, round(time.time() - t0, 2), "stopped"))
@@ -268,12 +273,15 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
     try:
         # ---------------------------------------------------------------- a person's unsaved edits (v1.13.23): before
         from . import reviewloop as RL0                  # anything is written, so they and the files stay together
-        said = None if collect_all else RL0.wait_for_person(root, root / f"{name}.Report", asked, "synth run",
-                                                            strict=open_desktop and desktop is None)
+        there = (diag if collect_all else root) / f"{name}.Report"
+        said = DG.why_not(there) if collect_all else RL0.wait_for_person(root, there, asked, "synth run")
         if said:
             res["lines"].append(said)
             res["problems"].append({"kind": "unsaved changes in Desktop", "rule": said, "counts": {}, "stage": "start"})
             raise RunStop("start", [])
+        from . import desktop as DK0
+        over = None if collect_all else DK0.saved_over(root, there)
+        res["lines"] += [over] if over else []
         res["lines"] += [] if collect_all else RL0.recover(root)   # a fix left by a run that was stopped from outside
         # ---------------------------------------------------------------- layout (a stage only when it can't be read)
         def read_layout():
@@ -533,6 +541,9 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                         lp = S.specs(base) / "synth-report-layout.json"
                     S.write_json(lp, work)
             ctx["report"], ctx["base"], ctx["built_from"] = rep, base, lp
+            if not collect_all:
+                from . import desktop as DK2
+                DK2.mark_built(root, rep)
             n = len(work.get("visuals") or [])
             res["lines"] += RP.lines(rp)
             probs = [dict(p, stage="report") for p in RP.problems(rp)]
@@ -581,8 +592,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                 dk.report_measures = ctx.get("report_copy") or None
             except AttributeError:                       # a stand-in that takes no settings
                 pass
-            from . import desktop as DK_
-            out(DK_.HANDS_OFF)                           # before the window is there (v1.13.23)
+            DG.hands_off(out)                            # before the window is there (v1.13.23)
             t0 = time.monotonic()
             try:                                         # v1.13.15: never wait on a refused or quiet Desktop
                 secs = dk.open(ctx["base"], ctx["report"].with_suffix(".pbip"))
@@ -595,7 +605,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                     res["warnings"].append({"kind": "slow first open", "rule": f"the target is {FIRST_OPEN_LIMIT_S} "
                                             "seconds or less", "counts": {"seconds": round(secs)}})
                 dk.probe(root, ctx["cm"], ctx["plan"])
-            except DesktopEdited as e:
+            except (DesktopEdited, DG.Stop) as e:
                 ctx["told"] = str(e)                     # the last line the person reads
                 raise RunStop("open", [{"kind": "unsaved changes in Desktop", "rule": str(e), "counts": {}}])
             except DesktopRefused:
@@ -654,6 +664,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             r = RL.run(root, rep, lp, again, desk=dk, slicers=(ctx.get("desktop") or {}).get("slicers"), also=also, out=out, warned=bool(ctx.get("loaded")))
             ctx["review"] = r
             res["lines"] += r["lines"]
+            ctx["unsaved"] = DG.is_stop(r["stop"])       # never reported as done: the person has to act first
             return f"{r['rounds']} round(s), " + (f"{r['fidelity']:g}% like the wireframe, " if r["fidelity"] is not None else
                                                   "no wireframe to compare with, ") + f"polish {r['polish']}/10"
         if collect_all:
@@ -668,7 +679,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
                                 else "The diagnostic Desktop window is closed already." if why == NOTHING_OPEN
                                 else f"The diagnostic Desktop window is still open ({why}): save it or close it "
                                      "without saving before the next run.")
-        res["ok"] = not res["problems"] and not collect_all
+        res["ok"] = not res["problems"] and not collect_all and not ctx.get("unsaved")
     except RunStop as e:
         res["stopped"] = e.stage
         if "report" in ctx and all(s != "review" for s, _, _ in res["stages"]):   # v1.13.23: never left out in silence
@@ -678,7 +689,8 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             res["lines"] += [said] if said else []
         if ctx.get("told"):
             res["lines"].append(ctx["told"])
-            RL0.waiting(root, root / f"{name}.Report", asked, "synth run", ctx["told"])
+            if not collect_all:
+                RL0.waiting(root, root / f"{name}.Report", asked, "synth run", ctx["told"])
     res["seconds"] = round(time.time() - started, 1)
     res["summary"] = SP.summary(ctx["plan"]) if "plan" in ctx else None
     res["values"] = ctx.get("vals")                       # the rows written (kept in memory only, never logged)
@@ -731,8 +743,8 @@ NOTHING_OPEN = "no Desktop window is open any more"
 
 def close_diagnostic(base, report, pids=None, kill=None, read_state=None):
     """v1.13.19: close the Desktop window collect-all opened on its diagnostic copy: only when it is the one window
-    open, it is the window this run opened (its process on record), and the diagnostic report's files are as written
-    (nothing saved). Returns None after closing, else the plain reason it didn't."""
+    open, it is the window this run opened (its process on record), the diagnostic report's files are as written
+    (nothing saved), and the gate says so. Returns None after closing, else the plain reason it didn't."""
     from . import desktop as D
     rec = S.read_json(D.record_file(base)) or {}
     pids = D.desktop_pids() if pids is None else pids
@@ -745,16 +757,12 @@ def close_diagnostic(base, report, pids=None, kill=None, read_state=None):
     if rec.get("files") and D.files_hash(report) != rec["files"]:
         return "the diagnostic report's files changed (a save?)"
     try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            flag = D.dirty_flag(D.look(read_state=read_state))
-    except SystemExit:
-        flag = None
-    if flag is not False and not D.own_marks(pids[0]):   # v1.13.23: an unsaved mark this run didn't make is a person's
-        return "it has unsaved changes" if flag else "Desktop doesn't say whether it has unsaved changes"
-    if kill:
-        kill(pids[0])
-    else:
-        D.stop_window(pids[0])
+        here = DG.check(report, DG.TOUCH, read=(lambda pid: read_state()) if read_state else None)
+    except DG.Stop as e:                                 # v1.13.23: an unsaved mark this run didn't make is a person's
+        return "Desktop doesn't say whether it has unsaved changes" if e.why else "it has unsaved changes"
+    if pids[0] not in dict(here):
+        return "the open Desktop window shows another report"
+    (kill or D.stop_window)(pids[0])
     D._OWN.discard(pids[0])
     D.record_file(base).unlink(missing_ok=True)
     return None
@@ -962,9 +970,11 @@ class DesktopCheck:
             except (Exception, SystemExit):              # noqa: BLE001
                 why = D.UNSAVED
             if why or not D.gone():
-                raise DesktopEdited(D.UNSAVED if D.is_mine(root) else D.OTHER)
-        code, _ = D.open_report(root, pbip, wait=False)
+                raise DesktopEdited(why if DG.is_stop(why) else D.OTHER)
+        code, said = D.open_report(root, pbip, wait=False)
         if code != 0:
+            if DG.is_stop(said[-1]):
+                raise DesktopEdited(said[-1])
             return None
         last, quiet = None, True
         while True:                                      # a refused model leaves Desktop's empty model behind,

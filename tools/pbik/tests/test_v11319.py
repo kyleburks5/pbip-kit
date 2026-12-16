@@ -6,6 +6,7 @@ stop-report count, and collect-all reaching every stage), on made-up shapes (syn
 Every model here is invented: generic names, no real names, IDs, values or sources.
 """
 import datetime as dt, json, os, pathlib, re, sys, tempfile, unittest
+from unittest import mock
 os.environ.setdefault("PBIK_HOME", tempfile.mkdtemp(prefix="pbik_home_"))   # never the person's own settings
 os.environ.setdefault("PBIK_DESKTOP_PIDS", "")                              # no Desktop window, ever
 
@@ -497,11 +498,16 @@ class CollectAllEveryStage(unittest.TestCase):
         (rep / "definition" / "report.json").write_text("{}", encoding="utf-8")
         S.write_json(D.record_file(base), {"pid": 41, "files": D.files_hash(rep)})
         killed = []
+        env = mock.patch.dict(os.environ, {"PBIK_DESKTOP_PIDS": "41"})
+        env.start()
+        self.addCleanup(env.stop)
         self.assertEqual(SR.close_diagnostic(base, rep, pids=[7], kill=killed.append),
                          "the open Desktop window isn't the one this run opened")
         self.assertIsNotNone(SR.close_diagnostic(base, rep, pids=[41, 7], kill=killed.append))
         self.assertEqual(SR.close_diagnostic(base, rep, pids=[], kill=killed.append), SR.NOTHING_OPEN)
-        (rep / "definition" / "report.json").write_text('{"saved": 1}', encoding="utf-8")
+        from pbikit import deskgate as DG
+        with DG.paused():                                # a save in Desktop
+            (rep / "definition" / "report.json").write_text('{"saved": 1}', encoding="utf-8")
         self.assertIn("changed", SR.close_diagnostic(base, rep, pids=[41], kill=killed.append))
         self.assertEqual(killed, [])
         S.write_json(D.record_file(base), {"pid": 41, "files": D.files_hash(rep)})

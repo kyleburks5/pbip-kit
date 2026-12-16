@@ -1,7 +1,7 @@
 """pbik command line. `pbik <command> --help` for each command's options."""
 import argparse, json, pathlib, sys
 
-from . import __version__
+from . import __version__, deskgate as DG
 
 
 def versions_default():
@@ -57,6 +57,10 @@ def _logged(argv):
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
         problem = "" if code == 0 or isinstance(e.code, int) else str(e.code)   # a bare code: stderr's last line says why
+        if isinstance(e, DG.Stop):                        # v1.13.23: the gate's own words, whichever command it was
+            problem = e.said
+            print(e.said)
+            return code
         raise
     except Exception as e:                                # noqa: BLE001  logged, then raised as before
         problem = f"{type(e).__name__}: {e}"
@@ -131,6 +135,61 @@ def class_stop(args):
     if d.get("classSource") == "unknown":
         return CLASS_QUESTION
     return None
+
+
+# v1.13.23: the commands that change a report or a model, and which one: asked of the one gate (deskgate) before they start,
+# so nothing at all is changed when it says no. `build`, `review` and `synth run` ask it themselves, with their summary.
+# Whatever isn't here is still stopped at its first write: the gate listens to every write in the process.
+WRITERS = {
+    ("theme", "apply"): lambda a: a.report, ("resource", "add"): lambda a: a.report,
+    ("measure", "ext", "add"): lambda a: a.report, ("measure", "ext", "remove"): lambda a: a.report,
+    ("copy", "page"): lambda a: a.target, ("schemas", "lower"): lambda a: a.report,
+    ("model", "table", "add"): lambda a: a.model, ("visual", "add"): lambda a: a.report,
+    ("visual", "remove"): lambda a: a.report, ("visual", "refresh"): lambda a: ".", 
+    ("udf", "install"): lambda a: a.root if a.model == "synthetic" else a.model,
+    ("bind", "prepare"): lambda a: a.report, ("bind", "live"): lambda a: a.report, ("bind", "local"): lambda a: a.report,
+    ("versions", "back"): lambda a: a.root, ("versions", "undo-build"): lambda a: a.root,
+    ("start", "model"): lambda a: a.root,
+}
+
+
+def written(argv, args):
+    """The reports the command is about to change (a project folder means every report and model in it), [] when none."""
+    words = [getattr(args, "cmd", None), getattr(args, "sub", None), getattr(args, "op", None)]
+    which = next((WRITERS[k] for n in (3, 2) if (k := tuple(words[:n])) in WRITERS), None)
+    at = which(args) if which else None
+    if not at:
+        return []
+    p = pathlib.Path(at)
+    if p.suffix.lower() in (".report", ".semanticmodel", ".pbip"):
+        return [p]
+    if pathlib.Path(f"{p}.Report").is_dir():
+        return [pathlib.Path(f"{p}.Report")]
+    if p.is_dir() and not (p / "definition").is_dir():
+        return sorted({x.with_suffix(".Report") for pat in ("*.Report", "*.SemanticModel", "*.pbip") for x in p.glob(pat)})
+    return [p]
+
+
+def gated(argv, args, go):
+    """Run a command that changes a report: the gate first, then a word when a save replaced what the last build made."""
+    from . import desktop as D
+    at = written(argv, args)
+    for r in at:
+        said = DG.why_not(r)
+        if said:
+            print(said)
+            return 4
+    mine = []
+    for r in at:
+        rep = pathlib.Path(r).with_suffix(".Report")
+        over = D.saved_over(rep.parent, rep)
+        if over:
+            print(over)
+        mine += [rep] if D.built_file(rep.parent).is_file() else []
+    code = go()
+    for rep in mine:                                      # this command's own change isn't a person's save
+        D.note_files(rep.parent, rep)
+    return code
 
 
 def _main(argv=None):
@@ -891,6 +950,10 @@ def _main(argv=None):
     if why:                                             # v1.13.2: no step without a data class
         print(f"pbik: {why}", file=sys.stderr)
         return 2
+    return gated(argv, args, lambda: _do(argv, args, c))
+
+
+def _do(argv, args, c):
     if c == "templates":
         if args.clean:
             from .harvestclean import harvest_clean
@@ -911,6 +974,10 @@ def _main(argv=None):
             for x in RL0_.stopped("Desktop has unsaved changes; nothing was changed") + [said0_]:
                 print(x)
             return 4
+        from . import desktop as D0_
+        over_ = D0_.saved_over(at0_.parent, at0_)
+        if over_:
+            print(over_)
         for x in RL0_.recover(at0_.parent):             # a fix left by a build that was stopped from outside
             print(x)
         from . import synthgen as SG_, synth as S_
@@ -970,8 +1037,11 @@ def _main(argv=None):
                 once(quiet=True)
             for at_ in {pathlib.Path(".").resolve(), rf_.resolve().parent}:
                 D_.mark_built(at_, rf_)
-        for x in RL_.run(rf_.resolve().parent, rf_, args.layout, again, out=print)["lines"]:
+        res_ = RL_.run(rf_.resolve().parent, rf_, args.layout, again, out=print)
+        for x in res_["lines"]:
             print(x)
+        if DG.is_stop(res_["stop"]):                    # unsaved changes met on the way: never reported as done
+            return 4
     elif c == "review":
         return review_cmd(args)
     elif c == "udf":
@@ -1808,7 +1878,7 @@ def _main(argv=None):
         elif args.sub == "close":
             why = D.close(args.root, args.report, args.bridge)
             if why:
-                print(why if why == D.UNSAVED else f"I left Desktop open: {why}. Save your work there if you need it, close it, then type continue.")
+                print(why if DG.is_stop(why) else f"I left Desktop open: {why}. Save your work there if you need it, close it, then type continue.")
                 return 4
             print("Closed Desktop (it had no unsaved changes).")
             print("next: I'll open the report again")
@@ -1818,7 +1888,7 @@ def _main(argv=None):
                 print("pbik: there is no report in this project yet", file=sys.stderr)
                 return 2
             was_open = bool(D.desktop_pids())
-            code, lines = D.open_report(args.root, pbip, bridge=args.bridge, wait=not args.no_wait)
+            code, lines = D.open_report(args.root, pbip, bridge=args.bridge, wait=not args.no_wait, warn=False)
             if code == 0 and not args.no_wait and not was_open:
                 from .synth import read_json as rj_
                 if (rj_(D.record_file(args.root)) or {}).get("opensClean"):   # v1.13.23: it stays clean for the person
@@ -1851,21 +1921,27 @@ def review_cmd(args):
         print("pbik: there is no built report to check yet", file=sys.stderr)
         return 2
 
-    if was.get("notRun") and not args.report:
-        print("The last build stopped before it changed anything: run it again first.")
-        return 2
-
     def again():
         import contextlib as cl, io
         with cl.redirect_stdout(io.StringIO()):
             build(str(rep), str(root / lay), quiet=True, root=root)
         D.mark_built(root, rep)
-    if not D.edited(root, rep):
-        back = RL.recover(root)                          # a fix left by a build that was stopped from outside
-        for x in back:
+    said = RL.wait_for_person(root, rep, root / lay, None)   # the gate, before anything is read, shown or written
+    if said:
+        for x in RL.stopped("Desktop has unsaved changes; nothing was changed") + [said]:
             print(x)
-        if back:
-            again()
+        return 4
+    if was.get("notRun") and not args.report:
+        print("The last build stopped before it changed anything: run it again first.")
+        return 2
+    over = D.saved_over(root, rep)
+    if over:
+        print(over)
+    back = RL.recover(root)                              # a fix left by a build that was stopped from outside
+    for x in back:
+        print(x)
+    if back:
+        again()
     r = RL.run(root, rep, root / lay, again, out=print)
     for x in r["lines"]:
         print(x)
@@ -2039,12 +2115,12 @@ def synth_one_run(args):
                      open_desktop=not args.no_open)
         for x in res["lines"]:
             print(x)
-        for x in res.get("stopLines") or []:
+        for x in [] if DG.is_stop((res["lines"] or [""])[-1]) else res.get("stopLines") or []:   # the person's turn: nothing after it
             if x.strip():
                 print(x)
         if args.collect_all and not res["problems"]:
             return SR.DIAGNOSTIC_EXIT                  # v1.13.16: diagnostic clean, never "ok"
-        return 0 if res["ok"] else 1
+        return 0 if res["ok"] else 4 if DG.is_stop((res["lines"] or [""])[-1]) else 1
     if args.sub == "precheck":
         c = S.build_contract(args.source, args.root)
         res = ST.precheck(c)

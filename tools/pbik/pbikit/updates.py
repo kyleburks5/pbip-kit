@@ -82,12 +82,12 @@ def busy(root=KIT):
     """Why an update must wait, or None: a build running here, or Desktop holding unsaved changes."""
     if (pathlib.Path(root) / BUILD_LOCK).exists():
         return "a build is running"
+    from . import deskgate as DG
     try:
-        from . import desktop as D
-        if D.desktop_pids() and D.state(quiet=True) is True:      # v1.13.23: it gives the mark, not the whole state
-            return "Power BI Desktop has unsaved changes"
-    except (Exception, SystemExit):                    # noqa: BLE001  no bridge: nothing open that we can see
-        pass
+        DG.check(None, DG.TOUCH)                       # v1.13.23: every open window, through the one gate
+    except DG.Stop as e:
+        return ("Power BI Desktop doesn't say whether it has unsaved changes" if e.why else
+                "Power BI Desktop has unsaved changes")
     return None
 
 

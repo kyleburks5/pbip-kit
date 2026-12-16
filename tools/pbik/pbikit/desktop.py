@@ -1,22 +1,23 @@
 """pbik desktop state | reload | screenshot: a thin wrapper over .claude/scripts/pbi-bridge.ps1 (Desktop Bridge).
 
 If PowerShell, the script or the bridge pipe isn't there, pbik says so and exits with code 3 (no traceback), so a
-caller can tell "couldn't check" from "clean". reload refuses while Desktop reports unsaved changes.
+caller can tell "couldn't check" from "clean".
 
-Unsaved changes (v1.13.23): an unsaved mark found at the start of a step is a person's edit, whatever the kit did in an
-earlier one: nothing is reloaded or closed, and the person is told UNSAVED. The kit's own marks (Desktop's on opening,
-its recalculation, its reload) count as its own only in a window this very run opened itself and saw clean right after
-opening (`claim`, kept in memory, never on disk); `settle` then ends the step clean: closed, and opened fresh. A window
-that marks itself on opening is never closed by the kit: the person saves it (or closes it), and the next step goes on.
-A check that fails or isn't answered is never "clean" (`edited`): the window is left alone and the person is told.
+Unsaved changes (v1.13.23): whether a window may be reloaded, closed, opened or recalculated is decided in one place,
+deskgate.check, and everything here that does one of those asks it first. What this file adds is whose mark it is: the
+kit's own (its recalculation, its reload) counts as its own only in a window this very run opened itself and saw clean
+right after opening (`claim`, kept in memory, never on disk); `settle` then ends the step clean: closed, and opened fresh.
+A window that marks itself on opening is never closed by the kit: the person saves it (or closes it), and the next step
+goes on.
 Exit codes: 0 ok, 3 bridge not available, 4 unsaved changes (state --fail-if-dirty, reload), 5 Desktop still
 opening after the wait (say "still opening", never "not ready").
 """
-import contextlib, io, json, os, pathlib, shutil, subprocess, sys, time
+import json, os, pathlib, shutil, subprocess, sys, time
+
+from . import deskgate as DG
 
 UNAVAILABLE, DIRTY = 3, 4
-UNSAVED = "Desktop has unsaved changes. Save, or close without saving, then type continue."
-HANDS_OFF = "Don't edit the report window the kit opens until the summary appears, or your edits could be lost."
+UNSAVED, HANDS_OFF = DG.UNSAVED, DG.HANDS_OFF
 OTHER = "Desktop has something else open. Save it if you need to and close Desktop, then type continue."
 DIRTY_KEYS = ("isdirty", "dirty", "hasunsavedchanges", "unsavedchanges", "unsaved", "ismodified", "modified")
 
@@ -63,11 +64,20 @@ def just_opened(root=".", within=None):
         return False
 
 
-def _call(ps, script, action, args):
+ANSWER_WAIT = 120                                # seconds for one answer from Desktop (v1.13.23: it was 15 minutes)
+
+
+def _call(ps, script, action, args, timeout=None):
     pid = os.environ.get("PBIK_DESKTOP_PID")     # v1.13.2: two Desktops open: the one to talk to
-    extra = ["-ProcessId", str(int(pid))] if pid and pid.isdigit() else []
-    r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-File", str(script), action, *args, *extra],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    extra = ["-ProcessId", str(int(pid))] if pid and pid.isdigit() and "-ProcessId" not in args else []
+    if action != "state":
+        DG.again()                               # time given to Desktop: the next write asks again
+    try:
+        r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-File", str(script), action, *args, *extra],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=max(1.0, min(timeout or ANSWER_WAIT, ANSWER_WAIT)))
+    except subprocess.TimeoutExpired:            # never a raw error: plain_desktop_error says it
+        return 1, "", "the request to Desktop timed out"
     return r.returncode, r.stdout or "", (r.stdout or "") + (r.stderr or "")
 
 
@@ -81,10 +91,10 @@ def _not_ready(low, opening):
     return bool(opening and no_pipe and desktop_open())
 
 
-def run(action, *args, bridge=None, wait=None, sleep=None):
+def run(action, *args, bridge=None, wait=None, sleep=None, pid=None, timeout=None):
     """Run one bridge action. While Desktop is still opening, wait (up to PBIK_DESKTOP_WAIT seconds) with a plain
     "Still waiting for Power BI Desktop to finish opening" line every 30 seconds, instead of failing "not ready"
-    (walkthrough fix 4)."""
+    (walkthrough fix 4). `pid`: the window to talk to, when several are open."""
     import time
     from . import progress as PR
     script = pathlib.Path(bridge) if bridge else find_bridge()
@@ -96,9 +106,11 @@ def run(action, *args, bridge=None, wait=None, sleep=None):
     wait = READY_WAIT if wait is None else wait
     sleep = sleep or time.sleep
     end = time.monotonic() + wait
+    args = [*args, *(["-ProcessId", str(int(pid))] if pid else [])]
+    more = {"timeout": timeout} if timeout else {}
     with PR.still("waiting for Power BI Desktop to finish opening"):
         while True:
-            code, stdout, out = _call(ps, script, action, args)
+            code, stdout, out = _call(ps, script, action, args, **more)
             low = out.lower()
             if code == 0 or not _not_ready(low, just_opened(within=120)) or time.monotonic() >= end:
                 break
@@ -187,15 +199,15 @@ def state(bridge=None, fail_if_dirty=False, quiet=False):
     if not quiet:
         print(raw.strip())
         print("\nunsaved changes:", {True: "YES", False: "no", None: "unknown (no flag in the bridge state)"}[flag])
-    if fail_if_dirty and flag:
+    if fail_if_dirty and flag is not False:              # v1.13.23: no clear answer counts as unsaved
         sys.exit(DIRTY)
     return flag
 
 
-def look(bridge=None, read_state=None):
+def look(bridge=None, read_state=None, pid=None):
     """Desktop's state as it is now, or None when it can't be read (SystemExit when there is no bridge)."""
     try:
-        return read_state() if read_state else json.loads(run("state", bridge=bridge))
+        return read_state() if read_state else json.loads(run("state", bridge=bridge, pid=pid))
     except (json.JSONDecodeError, ValueError):
         return None
 
@@ -223,13 +235,13 @@ def own_marks(pid):
     return pid in _OWN
 
 
-def quiet_after(bridge=None, read_state=None, tries=8, pause=2.0):
+def quiet_after(bridge=None, read_state=None, tries=8, pause=2.0, pid=None):
     """Right after the kit's own open or reload: Desktop may say "unsaved" for some seconds and then clear it by itself
     (seen in 2.161). Returns the state once it is clean, or the last one read."""
     st = None
     for n in range(tries):
         try:
-            st = look(bridge, read_state)
+            st = look(bridge, read_state, pid)
         except SystemExit:
             st = None
         if st is not None and dirty_flag(st) is False:
@@ -240,45 +252,40 @@ def quiet_after(bridge=None, read_state=None, tries=8, pause=2.0):
 
 
 def reload(bridge=None, force=False, report=None, root=".", tidy=True):
-    """Reload the report from its files. Never while Desktop has unsaved changes or doesn't say (`force` doesn't change
-    that). The kit's window from an earlier run is closed and opened again instead: a mark a reload leaves there could
-    not be told from a person's. Ends clean (`tidy`): a reload that left its own mark is closed and opened fresh."""
-    try:
-        st = look(bridge)
-    except SystemExit:
-        if not is_mine(root):
-            raise
-        print(UNSAVED)                                    # the kit's window, and no answer: never taken for clean
-        sys.exit(DIRTY)
-    flag = dirty_flag(st) if st is not None else None
+    """Reload the report from its files, only when the gate says so (`force` doesn't change that), and only the window that
+    has this report. The kit's window from an earlier run is closed and opened again instead: a mark a reload leaves there
+    could not be told from a person's. Ends clean (`tidy`): a reload that left its own mark is closed and opened fresh."""
     folder = pathlib.Path(report) if report else next(pathlib.Path(root).glob("*.Report"), None)
-    if flag:
-        print(UNSAVED)
-        sys.exit(DIRTY)
-    if flag is None:
-        print("Desktop doesn't say whether it has unsaved changes, so I'm not reloading it.")
-        print(UNSAVED)
+    try:
+        here = DG.check(folder, DG.TOUCH)
+    except DG.Stop as e:
+        print(e.said)
         sys.exit(DIRTY)
     pids = desktop_pids()
-    if tidy and folder and len(pids) == 1 and pids[0] not in _RUN and is_mine(root, pids):
+    if pids and len(here) != 1:
+        print("This report is open in more than one Desktop window: close all but one, then type continue." if here else
+              "Desktop doesn't have this report open, so there is nothing to reload.")
+        sys.exit(UNAVAILABLE)
+    pid = here[0][0] if here else None
+    if tidy and folder and pids == [pid] and pid not in _RUN and is_mine(root, pids):
         why = close(root, folder, bridge)
         if why:
             print(why)
             sys.exit(DIRTY)
-        gone()
+        gone(pid)
         code, lines = open_report(root, folder.with_suffix(".pbip"), bridge=bridge)
         print("\n".join(lines))
         if code:
             sys.exit(code)
         print("Reloaded (closed and opened again).")
         return
-    print(run("reload", bridge=bridge).strip())
+    print(run("reload", bridge=bridge, pid=pid).strip())
     if folder:
-        after = quiet_after(bridge)
+        after = quiet_after(bridge, pid=pid)
         if after is not None:
-            remember_reload(root, folder, after)
+            remember_reload(root, folder, after, pids=[pid] if pid else None)
             if dirty_flag(after):                         # its own reload's mark
-                claim()
+                claim([pid] if pid else None)
                 if tidy:
                     print(settle(root, folder, bridge)[1])
     print("Reloaded.")
@@ -378,17 +385,23 @@ def normalise(obj):
     return obj
 
 
-def desktop_pids():
-    """Process ids of running Power BI Desktop windows (PBIK_DESKTOP_PIDS="1,2" overrides, for tests)."""
+def desktop_pids(strict=False):
+    """Process ids of running Power BI Desktop windows. `strict` (the gate): raises DG.Unclear when Windows can't say, never
+    "none". In a test run only: PBIK_DESKTOP_PIDS="1,2" (a test program sees none without it)."""
+    from .dataclass_ import test_program, under_test
     env = os.environ.get("PBIK_DESKTOP_PIDS")
-    if env is not None:
-        return [int(x) for x in env.split(",") if x.strip()]
+    if test_program() or env is not None and under_test():
+        return [int(x) for x in (env or "").split(",") if x.strip()]
     if os.name != "nt":
         return []
     try:
-        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq PBIDesktop.exe", "/NH", "/FO", "CSV"],
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq PBIDesktop*", "/NH", "/FO", "CSV"],
                            capture_output=True, text=True, errors="replace", timeout=20)
     except (OSError, subprocess.SubprocessError):
+        r = None
+    if strict and (r is None or r.returncode):
+        raise DG.Unclear()
+    if r is None:
         return []
     out = []
     for ln in (r.stdout or "").splitlines():
@@ -435,9 +448,10 @@ def start_desktop(pbip):
 
 
 def open_report(root, pbip, bridge=None, wait=True, start=None, pids=None, ready=None, read_state=None,
-                settle=None):
+                settle=None, warn=True):
     """Open the report in Desktop once (v1.7 live walkthrough fix 7). Never a second window: when the window the
-    kit opened still has it, it is used; when another Desktop window is open, the person is asked. The new window's
+    kit opened still has it, it is used; when another Desktop window is open, the person is asked. `warn`: the person is
+    told to leave the window alone, before it opens (not when it is opened for them to work in). The new window's
     process and its state right after opening (Desktop's own on-open marks) are recorded, so the kit may reload or
     close it later when nothing else changed. Returns (exit code, plain lines)."""
     import datetime, time
@@ -453,6 +467,12 @@ def open_report(root, pbip, bridge=None, wait=True, start=None, pids=None, ready
             return 0, ["Power BI Desktop already has the report open (the window I opened): I'll use it."]
         return 4, ["Power BI Desktop is already open in a window I didn't open, so I won't open a second one. "
                    "Save your work there if you need it, close it and say done, and I'll open the report."]
+    try:
+        DG.check(pbip, DG.TOUCH)                         # none is open, as far as Windows says: a clear answer, or stop
+    except DG.Stop as e:
+        return DIRTY, [e.said]
+    if warn:
+        DG.hands_off()
     (start or start_desktop)(pbip)
     opening_file(root).parent.mkdir(parents=True, exist_ok=True)
     opening_file(root).write_text(str(time.time()), encoding="utf-8")
@@ -476,6 +496,7 @@ def open_report(root, pbip, bridge=None, wait=True, start=None, pids=None, ready
     if not (ready or wait_ready)(bridge):
         return NOT_READY, lines + ["Power BI Desktop is still opening the report. I'll check again in a moment."]
     clean = settled_open(root, folder, read_state, bridge)
+    DG.again()
     return 0, lines + ["Power BI Desktop has the report open." + ("" if clean else " " + MARKS_ITSELF)]
 
 
@@ -521,7 +542,8 @@ def needs_numbers(pbip):
 
 def with_numbers(root, pbip, report, bridge=None):
     """The kit's own recalculation, for its picture, only in a window this run opened: `settle` must follow."""
-    if not any(p in _RUN for p in desktop_pids()) or not needs_numbers(pbip) or not calculate(root, pbip):
+    pids = desktop_pids()
+    if len(pids) != 1 or pids[0] not in _RUN or not needs_numbers(pbip) or not calculate(root, pbip):
         return False
     own_calculation(root, report, bridge)
     return True
@@ -551,8 +573,13 @@ def calculate(root, pbip, runner=None, port=None):
         return None
     if port is None:
         from . import slicerfit as SF
-        port = SF.discover_port()
+        pids = desktop_pids()
+        if len(pids) != 1:                               # which model the numbers belong to must be certain
+            return None
+        port = next(iter(SF.desktop_ports(pids[0]) or []), None) or SF.discover_port()
     if not port:
+        return None
+    if DG.why_not(pbip, DG.LOOK):                        # it adds an unsaved mark: never to a window that isn't the kit's
         return None
     ps = shutil.which("powershell") or shutil.which("powershell.exe") or shutil.which("pwsh")
     run_ = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
@@ -613,10 +640,42 @@ def remember_open(root, folder, read_state=None, bridge=None, tries=20, wait=3.0
 def mark_built(root, report_folder):
     """pbik build changed the report files after the reload: the agent's own change, not Desktop's."""
     from .synth import read_json, write_json
+    now = files_hash(report_folder)
+    write_json(built_file(root), {"report": pathlib.Path(report_folder).name, "files": now})
     rec = read_json(record_file(root))
     if rec:
-        rec["built"] = files_hash(report_folder)
+        rec["built"] = now
         write_json(record_file(root), rec)
+
+
+def note_files(root, report_folder):
+    """Another command of the kit changed the report: its files as they are now are the kit's own."""
+    from .synth import read_json, write_json
+    was, rep = read_json(built_file(root)) or {}, pathlib.Path(report_folder)
+    if was.get("report") == rep.name and rep.is_dir():
+        write_json(built_file(root), {"report": rep.name, "files": files_hash(rep)})
+
+
+def built_file(root):
+    return pathlib.Path(root) / ".pbik" / "last-built.json"
+
+
+SAVED_OVER = ("The report's files were replaced after my last build, most likely by a save in Desktop: they aren't what I "
+              "built any more, and a build puts back what the plan sets.")
+
+
+def saved_over(root, report_folder):
+    """SAVED_OVER when the report's files aren't as the kit's last build left them, else None. Said once a change."""
+    from .synth import read_json, write_json
+    rep = pathlib.Path(report_folder)
+    was = read_json(built_file(root)) or {}
+    if was.get("report") != rep.name or not rep.is_dir():
+        return None
+    now = files_hash(rep)
+    if now == was.get("files"):
+        return None
+    write_json(built_file(root), {"report": rep.name, "files": now})
+    return SAVED_OVER
 
 
 def why_not_close(root, report_folder, state_json, pids=None):
@@ -646,41 +705,48 @@ def stop_window(pid):
 
 
 def close(root=".", report=None, bridge=None, kill=None, read_state=None):
-    """Close the Desktop window for this report, only when proven safe (D1): it is the kit's own window and has no
-    unsaved changes (so also right after a person saved there), or only the marks this very step made. Returns the
-    reason it didn't, or None after closing."""
+    """Close the Desktop window for this report, only when the gate says so (D1) and it is the kit's own window: clean (so
+    also right after a person saved there), or with only the marks this very step made. Other windows are left as they are.
+    Returns the reason it didn't (the gate's words, DG.is_stop), or None after closing."""
     folder = pathlib.Path(report) if report else next(pathlib.Path(root).glob("*.Report"), None)
     if not folder:
         return "there is no report in this project"
     try:
-        st = read_state() if read_state else json.loads(run("state", bridge=bridge))
-    except SystemExit:
-        return UNSAVED if is_mine(root) else "the Desktop bridge isn't available, so I can't check Desktop"
-    except (json.JSONDecodeError, ValueError):
-        st = None
-    pids = desktop_pids()
-    if dirty_flag(st) and not (len(pids) == 1 and own_marks(pids[0])):
-        return UNSAVED                                    # a person's edit, as far as anyone can tell
-    if st is not None and dirty_flag(st) is None:
-        return "Desktop doesn't say whether it has unsaved changes"
-    if not (dirty_flag(st) is False and is_mine(root, pids)):     # clean and the kit's: nothing in it to lose
-        why = why_not_close(root, folder, st)
+        here = DG.check(folder, DG.TOUCH, read=(lambda pid: read_state()) if read_state else None)
+    except DG.Stop as e:
+        return e.said
+    pid = own_pid(root)
+    st = dict(here).get(pid)
+    if st is None:
+        return ("this Desktop window isn't the one I opened or reloaded" if here else
+                "Desktop has another report open" if desktop_pids() else "Power BI Desktop isn't open")
+    if dirty_flag(st):                                    # its own marks: then also exactly the state it left
+        why = why_not_close(root, folder, st, pids=[pid])
         if why:
             return why
-    (kill or stop_window)(pids[0])
-    _OWN.discard(pids[0])
-    _RUN.pop(pids[0], None)
+    (kill or stop_window)(pid)
+    _OWN.discard(pid)
+    _RUN.pop(pid, None)
+    DG.again()
     record_file(root).unlink(missing_ok=True)
     return None
 
 
-def gone(tries=30, pause=1.0):
-    """Wait until no Desktop window is left."""
+def own_pid(root):
+    """The process id of the window the kit opened or reloaded for this project, when it is still there, else None."""
+    from .synth import read_json
+    pid = (read_json(record_file(root)) or {}).get("pid")
+    return pid if pid in desktop_pids() else None
+
+
+def gone(pid=None, tries=30, pause=1.0):
+    """Wait until that window, or every Desktop window, is gone."""
+    left = lambda: pid in desktop_pids() if pid else bool(desktop_pids())   # noqa: E731
     for _ in range(tries):
-        if not desktop_pids():
+        if not left():
             return True
         time.sleep(pause)
-    return not desktop_pids()
+    return not left()
 
 
 def settle(root, report, bridge=None, reopen=True):
@@ -691,64 +757,32 @@ def settle(root, report, bridge=None, reopen=True):
     pids = desktop_pids()
     if not pids:
         return "closed", "Desktop is closed."
-    st = look(bridge)
+    pid = own_pid(root) or pids[0]
+    st = look(bridge, pid=pid)
     if dirty_flag(st) is False:
-        _OWN.discard(pids[0])
+        _OWN.discard(pid)
         return "clean", "Desktop has no unsaved changes."
     clean = (read_json(record_file(root)) or {}).get("opensClean")
     why = close(root, report, bridge)
     if why:
         return "edited", why
-    gone()
+    gone(pid)
     if reopen and clean:
         code, _ = open_report(root, pathlib.Path(report).with_suffix(".pbip"), bridge=bridge)
         if code == 0 and dirty_flag(look(bridge)) is False:
             return "reopened", "Desktop has the report open, with no unsaved changes."
-        close(root, report, bridge)
-        gone()
+        if close(root, report, bridge) is None:
+            gone()
+    if desktop_pids():
+        return "edited", why_open(root, report)
     return "closed", ("I closed Desktop again, so nothing is left unsaved there. Say \"open my report\" to look at it.")
 
 
+def why_open(root, report):
+    """A window is still open at the end of a step: the gate's words, or that it is someone else's."""
+    return DG.why_not(report, DG.TOUCH) or OTHER
+
+
 def shows(state_json, pbip):
-    """True, False, or None (it doesn't say): is this the file Desktop has open?"""
-    f = (state_json or {}).get("currentFilePath") if isinstance(state_json, dict) else None
-    if not f:
-        return None
-    try:
-        return pathlib.Path(f).resolve() == pathlib.Path(pbip).resolve()
-    except OSError:
-        return None
-
-
-def edited(root, report, strict=False, tries=3, pause=2.0):
-    """UNSAVED when Desktop has this report open with unsaved changes, or has a window open that can't be confirmed clean
-    (asked `tries` times: a failed or unanswered check is never "clean"); None when it's safe to go on. Asked before a
-    build writes anything. One exception: a window the kit didn't open, where the bridge isn't there at all, doesn't
-    stop a build, which only writes files and never touches that window; `strict` (synth run, which needs Desktop) stops
-    there too. Never asks a project whose class turns the Desktop connection off, and never in a test run."""
-    from . import dataclass_ as DC
-    if not report or DC.under_test() or DC.guard(root, "screenshot") or not desktop_pids():
-        return None
-    st, code = None, None
-    for n in range(tries):
-        try:
-            with contextlib.redirect_stdout(io.StringIO()):
-                st = look()
-            code = None
-        except SystemExit as e:
-            st, code = None, e.code
-        except (OSError, RuntimeError, subprocess.SubprocessError):
-            st, code = None, 1
-        if dirty_flag(st) is not None or code == NOT_READY:       # NOT_READY: it was waited for already
-            break
-        if n + 1 < tries:
-            time.sleep(pause)
-    if not desktop_pids():                                # closed meanwhile
-        return None
-    if st is not None and shows(st, pathlib.Path(report).with_suffix(".pbip")) is False:
-        return None                                       # another report: this build doesn't touch it
-    if dirty_flag(st) is False:
-        return None
-    if st is None and code == UNAVAILABLE and not strict and not is_mine(root):
-        return None
-    return UNSAVED
+    """True, False, or None (it doesn't say): does this window have this report open? (The gate's own answer.)"""
+    return DG.shows(state_json, pbip)

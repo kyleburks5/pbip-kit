@@ -142,14 +142,17 @@ class SetupDesktop(unittest.TestCase):
         D_.record_file.return_value = tmp / "rec.json"
         (tmp / "rec.json").write_text(json.dumps(rec), encoding="utf-8")
         D_.close.return_value = close_why
-        ok = SU.desktop_test(tmp, D=D_, stop=stopped.append)
+        with mock.patch.object(SU.subprocess, "run", lambda *a, **k: stopped.append(a)):
+            ok = SU.desktop_test(tmp, D=D_)
+        D_.close.assert_called_once()
         shutil.rmtree(tmp, ignore_errors=True)
         return ok, stopped
 
-    def test_the_window_the_kit_opened_is_always_closed(self):
+    def test_the_window_the_kit_opened_is_closed_only_through_the_gate(self):
+        """v1.13.23: one way to close a window, for setup's throwaway one too: refused, it stays open."""
         ok, stopped = self.fake("Desktop doesn't report its state")
         self.assertTrue(ok)
-        self.assertEqual(stopped, [42], "close refused: the kit's own throwaway window is stopped anyway")
+        self.assertEqual(stopped, [], "close refused: nothing else stops it")
 
     def test_no_state_means_not_answered(self):
         ok, _ = self.fake(None, state=False)

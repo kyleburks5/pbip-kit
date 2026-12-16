@@ -7,7 +7,7 @@ local    put the synthetic connection back (refuses while Desktop is open)
 """
 import datetime, hashlib, json, pathlib, re, shutil
 
-from . import bindrefs as BR, dataclass_ as DC, names as N, tmdl
+from . import bindrefs as BR, dataclass_ as DC, deskgate as DG, names as N, tmdl
 from .objects import dumps, load
 from .report import Report
 from .synth import ContractError, read_json, specs, write_json
@@ -550,30 +550,31 @@ def live(report, by, workspace=None, model=None, mid=None, from_=None, root=None
             synthetic = str(pathlib.Path(ctx.model_folder).resolve().relative_to(ctx.root)).replace("\\", "/")
         except ValueError:
             synthetic = str(pathlib.Path(ctx.model_folder).resolve())
-    try:
-        labels = {}
-        for rel, doc in json_docs(ctx.rep):
-            lab = []
-            if remap_doc(rel, doc, ctx.mapper, ctx.tables, ctx.map.get("liveLabels") is not True, lab):
-                ctx.rep.write(ctx.rep.path / rel, doc)
-            if lab:
-                labels[rel] = lab
-        pbir = ctx.rep.path / "definition.pbir"
-        d = load(pbir) if pbir.exists() else {"$schema": PBIR_SCHEMA, "version": "4.0"}
-        d["datasetReference"] = {"byConnection": {"connectionString": cs}}
-        pbir.write_text(dumps(d), encoding="utf-8")
-        state = {"mode": "live", "workspace": workspace, "model": model, "id": mid, **st, "synthetic": synthetic,
-                 "report": ctx.rep.path.name, "labels": labels,
-                 "files": {rel: sha((ctx.rep.path / rel).read_bytes()) for rel in report_files(ctx.rep)}}
-        write_json(sd / "state.json", state)
-        probs = (verify or verify_live)(ctx.rep.path, ctx.root, mid)
-        if probs:
-            raise BindError("; ".join(probs))
-    except Exception as e:                             # nothing half-done: the report goes back exactly as it was
-        _put_back(ctx.rep, backup, names)
-        (sd / "state.json").unlink(missing_ok=True)
-        why = str(e) if isinstance(e, BindError) else f"{type(e).__name__}: {e}"
-        raise SwitchFailed(f"the switch to live didn't finish ({why}); the report is exactly as it was") from e
+    with DG.holding(ctx.rep.path):          # v1.13.23: asked once, at its start: it finishes whole or is put back whole
+        try:
+            labels = {}
+            for rel, doc in json_docs(ctx.rep):
+                lab = []
+                if remap_doc(rel, doc, ctx.mapper, ctx.tables, ctx.map.get("liveLabels") is not True, lab):
+                    ctx.rep.write(ctx.rep.path / rel, doc)
+                if lab:
+                    labels[rel] = lab
+            pbir = ctx.rep.path / "definition.pbir"
+            d = load(pbir) if pbir.exists() else {"$schema": PBIR_SCHEMA, "version": "4.0"}
+            d["datasetReference"] = {"byConnection": {"connectionString": cs}}
+            pbir.write_text(dumps(d), encoding="utf-8")
+            state = {"mode": "live", "workspace": workspace, "model": model, "id": mid, **st, "synthetic": synthetic,
+                     "report": ctx.rep.path.name, "labels": labels,
+                     "files": {rel: sha((ctx.rep.path / rel).read_bytes()) for rel in report_files(ctx.rep)}}
+            write_json(sd / "state.json", state)
+            probs = (verify or verify_live)(ctx.rep.path, ctx.root, mid)
+            if probs:
+                raise BindError("; ".join(probs))
+        except Exception as e:                             # nothing half-done: the report goes back exactly as it was
+            _put_back(ctx.rep, backup, names)
+            (sd / "state.json").unlink(missing_ok=True)
+            why = str(e) if isinstance(e, BindError) else f"{type(e).__name__}: {e}"
+            raise SwitchFailed(f"the switch to live didn't finish ({why}); the report is exactly as it was") from e
     remember_workspace(ctx.root, workspace)
     try:                                               # v1.13.4: the first go-live that worked: its address in the pack
         from . import packs as PK
@@ -807,24 +808,25 @@ def local(report, root=None, out=print, desktop_open=None, restore_backup=False,
         shutil.rmtree(snap, ignore_errors=True)
         raise SwitchFailed(f"the switch back didn't start: a safety copy couldn't be made ({e}); the report is "
                            "still on the live model, exactly as it was") from e
-    try:
-        if restore_backup:
-            _put_back(rep, backup, sorted(str(f.relative_to(backup)).replace("\\", "/")
-                                          for f in backup.rglob("*") if f.is_file()))
-            summary = {"restored": "all"}
-        else:
-            summary = restore_local(rep, root, state, backup, out)
-        sf.unlink()
-        probs = (verify or verify_local)(rep.path, root, state.get("synthetic"))
-        if probs:
-            raise BindError("; ".join(probs))
-    except Exception as e:
-        _put_back(rep, snap, names)
-        sf.write_bytes(saved_state)
-        shutil.rmtree(snap, ignore_errors=True)
-        why = str(e) if isinstance(e, BindError) else f"{type(e).__name__}: {e}"
-        raise SwitchFailed(f"the switch back didn't finish ({why}); the report is still on the live model, exactly "
-                           "as it was") from e
+    with DG.holding(rep.path):          # v1.13.23: asked once, at its start: it finishes whole or is put back whole
+        try:
+            if restore_backup:
+                _put_back(rep, backup, sorted(str(f.relative_to(backup)).replace("\\", "/")
+                                              for f in backup.rglob("*") if f.is_file()))
+                summary = {"restored": "all"}
+            else:
+                summary = restore_local(rep, root, state, backup, out)
+            sf.unlink()
+            probs = (verify or verify_local)(rep.path, root, state.get("synthetic"))
+            if probs:
+                raise BindError("; ".join(probs))
+        except Exception as e:
+            _put_back(rep, snap, names)
+            sf.write_bytes(saved_state)
+            shutil.rmtree(snap, ignore_errors=True)
+            why = str(e) if isinstance(e, BindError) else f"{type(e).__name__}: {e}"
+            raise SwitchFailed(f"the switch back didn't finish ({why}); the report is still on the live model, exactly "
+                               "as it was") from e
     shutil.rmtree(snap, ignore_errors=True)
     out("Local again, checked: the report is on the synthetic model.")
     return summary

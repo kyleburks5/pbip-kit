@@ -528,23 +528,37 @@ bridge, it adds whether this Desktop is too old for reloading (before August 202
 filters and slicer selections, so a screenshot shows the default state.
 
 ```bat
-pbik desktop state --fail-if-dirty                            rem exit 4 when Desktop has unsaved changes
+pbik desktop state --fail-if-dirty                            rem exit 4 when Desktop has unsaved changes, or doesn't say
 pbik desktop reload                                           rem report only; refuses while unsaved
 pbik desktop screenshot --report "Sales.Report" --page "Overview" --out _snapshots\p1.png --region 0,0,1920,1080
 ```
 `desktop open` opens the project's report in Desktop. `desktop close` closes it only when it is the window the kit
 opened and it has no unsaved changes; otherwise it leaves it open and says why.
 
-**Unsaved changes (v1.13.23).** An unsaved mark found at the start of any step (`build`, `review`, `synth run`,
-`desktop reload`, `desktop close`) is a person's edit: nothing is written, reloaded or closed, the command says
-"Desktop has unsaved changes. Save, or close without saving, then type continue." and exits 4. `--force` changes
-nothing. A check that fails or isn't answered is never "clean": the kit's own window then stops the step the same way (a
-window the kit didn't open, with no bridge at all, stops `synth run` but not `build`, which only writes files). The kit
-counts an unsaved mark as its own only in a window this same run opened and saw clean right after opening; it clears that
-mark at the end of the step (closed and opened fresh, "unsaved: no"). Where Desktop marks the report by itself on opening,
-the window stays open and the summary says to save once; after the save the next step goes on from there. One limit: for
-the whole time the kit works in the window it opened, an edit there can't be told from its own mark, so before Desktop
-opens every build says "Don't edit the report window the kit opens until the summary appears, or your edits could be lost."
+**Unsaved changes: one safety gate (v1.13.23, pbikit/deskgate.py).** Before report files (the report, its model, its .pbip)
+are written, or a Desktop window is opened, reloaded, recalculated or closed, every command asks `deskgate.check`:
+- it lists the open Desktop windows and asks each, by process id, which file it has open and whether anything is unsaved; a
+  window counts when it shows this report, or a report on its model, under any name or path of the same file;
+- it goes on only when every such window says "nothing unsaved" right then, or none has the report open. Unsaved changes,
+  an error, an unclear answer, or no answer stop the command with exit 4 and nothing changed; 2 minutes is the limit for the
+  whole check. While a report on guarded data is live, Desktop isn't asked anything: any open window stops it;
+- it says: "Desktop has unsaved changes. Save, or close without saving, then type continue. Even if you save, the next build puts back whatever the plan sets, so a change made there by hand won't last." `--force` changes nothing.
+
+The commands that change a report are listed in `cli.WRITERS` and ask before they start; `build`, `review` and `synth run`
+ask first too, with their summary. Behind that, a listener on Python's own audit events asks again at the first write of each
+burst (after a pause of 15 seconds, or anything done in Desktop) and before any reload, recalculation, close or start of
+Desktop, so code that forgets to ask is stopped. What git writes when a version comes back isn't seen that way:
+`versioning._restore` holds the gate itself. Files changed by hand, or by another program, are outside it.
+
+The one exception: the kit's own recalculation or reload leaves an unsaved mark, and it counts as the kit's only in a window
+the same run opened and saw clean right after opening. The run clears it at the end (closed and opened fresh, "unsaved: no").
+An edit made in that window meanwhile can't be told from it, so before Desktop opens every run says, at once (also through a
+pipe, and on stderr with `--report json`): "Don't edit the report window the kit opens until the summary appears, or your
+edits could be lost." Where Desktop marks the report by itself on opening, the window stays open and the summary says to save
+once; after the save the next step goes on from there.
+
+With more than one Desktop window open the files are still written when the gate says yes; the picture waits until one window
+is left. When the report's files aren't what the last build left (a save in Desktop replaced them), the next run says so once.
 
 **Stopped in the middle of a fix.** While the review loop tries a fix, `.pbik/fix-trial.json` and a copy of the layout from
 before it are on record. If the build is stopped from outside, the next `build`, `review` or `synth run` puts that copy
@@ -691,8 +705,8 @@ match no field are listed; name them in design/specs/wireframe-fields.json (`{"f
 score, fixes, until 90% and 7/10, or 5 rounds, or nothing is left it can fix by itself. There is no switch to leave it
 out. The comparison goes part by part: place, kind, words, text sizes, colours, corners, empty, cut off, missing, extra.
 It writes design/reviews/fidelity.json, wireframe-and-build.png (side by side, differences marked) and polish.md (naming
-the layout it scored), and prints each step with "skipped" and the reason where it didn't run. It stops, discarding
-nothing, when Desktop holds changes the kit didn't make. `pbik review` runs it again ("continue").
+the layout it scored), and prints each step with "skipped" and the reason where it didn't run. It asks the safety gate
+before anything else: with unsaved changes in Desktop, or no clear answer, it writes nothing (exit 4). `pbik review` runs it again ("continue").
 A layout whose page isn't the wireframe's (/smoke's) says `"wireframe": false`: checked and scored, never compared.
 Made-up data: years come from generate.json (`years`: a number or a list), else the years the report shows, else the one
 kit default, the last five years; `expect` on a visual declares ranges (design/reference/layout-schema.md).

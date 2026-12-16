@@ -365,37 +365,33 @@ def build_test(root=KIT, desktop=True, keep=False):
         return True, "a tiny made-up report built and passed the checks", opened
     finally:
         if not keep:
-            shutil.rmtree(tmp, ignore_errors=True)
+            try:
+                shutil.rmtree(tmp, ignore_errors=True)
+            except SystemExit:                   # v1.13.23: its window is still open: the folder stays with it
+                pass
 
 
-def desktop_test(tmp, D=None, stop=None):
-    """v1.13.1: open the test report, wait until Desktop answers through the Bridge, and always close the window the
-    kit opened (never another one). True: Desktop opened it and answered; False: it didn't answer; None: not tried
+def desktop_test(tmp, D=None):
+    """v1.13.1: open the test report, wait until Desktop answers through the Bridge, and close the window the kit
+    opened, when the gate says it may (never another one; v1.13.23: otherwise it stays open, and the checklist says so). True: Desktop opened it and answered; False: it didn't answer; None: not tried
     (another Desktop window is open, or there's no bridge script)."""
     if D is None:
         from . import desktop as D
-    from .desktop import UNSAVED
     from .synth import read_json
     tmp = pathlib.Path(tmp)
     if not D.find_bridge() or D.desktop_pids():
         return None
-    ok, pid = False, None
+    ok = False
     try:
         code, _ = D.open_report(str(tmp), tmp / "Setup test.pbip")
-        pid = (read_json(D.record_file(tmp)) or {}).get("pid")
         ok = code == 0 and bool((read_json(D.record_file(tmp)) or {}).get("state"))
     except (Exception, SystemExit):              # noqa: BLE001  Desktop is a bonus here: the checklist says so
         ok = False
     finally:
         try:
-            why = D.close(str(tmp), report=str(tmp / "Setup test.Report"))
-        except (Exception, SystemExit):          # noqa: BLE001
-            why = "couldn't check"
-        pid = pid or (read_json(D.record_file(tmp)) or {}).get("pid")
-        # the window the kit opened on a throwaway report is closed anyway, unless someone changed something in it
-        if why and why != UNSAVED and pid and pid in D.desktop_pids():
-            (stop or (lambda p: subprocess.run(["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {p}"],
-                                              capture_output=True)))(pid)
+            D.close(str(tmp), report=str(tmp / "Setup test.Report"))
+        except (Exception, SystemExit):          # noqa: BLE001  it stays open, and the checklist says so
+            pass
     return ok
 
 

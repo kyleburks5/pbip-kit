@@ -18,7 +18,7 @@ GOLD = KIT / "tools" / "regression" / "cases" / "fidelity-dashboard"
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE / "synth_11311"))
 
-from pbikit import build as B, cli, desktop as D, fidelity as FD, houserules as HR, layers as LY, reviewloop as RL  # noqa: E402
+from pbikit import build as B, cli, deskgate as DG, desktop as D, fidelity as FD, houserules as HR, layers as LY, reviewloop as RL  # noqa: E402
 from pbikit import score as SC, synth as S, synthfit as SF, synthpipe as SP, synthrun as SR, synthvalues as SV  # noqa: E402
 from pbikit import wirelayout as WL, wireread as WR  # noqa: E402
 from fixtures import Script, _layout  # noqa: E402
@@ -85,9 +85,14 @@ class Golden(unittest.TestCase):
 
     def copy(self):
         t = pathlib.Path(tempfile.mkdtemp(prefix="pbik-v11323-c-"))
-        self.addCleanup(shutil.rmtree, t, True)
+        self.addCleanup(self.clear, t)
         shutil.copytree(self.p, t / "p")
         return t / "p"
+
+    @staticmethod
+    def clear(t):
+        with DG.paused():                                # the test's own copy, whatever its made-up window holds
+            shutil.rmtree(t, True)
 
     def by(self, kind, spec=None):
         return [e for e in (spec or self.spec)["elements"] if e["kind"] == kind]
@@ -387,7 +392,7 @@ class PartB(Golden):
     def test_b1_unsaved_changes_stop_it(self):
         p = self.copy()
         r = self.loop(p, StandIn(fail=RL.DeskStop("Desktop has changes I didn't make", close=True)))
-        self.assertEqual(r["stop"], "Desktop has unsaved changes. Save, or close without saving, then type continue.")
+        self.assertEqual(r["stop"], D.UNSAVED)
         self.assertEqual(r["lines"][-1], r["stop"])
         self.assertIn("changes I didn't make", r["steps"]["picture"][1])
         self.assertIsNotNone(r["fidelity"], "still compared, from the files")
@@ -405,8 +410,9 @@ class PartB(Golden):
         self.assertNotIn("force", pathlib.Path(RL.__file__).read_text(encoding="utf-8").lower())
 
     def test_b1_someone_elses_window(self):
+        theirs = json.dumps({"currentFilePath": "C:/Other/Theirs.pbip", "hasUnsavedChanges": True})
         with mock.patch.object(D, "desktop_pids", return_value=[4242]), self.assertRaises(RL.DeskStop) as e, \
-                mock.patch.object(D, "look", return_value={"currentFilePath": "C:/Other/Theirs.pbip", "hasUnsavedChanges": True}):
+                mock.patch.object(D, "run", lambda *a, **k: theirs):
             RL.Desk().show(self.copy(), self.rep)
         self.assertTrue(e.exception.close)
         self.assertEqual(e.exception.say, D.OTHER, "never told to throw away what is in it")
@@ -427,8 +433,7 @@ class PartB(Golden):
             (p / ".pbik/bind/state.json").write_text(json.dumps({"mode": "live", "model": "M"}), encoding="utf-8")
             calls.clear()
             r = self.loop(p, RL.Desk())
-            self.assertIsNone(D.edited(p, p / self.rep.name))
-        self.assertEqual(calls, [], "no window looked for, read, opened, reloaded, pictured or closed")
+        self.assertEqual(set(calls) - {"pids"}, set(), "no window read, opened, reloaded, pictured or closed")
         for k in ("desktop", "picture"):
             self.assertEqual(r["steps"][k][0], "skipped")
             self.assertIn("locked", r["steps"][k][1])
@@ -635,6 +640,9 @@ class PartB(Golden):
         self.assertEqual(sum(1 for x in r["lines"] if "skipped (not reached)" in x), 2, "the score and the fixes")
 
 
+REAL_SLEEP = D.time.sleep
+
+
 class Window:
     """A simulated Power BI Desktop: one window, its unsaved mark, and who made it. Nothing real is started."""
 
@@ -643,8 +651,12 @@ class Window:
         self.saving_helps, self.exact = saving_helps, exact      # saved once, it opens clean; it takes page-exact pictures
         self.silent, self.asked, self.at = 0, 0, {}              # checks that fail next; checks made; {event: what happens then}
         self.pid, self.next, self.dirty, self.mine, self.did, self.lost, self.during = None, 5000, False, False, [], [], None
+        self.others = {}                                         # more windows: {pid: its state, or None: it never answers}
+        self.file = None                                         # what the window says it has open (default: this report)
+        DG.new_run()
+        test.addCleanup(DG.new_run)
         from pbikit import dataclass_ as DC
-        for obj, name, new in ((DC, "under_test", lambda: False), (D, "desktop_pids", lambda: [self.pid] if self.pid else []),
+        for obj, name, new in ((DC, "under_test", lambda: False), (D, "desktop_pids", lambda strict=False: ([self.pid] if self.pid else []) + list(self.others)),
                                (D, "run", self.run), (D, "start_desktop", self.start), (D, "stop_window", self.stop),
                                (D, "calculate", self.calculate), (D, "capture", self.capture), (D, "_OWN", set()), (D, "_RUN", {})):
             m = mock.patch.object(obj, name, new)
@@ -658,6 +670,7 @@ class Window:
         """What the kit remembers in memory ends with a command."""
         D._OWN.clear()
         D._RUN.clear()
+        DG.new_run()
 
     def person(self, edits=True):
         self.dirty, self.mine = edits, edits
@@ -665,17 +678,26 @@ class Window:
     def saves(self):
         """A person saves in the window: Desktop writes the report's files its own way, and the mark goes."""
         f = next(self.root.glob("*.Report")) / "definition/report.json"
-        f.write_text(json.dumps(load(f), separators=(",", ":")), encoding="utf-8")
+        with DG.paused():                                        # Desktop writes it, not the kit
+            f.write_text(json.dumps(load(f), separators=(",", ":")), encoding="utf-8")
         self.person(False)
         self.opens_clean = self.opens_clean or self.saving_helps
 
-    def run(self, action, *a, **k):
+    def run(self, action, *a, pid=None, **k):
+        if pid is None and len(D.desktop_pids()) > 1:            # as the real script: it can't guess
+            raise SystemExit(D.UNAVAILABLE)
+        if pid in self.others:
+            if action != "state":
+                self.did.append(f"{action} another window")
+            if self.others[pid] is None:
+                raise SystemExit(1)
+            return json.dumps(self.others[pid])
         if action == "state":
             self.asked += 1
             if self.silent:
                 self.silent -= 1
                 raise SystemExit(D.UNAVAILABLE)
-            return json.dumps({"currentFilePath": str(next(self.root.glob("*.pbip"))), "hasUnsavedChanges": self.dirty})
+            return json.dumps({"currentFilePath": self.file or str(next(self.root.glob("*.pbip"))), "hasUnsavedChanges": self.dirty})
         assert action == "reload", action
         self._ends("reload")
         self.dirty = self.reload_marks
@@ -695,6 +717,9 @@ class Window:
         self.pid, self.dirty, self.mine = self.next, not self.opens_clean, False
 
     def stop(self, pid):
+        if pid != self.pid:
+            self.did.append("close another window")
+            return
         self._ends("close")
         self.pid, self.dirty = None, False
 
@@ -713,7 +738,15 @@ class Window:
 
 class Unsaved(Golden):
     """An unsaved mark found at the start of a step is a person's edit; the kit's own steps end without one."""
-    SAY = "Desktop has unsaved changes. Save, or close without saving, then type continue."
+    SAY = D.UNSAVED
+
+    def test_the_sentence(self):
+        """It asks for a save, and says what becomes of a hand edit: never that saving keeps it."""
+        self.assertTrue(self.SAY.startswith("Desktop has unsaved changes. Save, or close without saving, then type continue."))
+        self.assertIn("Even if you save, the next build puts back whatever the plan sets", self.SAY)
+
+    def ends(self, text):
+        self.assertTrue(text.strip().endswith(self.SAY), text[-600:])
 
     def build(self, p):
         out, here = io.StringIO(), os.getcwd()
@@ -779,13 +812,15 @@ class Unsaved(Golden):
                         r, _ = self.synth(p, w)
                         self.assertFalse(r["ok"])
                         text = "\n".join(r["lines"])
-                        self.assertEqual(text.splitlines()[-1], self.SAY)
+                        self.ends(text)
                     elif how == "build":
                         code, text = self.build(p)
-                        self.assertEqual((code, text.strip().splitlines()[-1]), (4, self.SAY))
+                        self.assertEqual(code, 4)
+                        self.ends(text)
                     elif how == "review":
                         code, text = self.ask(p, "review")
-                        self.assertEqual((code, text.strip().splitlines()[-1]), (4, self.SAY))
+                        self.assertEqual(code, 4)
+                        self.ends(text)
                     else:
                         code, text = self.ask(p, "desktop", how)
                         self.assertEqual(code, D.DIRTY)
@@ -809,18 +844,24 @@ class Unsaved(Golden):
                     w.silent = n
                     return True
                 r, _ = self.synth(p, w, approve=edits)
-                self.assertEqual((r["stopped"], r["lines"][-1]), ("open", self.SAY))
+                self.assertIn(r["stopped"], ("write", "report", "open"))
+                self.ends(r["lines"][-1])
                 self.assertEqual(([x for x in w.did if x != "said"], w.lost, w.dirty), ([], [], True))
 
     def test_no_answer_from_a_window_the_kit_didnt_open(self):
-        """Without a bridge a build still writes its files (it never touches that window); synth run needs Desktop: it stops."""
+        """No answer is never "clean", whoever opened the window: nothing is written."""
         p = self.copy()
         w = Window(self, p)
         w.pid, w.silent = 77, 10 ** 6
         w.person()
-        self.assertEqual(self.build(p)[0], 0)
+        was = D.files_hash(p / self.rep.name)
+        code, text = self.build(p)
+        self.assertEqual(code, 4)
+        self.ends(text)
         r, _ = self.synth(p, w)
-        self.assertEqual((r["stopped"], r["lines"][-1]), ("start", self.SAY))
+        self.assertEqual(r["stopped"], "start")
+        self.ends(r["lines"][-1])
+        self.assertEqual(D.files_hash(p / self.rep.name), was)
         self.assertEqual((self.touched(w), w.lost), ([], []))
 
     def test_only_a_window_seen_clean_by_this_run_is_claimed(self):
@@ -991,7 +1032,8 @@ class Unsaved(Golden):
         theme = next((rep / "StaticResources/RegisteredResources").glob("*.json"))
         touch = lambda f: f.write_text(f.read_text(encoding="utf-8") + "\n", encoding="utf-8")   # noqa: E731
         for what, f in (("theme", theme), ("report.json", rep / "definition/report.json")):
-            touch(f)
+            with DG.paused():
+                touch(f)
             D.mark_built(p, rep)                             # as `pbik build` does after it wrote files
             w.new_command()
             w.person()

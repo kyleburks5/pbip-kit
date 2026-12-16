@@ -141,16 +141,20 @@ def _restore(root, sha, why):
                      {p.name for p in root.glob("*.Report")})
     if not folders:
         raise VersionError("there are no report files to go back to")
-    import shutil
-    for f in folders:
-        shutil.rmtree(root / f, ignore_errors=True)
-        if any(ln.startswith(f + "/") for ln in then):
-            git(root, "checkout", sha, "--", f, check=True)
-        pbip = f[:-len(".Report")] + ".pbip"              # v1.13.1: the file that opens it goes back with it
-        if pbip in then:
-            git(root, "checkout", sha, "--", pbip, check=True)
-        elif (root / pbip).exists():
-            (root / pbip).unlink()
+    import contextlib, shutil
+    from . import deskgate as DG
+    with contextlib.ExitStack() as held:                  # v1.13.23: asked for every report before the first one changes
+        for f in folders:
+            held.enter_context(DG.holding(root / f))
+        for f in folders:
+            shutil.rmtree(root / f, ignore_errors=True)
+            if any(ln.startswith(f + "/") for ln in then):
+                git(root, "checkout", sha, "--", f, check=True)
+            pbip = f[:-len(".Report")] + ".pbip"          # v1.13.1: the file that opens it goes back with it
+            if pbip in then:
+                git(root, "checkout", sha, "--", pbip, check=True)
+            elif (root / pbip).exists():
+                (root / pbip).unlink()
     save(root, why)
     return why
 

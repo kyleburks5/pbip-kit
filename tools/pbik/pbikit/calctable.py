@@ -88,6 +88,8 @@ def add(model, name, expr, columns=None, replace=False, desktop_open=None):
     if (desktop_open or _open)():
         raise CalcTableError("Power BI Desktop is open: close it (File > Close, don't save) so it doesn't save its own "
                              "model over the new table; then add the table and reopen the report")
+    from . import deskgate as DG
+    DG.check(model, DG.WRITE)                              # v1.13.23: the one gate, before the two files change
     defn = definition(model)
     cols = list(columns or []) or datatable_columns(expr)
     if not cols:

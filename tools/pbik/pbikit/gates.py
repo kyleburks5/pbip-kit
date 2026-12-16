@@ -20,7 +20,7 @@ scripts around it.
 """
 import datetime, getpass, hashlib, json, os, pathlib, re, subprocess, sys, tempfile, time
 
-from . import dataclass_ as DC, summary as SM
+from . import dataclass_ as DC, deskgate as DG, summary as SM
 from .synth import ContractError, content_hash, read_json, specs, write_json
 
 GATES = list(SM.GATES)
@@ -797,8 +797,8 @@ def run(gate, root=".", dialog=None, out=print, person=None):
     _result(root, gate, {"result": "applying", "by": by})
     try:
         apply(gate, root, doc["args"], by)
-    except Exception as e:                                       # noqa: BLE001  reported, never silent
-        why = plain_failure(e)
+    except (Exception, DG.Stop) as e:                            # noqa: BLE001  reported, never silent
+        why = e.said if isinstance(e, DG.Stop) else plain_failure(e)
         _result(root, gate, {"result": "failed", "by": by, "why": why})
         ST.update(root, lastApproval={"gate": gate, "task": doc["task"], "result": "failed", "why": why})
         out(f"Approved, but it didn't work: {why}")

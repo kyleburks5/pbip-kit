@@ -897,6 +897,10 @@ class DesktopCloseTests(Tmp):
         env = mock.patch.dict(os.environ, {"PBIK_DESKTOP_PIDS": "4242"})
         env.start()
         self.addCleanup(env.stop)
+        from pbikit import deskgate as DG
+        paused = DG.paused()                             # what this test writes stands for Desktop's or a build's files
+        paused.__enter__()
+        self.addCleanup(paused.__exit__, None, None, None)
         self.state = {"application": {"isDirty": True, "activePage": "P1", "timestamp": "10:00"}}
 
     def test_proven_then_closed(self):
