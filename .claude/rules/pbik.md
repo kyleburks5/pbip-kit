@@ -35,13 +35,16 @@ pbik rules (tools/pbik/README.md has every command) and the Desktop and PBIR fac
   review.md. The build's own comparison with the wireframe then reads the report's files only, and says so.
 
 ## Desktop and PBIR facts
-- One safety gate (v1.13.23, pbikit/deskgate.py): before report files are written or a window is touched, every Desktop
-  window showing this report (told apart by its file and process, also with several open) must say "nothing unsaved" right
-  then. Unsaved, an error, or no clear answer within 2 minutes: the step stops, nothing is written. Say its sentence in full
+- One safety gate (v1.13.23, pbikit/deskgate.py): before every single file is written and every time a window is closed or
+  reloaded, each Desktop window showing this report, or another report on its model (its .pbip or its definition.pbir), must
+  say "nothing unsaved"; this report's own window is asked last, right before. Unsaved, an error, or no clear answer within
+  2 minutes: the step stops, and what it had changed is put back, so nothing is written. Say its sentence in full
   ("Desktop has unsaved changes. Save, or close without saving, then type continue. Even if you save, the next build puts
   back whatever the plan sets ...") and wait. The one exception: the kit's own mark (its recalculation or reload) in a window
   the same run opened and saw clean; so pass on its line "Don't edit the report window the kit opens until the summary appears, or your edits could be
-  lost." before it opens. Seen in 2.161: a report never saved in that Desktop can say
+  lost." while the step runs, and the summary's reminder after it. Never close or reopen a window without asking the person
+  first (start.md). Two limits (docs/guides/build-guide.md): an edit in the split second between the last answer and the
+  write, and edits in the kit's own window. Seen in 2.161: a report never saved in that Desktop can say
   "unsaved" by itself on opening; a recalculation always does; a reload and a picture don't.
 - Page-only screenshots: `pbik desktop screenshot --report <Report> --page <display name> --out <png> --region 0,0,1920,1080`
   (bridge capture v2), no Filters strip.

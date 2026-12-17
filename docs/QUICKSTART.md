@@ -158,6 +158,10 @@ If Desktop shows unsaved changes, or doesn't answer, the assistant stops and lea
 them, or close without saving, then type continue. Saving doesn't make a hand-made change last: the next build puts back
 whatever the plan sets. Say the change in the chat instead.
 
+Two things to know while the assistant works (more in [the build guide](guides/build-guide.md)): don't edit the report window
+it opens itself until its summary appears, because it can't tell your edits there from its own work; and don't edit any window
+with this report in the very moment it writes files or closes it.
+
 ## Done when
 
 - `design\reviews\review.md` has no high or medium items.

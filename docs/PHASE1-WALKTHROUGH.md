@@ -93,7 +93,8 @@ and why; say "switch to guided" or "quick build" to change it. This walkthrough 
 9. *Expect:* a stop after the colours, the build, the checks and the polish, each with what changed. Say "OK" each
    time. Desktop opens the report by itself ("Still opening ..." once a minute while it does); if Desktop has
    unsaved changes, it stops and asks you to save them, or close without saving, and type continue (the next build
-   still puts back whatever the plan sets).
+   still puts back whatever the plan sets). While it works it says not to edit the window it opened; the summary says it
+   again. Before it closes or reopens a report window it asks you.
 10. *Expect:* the result: before and after screenshots, "Polish n/10 (target 7 ...)", what's not done yet and what it
     couldn't fix with click steps. Note the score and your interaction count.
 11. *You say:* "Share this model with the team." *Expect:* the **Share the model pack** window (Yes / No).

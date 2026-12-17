@@ -113,8 +113,15 @@ do (their files say how), with a check after each step and one fix and recheck w
 - before further screenshots: open the report in Desktop (`pbik desktop open`: it waits until Desktop answers, saying "still
   opening" meanwhile; it never opens a second window: when another Desktop window is open it asks the person to close
   it), reload (`pbik desktop reload`: it refuses while Desktop has unsaved changes), screenshot each page (`pbik desktop screenshot`); polish: up to two rounds of review and fix against
-  the approved picture and design/checks.md; after screenshots. Before a reload after your own edits:
-  `pbik desktop close`; if it leaves Desktop open, say what it said and wait.
+  the approved picture and design/checks.md; after screenshots;
+- never close or reopen Desktop without asking (v1.13.23): when a report window is open and the next step would close or
+  reopen it (a build, a review, the made-up model's run, a reload, `pbik desktop close`), ask first: "The report is open in
+  Desktop. May I close it and open it again when a step needs that? I stop if anything there is unsaved." A yes holds for
+  this chat. On no, or without a clear yes, say "Save or close Desktop yourself, then type continue." and wait. If a step
+  leaves Desktop open, say what it said and wait;
+- while a step runs that opens the report window, say "Don't edit the report window the kit opens until the summary appears,
+  or your edits could be lost." as soon as the step prints it (stderr with `--report json`), not only at the end; say it
+  again if the step takes more than a few minutes, and pass on the summary's reminder.
 - Guided build: stop after each stage, show what changed, wait for an OK. Quick build: don't stop, except when
   unsure: a check still failing after its fix, a fallback not in the plan, a measure the plan didn't name, two
   measures that fit one KPI, an approval window, a Desktop or bridge failure. Then ask one plain question with the

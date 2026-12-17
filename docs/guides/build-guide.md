@@ -55,6 +55,25 @@ Windows sign-in. The assistant carries on by itself after you answer.
 After the build, open the report in Power BI Desktop and look. The assistant gives it a polish score and fixes what
 it finds. Say **check my report** any time for a health check.
 
+### While the assistant works
+
+Before the assistant changes the report's files, and before it closes or reloads a Power BI Desktop window, it asks Desktop
+whether anything in this report is unsaved. If so, it stops, changes nothing, and says: "Desktop has unsaved changes. Save,
+or close without saving, then type continue." It also counts another report that uses the same model. It asks you before it
+closes or reopens a report window; if you'd rather do it yourself, save or close Desktop, then type **continue**.
+
+Two things it can't protect you from:
+
+- **The window it opens itself.** To take its pictures the assistant opens the report and works in it, and Desktop doesn't
+  say whose unsaved change is whose. An edit you make there can look like its own work and be lost. Leave that window alone
+  until the summary appears. It tells you so before the window opens, and again in the summary.
+- **The very moment it writes or closes.** It looks again before every file and right before it closes a window. An edit made
+  in the split second after that last look is too late to be seen. For files it looks once more afterwards and puts them back
+  as they were; an edit in a window that is closed at that moment is lost. Don't edit this report while it says it's building.
+
+A change you make by hand doesn't last even when you save it: the next build puts back whatever the plan sets. Say the
+change in the chat instead.
+
 <!-- slot: build-screenshots -->
 
 ## 8. Go live

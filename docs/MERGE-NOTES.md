@@ -398,13 +398,15 @@ Suite: tools/pbik/tests/test_v11323.py; golden build: tools/regression/cases/fid
   draws the wireframe and the build side by side with the differences marked (design/reviews/, in the project only).
 - On a Desktop with no page-exact picture (2.155, 2.157) it uses the visible window and finds the page in it. A real
   Desktop 2.157 was never tried.
-- One safety gate (pbikit/deskgate.py) before any command writes report files or touches a Desktop window: every window
-  showing this report must say "nothing unsaved" right then, or none has it open. Unsaved changes, an error, an unclear
-  answer, or none within 2 minutes: the command stops, nothing is written, reloaded or closed, and it says "Desktop has
+- One safety gate (pbikit/deskgate.py) before every report file is written and every time a Desktop window is closed or
+  reloaded: each window showing this report, or another report on its model, must say "nothing unsaved", this report's own
+  window last, or none has it open. Unsaved changes, an error, an unclear answer, or none within 2 minutes: the command
+  stops, files it had changed go back as they were, nothing is reloaded or closed, and it says "Desktop has
   unsaved changes. Save, or close without saving, then type continue. Even if you save, the next build puts back whatever the plan sets, so a change made there by hand won't last."
 - The one exception is the kit's own unsaved mark (its recalculation or reload), in a window the same run opened and saw
   clean. An edit made there meanwhile can't be told from it, so before Desktop opens every build, review and made-up
   model's run says: "Don't edit the report window the kit opens until the summary appears, or your edits could be lost."
+  The summary says it again.
 - A Desktop that marks a report unsaved by itself on opening (seen in 2.161 for a report never saved there; 2.157 isn't on
   record, so take it that it may): the kit takes its picture, leaves that window open and says to save once. Fixes still
   worth trying wait for that save.
@@ -460,7 +462,8 @@ changes is replaced by "Fixed after the third" below)
   the update check) go through it now too.
 - A test lists every command the kit has and fails for one that isn't sorted into "changes a report" or not; each of the
   first kind is run against made-up edits. A listener stops any write or window step that didn't ask, tested with 29 ways to
-  change a file and 6 to touch a window, and with the commands' own checks taken out.
+  change a file and 6 to touch a window, and with the commands' own checks taken out. (How often it asks changed again:
+  "Fixed after the fourth" below.)
 - The warning before Desktop opens came too late through a pipe, and only at the end with `--report json`. It is sent at once
   now, on stderr in that mode; tested with real child processes: the reader has it before Desktop is started, for the made-up
   model's run, build and review.
@@ -471,13 +474,56 @@ changes is replaced by "Fixed after the third" below)
 - Changed on purpose: a build now also stops for a window the kit didn't open that gives no clear answer (before, it wrote
   the files). Setup leaves its test window open when the gate says no, and says so.
 
+**Fixed after the fourth independent review** (cut again; still never sent anywhere)
+- With two windows open and one slow, the report's own window could be edited after it had said "nothing unsaved" and before
+  the kit closed it or wrote under it. Now the report's own window is always asked last, right before every close, every
+  reload and every single file write, and nothing happens unless that last answer is clean. The rule that one answer counted
+  for the next 15 seconds is gone. Tested with two and three simulated windows, one taking from 20 seconds to longer than the
+  2-minute limit, and an edit during the wait: closing Desktop, the made-up model's run (and its closing of an earlier run's
+  window), build, review, theme change, new measure, new table, reload, setup's test window, the update check.
+- A step that changes report files is whole or not at all (pbikit/wholestep.py, new): when the gate says no between two
+  files, or at the one more look after the last one, everything goes back byte for byte, the kit's own notes too, and the
+  person is told that the files are as they were. Before, a build could leave files rewritten under an edit and then stop.
+  When a save in Desktop wrote one of the files meanwhile, that save is kept and it says so.
+- The assistant no longer closes Desktop by itself in the main flow: it asks, or says "Save or close Desktop yourself, then
+  type continue." This is a rule for the assistant (start.md and the other command files). The commands themselves still close
+  a window the kit opened when its last answer is clean; a build needs that for its pictures.
+- A window that holds another report on the same model counts too when it was opened through its definition.pbir, and when
+  the model has another name than the report.
+- The made-up model's run closes an earlier run's window, or stops for a window someone else opened, before it writes
+  anything.
+- The summary repeats the warning about the window the kit opened, and says "no unsaved changes" only when the last look at
+  Desktop saw that. The rules tell the assistant to pass the warning on while the run is going.
+- What can still be lost, now in docs/guides/build-guide.md for everyone: an edit in the window the kit opened itself, while
+  it works there; and an edit in the moment between the last answer and closing the window (up to about a second). For files
+  that moment is well under a second, and the look after the last write still finds the edit.
+- Tried with the reviewer's simulated Desktop: 280 cases of windows with edits or no clear answer, 119 of an edit beside a slow
+  window, and 578 of an edit at one step after another. Edits were lost only in the window the kit had opened in that same
+  run, with the warning given before (46 of the 578); no files were left changed behind an edit, except where a window said
+  "nothing unsaved" although it wasn't so (3 of the 280). The simulation was changed in one place: the command that closes a
+  window now asks Desktop itself there too, as it does for real.
+- Slower when Desktop is open: every file is asked about. Through the Desktop Bridge's pipe that took 12 to 285
+  thousandths of a second a question in the real Desktop, so a build with Desktop open takes some seconds more.
+
 **For the reviewer, please confirm**
 - Tables: the "Filter (0)" button is turned off through the wireframe's own theme, only where Desktop's base theme has it.
 
 **Desktop check** (2.161.732.0, the second cut): fidelity-dashboard 97.8% like the wireframe, polish 9/10, 1 round, Desktop left
 with no unsaved changes; /smoke passed (card, button slicer, table, theme). Tables in the kit's standard theme now show
 "Sort (0)" beside "Filter (0)" (Desktop's own buttons).
-**Desktop check after the third review** (2.161.732.0, this cut, made-up reports only):
+**Desktop check after the fourth review** (2.161.732.0, this cut, made-up reports only; a recalculation started outside the
+kit stood in for the edit, so not a visual moved by hand):
+- two windows, the second one's answer held back 20 seconds, the edit made in the report's own window during that wait:
+  closing Desktop stopped with the sentence, the window stayed open, no file changed. The same for a build: it stopped
+  because Desktop gave no clear answer within 2 minutes, with the same sentence after that reason; no file changed.
+- with that edit there: build, review, new measure, theme change, reload and the made-up model's run each stopped; both
+  windows stayed open, no file changed.
+- another report on the same model, opened through its definition.pbir, with the edit in it: build and new measure stopped.
+- the sample report built from start to finish again: 97.8%, polish 9/10, 1 round, the reminder in the summary, then "no unsaved
+  changes".
+- Simulated Desktop only: three windows, longer waits, the window of an earlier run closed by the made-up model's run,
+  setup's test window, the update check, a save while files are written.
+**Desktop check after the third review** (2.161.732.0, the cut before, made-up reports only):
 - two windows open, unsaved changes in the kit's one: build, theme change, review, the made-up model's run, reload and close
   each stopped with the sentence; both windows stayed open and the files were untouched. (The unsaved changes came from a
   recalculation started outside the kit, not from a visual moved by hand.)
@@ -500,7 +546,7 @@ More Filters panel's open and close buttons (their bookmarks are checked in the 
 
 **Copilot files**: synced with CLAUDE.md, the rules and the commands.
 
-**Test runner**: the new v1.13.23 suites (v11323, deskgate) are in the runner. It hides this computer's own Desktop windows
+**Test runner**: the new v1.13.23 suites (v11323, deskgate, gatetime) are in the runner. It hides this computer's own Desktop windows
 from the tests.
 
 **At work after the import**: run /smoke (one card, one button slicer, one table) before building anything large.
