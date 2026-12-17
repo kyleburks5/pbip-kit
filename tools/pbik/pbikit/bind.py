@@ -550,7 +550,7 @@ def live(report, by, workspace=None, model=None, mid=None, from_=None, root=None
             synthetic = str(pathlib.Path(ctx.model_folder).resolve().relative_to(ctx.root)).replace("\\", "/")
         except ValueError:
             synthetic = str(pathlib.Path(ctx.model_folder).resolve())
-    with DG.holding(ctx.rep.path):          # v1.13.23: asked once, at its start: it finishes whole or is put back whole
+    with DG.whole(ctx.rep.path):             # v1.13.23: asked before every write: it finishes whole or is put back whole
         try:
             labels = {}
             for rel, doc in json_docs(ctx.rep):
@@ -808,7 +808,7 @@ def local(report, root=None, out=print, desktop_open=None, restore_backup=False,
         shutil.rmtree(snap, ignore_errors=True)
         raise SwitchFailed(f"the switch back didn't start: a safety copy couldn't be made ({e}); the report is "
                            "still on the live model, exactly as it was") from e
-    with DG.holding(rep.path):          # v1.13.23: asked once, at its start: it finishes whole or is put back whole
+    with DG.whole(rep.path):             # v1.13.23: asked before every write: it finishes whole or is put back whole
         try:
             if restore_backup:
                 _put_back(rep, backup, sorted(str(f.relative_to(backup)).replace("\\", "/")

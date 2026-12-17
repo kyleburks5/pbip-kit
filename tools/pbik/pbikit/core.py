@@ -423,8 +423,9 @@ def run_tests(root):
 
 
 def import_release(zpath, root=None, dry_run=False, allow_older=False, first=False, tests=True, out=print,
-                   expect=None):
+                   expect=None, ready=None):
     """Replace the core with a release. Returns 0 (imported, tests pass), 1 (refused or tests fail).
+    ready: asked right before the first file changes: why it must wait, or None (the update's look at Desktop, v1.13.23).
     root: the kit to import into (`--into`; default: the kit this pbik runs from). Run it from the downloaded core to
     import into a kit whose own pbik has no `core import` yet (MERGE-NOTES step 2)."""
     root = pathlib.Path(root or KIT)
@@ -480,6 +481,10 @@ def import_release(zpath, root=None, dry_run=False, allow_older=False, first=Fal
         out("Dry run: nothing changed.")
         return 0
     bz = backup(root, cur, old)
+    why = ready() if ready else None
+    if why:
+        out(f"Not imported, nothing changed: {why}.")
+        return 1
     out(f"The old core is kept in {bz.relative_to(root).as_posix()} (import it with --allow-older to go back).")
     for f in old:
         _remove(root, f)

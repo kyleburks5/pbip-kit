@@ -361,7 +361,7 @@ def build_test(root=KIT, desktop=True, keep=False):
             from . import desktop as DK_
             if opened is not None and DK_.desktop_pids():
                 return True, ("a tiny made-up report built and passed the checks (its window, Setup test, is still open in "
-                              "Power BI Desktop: close it without saving)"), opened
+                              "Power BI Desktop: it doesn't say that nothing is unsaved there, so I left it. Close it yourself)"), opened
         return True, "a tiny made-up report built and passed the checks", opened
     finally:
         if not keep:

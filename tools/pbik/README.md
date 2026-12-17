@@ -533,28 +533,46 @@ pbik desktop reload                                           rem report only; r
 pbik desktop screenshot --report "Sales.Report" --page "Overview" --out _snapshots\p1.png --region 0,0,1920,1080
 ```
 `desktop open` opens the project's report in Desktop. `desktop close` closes it only when it is the window the kit
-opened and it has no unsaved changes; otherwise it leaves it open and says why.
+opened and it has no unsaved changes; otherwise it leaves it open and says why. The assistant asks the person before it uses
+it, and before any step that closes or reopens an open report window.
 
 **Unsaved changes: one safety gate (v1.13.23, pbikit/deskgate.py).** Before report files (the report, its model, its .pbip)
 are written, or a Desktop window is opened, reloaded, recalculated or closed, every command asks `deskgate.check`:
 - it lists the open Desktop windows and asks each, by process id, which file it has open and whether anything is unsaved; a
-  window counts when it shows this report, or a report on its model, under any name or path of the same file;
-- it goes on only when every such window says "nothing unsaved" right then, or none has the report open. Unsaved changes,
-  an error, an unclear answer, or no answer stop the command with exit 4 and nothing changed; 2 minutes is the limit for the
+  window counts when it shows this report, or another report on the same model, opened through its .pbip or its
+  definition.pbir, under any name or path of the same file;
+- windows answer one after another, and a slow one can take up to 2 minutes. So the windows that count are asked again after
+  all others, this report's own one last, and the step goes on right after that answer. The answers it goes on are never
+  more than 10 seconds apart; when they can't be, it stops;
+- it goes on only when every such window says "nothing unsaved", or none has the report open. Unsaved changes, an error, an unclear answer, or no answer stop the command with exit 4 and nothing changed; 2 minutes is the limit for the
   whole check. While a report on guarded data is live, Desktop isn't asked anything: any open window stops it;
 - it says: "Desktop has unsaved changes. Save, or close without saving, then type continue. Even if you save, the next build puts back whatever the plan sets, so a change made there by hand won't last." `--force` changes nothing.
 
 The commands that change a report are listed in `cli.WRITERS` and ask before they start; `build`, `review` and `synth run`
-ask first too, with their summary. Behind that, a listener on Python's own audit events asks again at the first write of each
-burst (after a pause of 15 seconds, or anything done in Desktop) and before any reload, recalculation, close or start of
-Desktop, so code that forgets to ask is stopped. What git writes when a version comes back isn't seen that way:
-`versioning._restore` holds the gate itself. Files changed by hand, or by another program, are outside it.
+ask first too, with their summary. Behind that, a listener on Python's own audit events asks again before **every single
+write** and before any reload, recalculation, close or start of Desktop, so code that forgets to ask is stopped. No answer is
+trusted for a time. (Before a write the windows are asked straight through the Desktop Bridge's pipe, in a fraction of a second;
+anything but a clear "no unsaved changes" from the same windows as before means the whole check again.) What git writes when a
+version comes back isn't seen that way: `versioning._restore` asks right before each git step itself. Files changed by hand, or
+by another program, are outside it.
+
+**Whole or not at all** (pbikit/wholestep.py). A step that changes a report keeps each file in memory right before it changes
+it: the report, its model, and the kit's notes about them (design/specs, .pbik). When the gate says no in the middle, or at
+the one more look after the last write, every file goes back byte for byte before the person is told: a build never leaves
+files rewritten behind an edit. When a save in Desktop wrote a file meanwhile, that file is left as saved, the kit's own go
+back, and it says so. The made-up model's run closes the window of an earlier run before it writes the new model.
+
+**What is left.** (1) Between Desktop's last "nothing unsaved" and the write or the close there is a moment, well
+under a second for a file and up to about a second for closing a window: an edit made exactly then isn't seen before
+it. For a file the look after the last write still finds it, and everything goes back; a window closed in that moment loses
+the edit. (2) The kit's own window, next.
 
 The one exception: the kit's own recalculation or reload leaves an unsaved mark, and it counts as the kit's only in a window
-the same run opened and saw clean right after opening. The run clears it at the end (closed and opened fresh, "unsaved: no").
+the same run opened and saw clean right after opening. The run clears it at the end (closed and opened fresh).
 An edit made in that window meanwhile can't be told from it, so before Desktop opens every run says, at once (also through a
 pipe, and on stderr with `--report json`): "Don't edit the report window the kit opens until the summary appears, or your
-edits could be lost." Where Desktop marks the report by itself on opening, the window stays open and the summary says to save
+edits could be lost." The summary says it again, and says "no unsaved changes" only when its last look at Desktop saw that.
+Where Desktop marks the report by itself on opening, the window stays open and the summary says to save
 once; after the save the next step goes on from there.
 
 With more than one Desktop window open the files are still written when the gate says yes; the picture waits until one window

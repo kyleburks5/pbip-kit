@@ -70,8 +70,6 @@ ANSWER_WAIT = 120                                # seconds for one answer from D
 def _call(ps, script, action, args, timeout=None):
     pid = os.environ.get("PBIK_DESKTOP_PID")     # v1.13.2: two Desktops open: the one to talk to
     extra = ["-ProcessId", str(int(pid))] if pid and pid.isdigit() and "-ProcessId" not in args else []
-    if action != "state":
-        DG.again()                               # time given to Desktop: the next write asks again
     try:
         r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-File", str(script), action, *args, *extra],
                            capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -125,6 +123,9 @@ def run(action, *args, bridge=None, wait=None, sleep=None, pid=None, timeout=Non
             unavailable("Windows settings block the kit's Desktop connection script (PowerShell's execution policy)")
         if "multiple desktop instances" in low:
             unavailable("several Power BI Desktop windows are open; close all but one")
+        if action == "reload" and "unsaved changes" in low:      # the script's own last look, right before the reload
+            print(UNSAVED)
+            sys.exit(DIRTY)
         print(plain_desktop_error(out))
         for ln in out.strip().splitlines()[:20]:         # for the agent only (pbik --report json keeps it apart)
             print("[raw] " + ln)
@@ -278,8 +279,15 @@ def reload(bridge=None, force=False, report=None, root=".", tidy=True):
         if code:
             sys.exit(code)
         print("Reloaded (closed and opened again).")
+        print(DG.reminder())
         return
-    print(run("reload", bridge=bridge, pid=pid).strip())
+    try:
+        with DG.acting(folder, DG.TOUCH, pid):            # asked once more, last: then the reload and nothing else
+            said = run("reload", bridge=bridge, pid=pid)
+    except DG.Stop as e:
+        print(e.said)
+        sys.exit(DIRTY)
+    print(said.strip())
     if folder:
         after = quiet_after(bridge, pid=pid)
         if after is not None:
@@ -289,6 +297,8 @@ def reload(bridge=None, force=False, report=None, root=".", tidy=True):
                 if tidy:
                     print(settle(root, folder, bridge)[1])
     print("Reloaded.")
+    if DG.reminder():
+        print(DG.reminder())
     print("Reloading resets filters and slicer selections to what the files hold (Microsoft Learn, external editing): "
           "a screenshot now shows the report's default state.")
 
@@ -468,12 +478,14 @@ def open_report(root, pbip, bridge=None, wait=True, start=None, pids=None, ready
         return 4, ["Power BI Desktop is already open in a window I didn't open, so I won't open a second one. "
                    "Save your work there if you need it, close it and say done, and I'll open the report."]
     try:
-        DG.check(pbip, DG.TOUCH)                         # none is open, as far as Windows says: a clear answer, or stop
+        with DG.acting(pbip, DG.TOUCH):                  # none is open, as far as Windows says: a clear answer, or stop
+            if warn:
+                DG.hands_off()
+            (start or start_desktop)(pbip)
     except DG.Stop as e:
         return DIRTY, [e.said]
     if warn:
-        DG.hands_off()
-    (start or start_desktop)(pbip)
+        DG.opened()
     opening_file(root).parent.mkdir(parents=True, exist_ok=True)
     opening_file(root).write_text(str(time.time()), encoding="utf-8")
     _OPENED_AT[0] = time.time()
@@ -496,7 +508,6 @@ def open_report(root, pbip, bridge=None, wait=True, start=None, pids=None, ready
     if not (ready or wait_ready)(bridge):
         return NOT_READY, lines + ["Power BI Desktop is still opening the report. I'll check again in a moment."]
     clean = settled_open(root, folder, read_state, bridge)
-    DG.again()
     return 0, lines + ["Power BI Desktop has the report open." + ("" if clean else " " + MARKS_ITSELF)]
 
 
@@ -571,6 +582,7 @@ def calculate(root, pbip, runner=None, port=None):
     script = (find_bridge(root) or pathlib.Path()).parent / "calc-model.ps1"
     if not script.exists():
         return None
+    pids = []
     if port is None:
         from . import slicerfit as SF
         pids = desktop_pids()
@@ -579,12 +591,14 @@ def calculate(root, pbip, runner=None, port=None):
         port = next(iter(SF.desktop_ports(pids[0]) or []), None) or SF.discover_port()
     if not port:
         return None
-    if DG.why_not(pbip, DG.LOOK):                        # it adds an unsaved mark: never to a window that isn't the kit's
-        return None
     ps = shutil.which("powershell") or shutil.which("powershell.exe") or shutil.which("pwsh")
     run_ = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                                                  errors="replace", timeout=600))
-    r = run_([ps, "-NoProfile", "-NonInteractive", "-File", str(script), "-Port", str(port)])
+    try:
+        with DG.acting(pbip, DG.LOOK, pids[0] if pids else None):   # it adds an unsaved mark: never to a window that isn't the kit's
+            r = run_([ps, "-NoProfile", "-NonInteractive", "-File", str(script), "-Port", str(port)])
+    except DG.Stop:
+        return None
     return "Recalculated the made-up model (no data source is read)." if "calculated" in (r.stdout or "") else None
 
 
@@ -678,7 +692,7 @@ def saved_over(root, report_folder):
     return SAVED_OVER
 
 
-def why_not_close(root, report_folder, state_json, pids=None):
+def why_not_close(root, report_folder, state_json, pids=None, files=None):
     """None when it is proven that Desktop's only unsaved changes are its own reload marks; else the plain reason.
     Any doubt is a reason (D1): no reload by the agent on record, another Desktop window, a different process, a
     state that differs from right after the reload, or report files Desktop saved."""
@@ -695,39 +709,47 @@ def why_not_close(root, report_folder, state_json, pids=None):
         return "Desktop doesn't report its state"
     if normalise(state_json) != rec.get("state"):
         return "something in Desktop changed after I opened or reloaded it (maybe yours)"
-    if files_hash(report_folder) not in (rec.get("files"), rec.get("built")):
+    if (files or files_hash(report_folder)) not in (rec.get("files"), rec.get("built")):
         return "the report's files changed in a way I didn't make (maybe a save in Desktop)"
     return None
 
 
 def stop_window(pid):
-    subprocess.run(["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {pid}"], capture_output=True)
+    """Close a window by its process. Starting PowerShell takes a second or two, so it asks Desktop once more itself, right
+    before it closes it (not when the marks there are this step's own: they say "unsaved" anyway). False: it said no."""
+    do, script = f"Stop-Process -Id {pid}", find_bridge()
+    if script and not own_marks(pid):
+        do = (f"$s = & '{str(script).replace(chr(39), chr(39) * 2)}' state -ProcessId {pid} | Out-String | ConvertFrom-Json; "
+              f"if ($s.hasUnsavedChanges -eq $false) {{ {do} }} else {{ exit {DIRTY} }}")
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", do], capture_output=True)
+    return r.returncode == 0
 
 
 def close(root=".", report=None, bridge=None, kill=None, read_state=None):
     """Close the Desktop window for this report, only when the gate says so (D1) and it is the kit's own window: clean (so
     also right after a person saved there), or with only the marks this very step made. Other windows are left as they are.
+    Everything slow is done first; that window is then asked last, and closed right after it said "nothing unsaved".
     Returns the reason it didn't (the gate's words, DG.is_stop), or None after closing."""
     folder = pathlib.Path(report) if report else next(pathlib.Path(root).glob("*.Report"), None)
     if not folder:
         return "there is no report in this project"
+    pid = own_pid(root)
+    files = files_hash(folder) if own_marks(pid) else None
     try:
-        here = DG.check(folder, DG.TOUCH, read=(lambda pid: read_state()) if read_state else None)
+        with DG.acting(folder, DG.TOUCH, pid, read=(lambda pid: read_state()) if read_state else None) as here:
+            st = dict(here).get(pid)
+            if st is None:
+                return ("this Desktop window isn't the one I opened or reloaded" if here else
+                        "Desktop has another report open" if desktop_pids() else "Power BI Desktop isn't open")
+            why = why_not_close(root, folder, st, pids=[pid], files=files) if dirty_flag(st) else None
+            if why:                                       # its own marks: then also exactly the state it left
+                return why
+            if (kill or stop_window)(pid) is False and pid in desktop_pids():
+                return DG.why_not(folder, DG.TOUCH) or DG.Stop(DG.NO_ANSWER).said
     except DG.Stop as e:
         return e.said
-    pid = own_pid(root)
-    st = dict(here).get(pid)
-    if st is None:
-        return ("this Desktop window isn't the one I opened or reloaded" if here else
-                "Desktop has another report open" if desktop_pids() else "Power BI Desktop isn't open")
-    if dirty_flag(st):                                    # its own marks: then also exactly the state it left
-        why = why_not_close(root, folder, st, pids=[pid])
-        if why:
-            return why
-    (kill or stop_window)(pid)
     _OWN.discard(pid)
     _RUN.pop(pid, None)
-    DG.again()
     record_file(root).unlink(missing_ok=True)
     return None
 
@@ -775,7 +797,7 @@ def settle(root, report, bridge=None, reopen=True):
             gone()
     if desktop_pids():
         return "edited", why_open(root, report)
-    return "closed", ("I closed Desktop again, so nothing is left unsaved there. Say \"open my report\" to look at it.")
+    return "closed", "I closed Desktop again. Say \"open my report\" to look at it."
 
 
 def why_open(root, report):

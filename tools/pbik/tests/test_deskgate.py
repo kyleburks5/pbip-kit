@@ -18,7 +18,7 @@ from pbikit import cli, deskgate as DG, desktop as D, reviewloop as RL, setup as
 
 SAY = DG.UNSAVED
 PLAIN = "Desktop has unsaved changes. Save, or close without saving, then type continue."
-RUN, DESKTOP_PIDS = D.run, D.desktop_pids
+RUN, DESKTOP_PIDS, STOP, PIPE_STATE, FAST_PIDS = D.run, D.desktop_pids, D.stop_window, DG._pipe_state, DG._fast_pids
 
 
 def words(parser, pre=()):
@@ -335,6 +335,9 @@ class EveryCommand(Base):
         """The same commands with their own check taken out, as a new command that was never put on the list would be."""
         calls = self.calls()
         self.mine()
+        with DG.paused():                                # so the theme has something to write
+            for f in (self.report / "StaticResources").rglob("*.json"):
+                f.write_bytes(f.read_bytes() + b"\n")
         before, hit = self.files(), []
         with mock.patch.object(cli, "written", lambda *a: []), mock.patch.object(RL, "wait_for_person", lambda *a: None):
             for k, args in [*calls.items(), (("build",), [self.report.name, "design/specs/layout.json"])]:
@@ -382,6 +385,7 @@ class NothingGoesRound(Base):
         starts = {
             "reload": [ps, "-File", "C:/k/pbi-bridge.ps1", "reload", "-ProcessId", "5"], "recalculate": [ps, "-File", "C:/k/calc-model.ps1", "-Port", "1"],
             "close": [ps, "-Command", "Stop-Process -Id 5001"], "taskkill": ["taskkill", "/PID", "5001"],
+            "close by name": [ps, "-Command", "Stop-Process -Name PBIDesktop"], "close them all": [ps, "-Command", "Get-Process PBIDesktop | Stop-Process"],
             "start": ["C:/Program Files/Microsoft Power BI Desktop/bin/PBIDesktop.exe", "x.pbip"],
         }
         for name, cmd in starts.items():
@@ -393,19 +397,22 @@ class NothingGoesRound(Base):
         for cmd in ([ps, "-File", "C:/k/pbi-bridge.ps1", "state"], [ps, "-File", "C:/k/pbi-bridge.ps1", "screenshot", "-PageId", "x"]):
             self.assertIsNone(DG.TOUCHING.search(subprocess.list2cmdline(cmd)), "looking isn't touching")
 
-    def test_asked_again_after_a_pause_or_anything_in_desktop(self):
+    def test_asked_again_before_every_single_write(self):
+        """Confirmed a moment ago is not confirmed: no time during which an answer is trusted."""
         self.mine(dirty=False)
         f = self.report / "definition/report.json"
-        f.write_bytes(f.read_bytes())
-        self.w.person()
-        f.write_bytes(f.read_bytes())                    # the same burst, confirmed a moment ago
-        DG.again()                                       # something was done in Desktop
-        self.assertRaises(DG.Stop, f.write_text, "{}")
-        self.w.person(False)
-        f.write_bytes(f.read_bytes())
-        self.w.person()
-        with mock.patch.object(DG, "GAP", -1):
+        for _ in range(3):
+            f.write_bytes(f.read_bytes())
+            self.w.person()
             self.assertRaises(DG.Stop, f.write_text, "{}")
+            self.w.person(False)
+        n = self.w.asked
+        for _ in range(5):
+            f.write_bytes(f.read_bytes())
+        self.assertGreaterEqual(self.w.asked, n + 5)
+        DG.check(self.report, DG.TOUCH)                  # nor does an answer to something else count for a window
+        self.w.person()
+        self.assertRaises(DG.Stop, subprocess.Popen, ["powershell", "-Command", "Stop-Process -Id 5001"])
 
     def test_everything_else_is_free(self):
         self.mine()
@@ -424,11 +431,12 @@ class NothingGoesRound(Base):
 
 class Source(unittest.TestCase):
     """What a listener inside Python can't see has to be in this list, each with the gate around it."""
-    OUTSIDE = {("tools/pbik/pbikit/versioning.py", "_restore"): "git writes the files: DG.holding",
+    OUTSIDE = {("tools/pbik/pbikit/versioning.py", "_restore"): "git writes the files: DG.check right before it",
+               ("tools/pbik/pbikit/versioning.py", "bring"): "the part of it that runs git",
                ("tools/pbik/pbikit/desktop.py", "stop_window"): "called by the two gated closes only",
                ("tools/pbik/pbikit/desktop.py", "start_desktop"): "called by the gated open only",
                ("tools/pbik/pbikit/plan.py", "open_beside"): "opens pictures",
-               ("tools/pbik/pbikit/desktop.py", "calculate"): "DG.why_not, right before it",
+               ("tools/pbik/pbikit/desktop.py", "calculate"): "DG.acting around it",
                ("design/scripts/edge_page.py", "stop_edge"): "the browser's own process"}
     LOOKS = re.compile(r"(?i)stop-process|taskkill|calc-model\.ps1|copy-item|move-item|remove-item|set-content|out-file|robocopy|xcopy|expand-archive|start-process")
     GIT = {"checkout", "restore", "reset", "clean", "stash", "switch", "revert", "merge", "pull", "apply", "am", "rebase"}
@@ -460,8 +468,9 @@ class Source(unittest.TestCase):
         return ast.get_source_segment(text, next(n for n in ast.walk(ast.parse(text)) if isinstance(n, ast.FunctionDef) and n.name == fn))
 
     def test_the_gate_is_around_each_of_them(self):
-        self.assertIn("DG.holding", self.body("tools/pbik/pbikit/versioning.py", "_restore"))
-        self.assertIn("DG.why_not(pbip, DG.LOOK)", self.body("tools/pbik/pbikit/desktop.py", "calculate"))
+        git = self.body("tools/pbik/pbikit/versioning.py", "bring")
+        self.assertRegex(git, r"DG\.check\(root / at, DG\.WRITE\)\n\s+git\(")
+        self.assertRegex(self.body("tools/pbik/pbikit/desktop.py", "calculate"), r"with DG\.acting\(pbip, DG\.LOOK[^\n]*\n\s+r = run_\(")
         used = {"stop_window": set(), "start_desktop": set()}
         for r, text in self.kit():
             for fn in [n for n in ast.walk(ast.parse(text)) if isinstance(n, ast.FunctionDef)]:
@@ -474,7 +483,8 @@ class Source(unittest.TestCase):
         for file, fn in (("desktop.py", "close"), ("synthrun.py", "close_diagnostic"), ("desktop.py", "open_report"), ("desktop.py", "reload")):
             text = self.body("tools/pbik/pbikit/" + file, fn)
             act = max(text.find(x) for x in ("stop_window)(", "start_desktop)(", 'run("reload"'))
-            self.assertGreater(act, text.index("DG.check("), fn)
+            last = text.rindex("with DG.acting(", 0, act)
+            self.assertNotRegex(text[last:act], r"files_hash\((?!folder\) if)|gone\(|sleep", (fn, "nothing slow between the last answer and the act"))
 
     def test_only_the_bridge_scripts_touch_desktop(self):
         for f in [x for top in (".claude", "tools", "design") for x in (KIT / top).rglob("*.ps1") if "node_modules" not in x.parts]:
@@ -485,7 +495,7 @@ class Source(unittest.TestCase):
     def test_nothing_in_the_kit_turns_it_off(self):
         for r, text in self.kit():
             if not r.endswith("deskgate.py"):
-                self.assertNotRegex(text, r"paused\(|new_run\(|_bursts|_local\.busy|deskgate\._|DG\.(_|LIMIT|GAP)", r)
+                self.assertNotRegex(text, r"paused\(|new_run\(|_local\.busy|deskgate\._|DG\.(_|LIMIT|FRESH|BUDGET)", r)
         self.assertIn("_deskgate.install()", (KIT / "tools/pbik/pbikit/__init__.py").read_text(encoding="utf-8"))
 
     def test_every_script_that_names_a_reports_files_and_writes_uses_the_kit(self):
@@ -637,7 +647,8 @@ class Piped(T.Golden):
                         self.assertEqual(came, ["err"])
                         self.assertTrue(json.loads(out)["ok"], "the result is still one whole JSON text")
                     else:
-                        self.assertEqual(came, ["out"], "said once")
+                        self.assertEqual(came, ["out"] * 2, "before it opens, and again in the summary")
+                        self.assertGreater(out.rindex(DG.HANDS_OFF), out.index("What this build did:"))
 
 
 if __name__ == "__main__":

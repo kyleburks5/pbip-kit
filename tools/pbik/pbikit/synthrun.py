@@ -454,10 +454,21 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             skip("binding check", "no layout given" if not lay else "the build made no rows to check")
 
         # ---------------------------------------------------------------- write
+        def clear_window():
+            """v1.13.23: the window an earlier run left open holds the model that is about to be replaced: closed first, so
+            a stop there (someone edited in it) comes before anything is written."""
+            if not open_desktop or not hasattr(desktop or DesktopCheck, "clear"):
+                return
+            why = (desktop or DesktopCheck()).clear(diag if collect_all else root, there)
+            if why:
+                raise DG.Stop(said=why)
+
         def write():
             from . import synthgen as G
             folder = (root / DIAGNOSTIC / f"{name}.SemanticModel") if collect_all else root / f"{name}.SemanticModel"
             g = dict(ctx["plan"].g, plannedMeasures={}, prepared=[])
+            clear_window()
+            ctx["files"] = DG.begin(there)               # v1.13.23: the model and the report change together or not at all
             G.write_model(ctx["cm"], g, ctx["vals"], folder, S.content_hash(c))
             if collect_all:
                 mt = folder / "definition" / "model.tmdl"
@@ -562,12 +573,18 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             ctx["report_problems"] = probs
             res["problems"] += probs                   # recorded; the later stages still run on what was built
             return f"{n} visual(s)" + (f", {len(left)} left out (listed)" if left else "")
+        def all_written():
+            DG.end(ctx["files"])                         # the gate, once more: the end of the one step
+            return "done"
         if not layout:
             skip("report", "the layout couldn't be read" if asked else "no layout given")
         elif "folder" not in ctx:
             skip("report", "no model was written")
         else:
             stage("report", report)
+        if "folder" in ctx:
+            stage("files", all_written)
+            res["stages"].pop()
 
         def bind_map():
             from . import bind as BD
@@ -654,7 +671,7 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
             rep, lp = ctx["report"], pathlib.Path(ctx["built_from"])
 
             def again():
-                with contextlib.redirect_stdout(io.StringIO()), V.building_for(res["target"]):
+                with contextlib.redirect_stdout(io.StringIO()), V.building_for(res["target"]), DG.whole(rep):
                     B.build(str(rep), str(lp), map_path=str(S.specs(root) / "visual-map.json"), root=root)
                 D.mark_built(root, rep)
             dk = review_desk
@@ -682,15 +699,20 @@ def run(source, root=".", name="Made Up", layout=None, collect_all=False, approv
         res["ok"] = not res["problems"] and not collect_all and not ctx.get("unsaved")
     except RunStop as e:
         res["stopped"] = e.stage
+        DG.drop(ctx.get("files"), undo=bool(ctx.get("told")))   # unsaved changes: the model and the report are as they were
         if "report" in ctx and all(s != "review" for s, _, _ in res["stages"]):   # v1.13.23: never left out in silence
             skip("review", f"the run stopped at the {e.stage}")
         if "open_s" in ctx and not ctx.get("left") and not collect_all and hasattr(ctx.get("dk"), "leave"):
             said = ctx["dk"].leave(ctx["base"])          # its own recalculation's mark never waits for the next step
             res["lines"] += [said] if said else []
+        if DG.reminder() and DG.reminder() not in res["lines"]:
+            res["lines"].append(DG.reminder())
         if ctx.get("told"):
             res["lines"].append(ctx["told"])
             if not collect_all:
                 RL0.waiting(root, root / f"{name}.Report", asked, "synth run", ctx["told"])
+    finally:
+        DG.drop(ctx.get("files"))
     res["seconds"] = round(time.time() - started, 1)
     res["summary"] = SP.summary(ctx["plan"]) if "plan" in ctx else None
     res["values"] = ctx.get("vals")                       # the rows written (kept in memory only, never logged)
@@ -757,12 +779,13 @@ def close_diagnostic(base, report, pids=None, kill=None, read_state=None):
     if rec.get("files") and D.files_hash(report) != rec["files"]:
         return "the diagnostic report's files changed (a save?)"
     try:
-        here = DG.check(report, DG.TOUCH, read=(lambda pid: read_state()) if read_state else None)
+        with DG.acting(report, DG.TOUCH, pids[0], read=(lambda pid: read_state()) if read_state else None) as here:
+            if pids[0] not in dict(here):
+                return "the open Desktop window shows another report"
+            if (kill or D.stop_window)(pids[0]) is False and pids[0] in D.desktop_pids():
+                return "it has unsaved changes, or doesn't say"
     except DG.Stop as e:                                 # v1.13.23: an unsaved mark this run didn't make is a person's
         return "Desktop doesn't say whether it has unsaved changes" if e.why else "it has unsaved changes"
-    if pids[0] not in dict(here):
-        return "the open Desktop window shows another report"
-    (kill or D.stop_window)(pids[0])
     D._OWN.discard(pids[0])
     D.record_file(base).unlink(missing_ok=True)
     return None
@@ -1005,6 +1028,18 @@ class DesktopCheck:
         except (Exception, SystemExit):                  # noqa: BLE001  the probe that follows says what is wrong
             pass
         return secs
+
+    def clear(self, root, rep):
+        """Before the model is replaced: the window an earlier run left open with it is closed, when it is the kit's own and
+        says "nothing unsaved". Returns the plain words when it can't be, None when no window has this report."""
+        from . import desktop as D
+        if not D.desktop_pids() or not DG.check(rep, DG.TOUCH):
+            return None
+        pid = D.own_pid(root)
+        why = D.close(root, rep)
+        if why or not D.gone(pid):
+            return why if DG.is_stop(why) else D.OTHER
+        return None
 
     def filled(self, root, pbip):
         """v1.13.23: Desktop worked the made-up tables out by itself on opening (2.161): no recalculation, no unsaved mark."""

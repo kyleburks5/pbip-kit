@@ -141,18 +141,24 @@ def _restore(root, sha, why):
                      {p.name for p in root.glob("*.Report")})
     if not folders:
         raise VersionError("there are no report files to go back to")
-    import contextlib, shutil
+    import shutil
     from . import deskgate as DG
-    with contextlib.ExitStack() as held:                  # v1.13.23: asked for every report before the first one changes
-        for f in folders:
-            held.enter_context(DG.holding(root / f))
+    for f in folders:                                     # v1.13.23: asked for every report before the first one changes
+        DG.check(root / f, DG.WRITE)
+    with DG.whole(*(root / f for f in folders)) as w:     # and they all go back, or none does
+        def bring(at):
+            """What git writes isn't seen by the gate: asked right before it, and its files noted as this step's own."""
+            DG.check(root / at, DG.WRITE)
+            git(root, "checkout", sha, "--", at, check=True)
+            w.made(root / at)
         for f in folders:
             shutil.rmtree(root / f, ignore_errors=True)
             if any(ln.startswith(f + "/") for ln in then):
-                git(root, "checkout", sha, "--", f, check=True)
+                bring(f)
             pbip = f[:-len(".Report")] + ".pbip"          # v1.13.1: the file that opens it goes back with it
             if pbip in then:
-                git(root, "checkout", sha, "--", pbip, check=True)
+                w.keep(root / pbip, root / f)
+                bring(pbip)
             elif (root / pbip).exists():
                 (root / pbip).unlink()
     save(root, why)

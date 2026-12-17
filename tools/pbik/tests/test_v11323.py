@@ -86,7 +86,8 @@ class Golden(unittest.TestCase):
     def copy(self):
         t = pathlib.Path(tempfile.mkdtemp(prefix="pbik-v11323-c-"))
         self.addCleanup(self.clear, t)
-        shutil.copytree(self.p, t / "p")
+        with DG.paused():                                # the test's own copy: the window of the case before may still "not answer"
+            shutil.copytree(self.p, t / "p")
         return t / "p"
 
     @staticmethod
@@ -903,7 +904,8 @@ class Unsaved(Golden):
                 _, text = self.build(p) if how == "build" else self.ask(p, "review")
             self.assertIn(say, seen[0][0], how)
             self.assertEqual(seen[0][1], [], "Desktop isn't open yet")
-            self.assertEqual(text.count(say), 1)
+            self.assertEqual(text.count(say), 2, "before it opens, and again in the summary")
+            self.assertIn(DG.REMINDER, text[text.index("What this build did:"):])
 
     def test_a_desktop_that_marks_the_report_on_opening(self):
         """Seen in 2.161 for a report never saved there; 2.157 isn't on record, so it may do it too."""

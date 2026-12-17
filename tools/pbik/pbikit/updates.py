@@ -149,7 +149,8 @@ def apply(root=KIT, to=None, out=print, runner=None, tests=True, setup_after=Tru
             return 1
         for ln in whats_new(dest, cur):
             out(f"New in {ln}")
-        code = CO.import_release(dest, root=root, expect=tag_fingerprint(src, version, runner), tests=tests, out=out)
+        code = CO.import_release(dest, root=root, expect=tag_fingerprint(src, version, runner), tests=tests, out=out,
+                                 ready=lambda: busy(root))     # v1.13.23: asked again after the download, last
     finally:
         shutil.rmtree(CO._lp(tmp), ignore_errors=True)
     if code == 0 and setup_after:

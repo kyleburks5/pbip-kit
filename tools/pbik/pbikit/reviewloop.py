@@ -93,7 +93,8 @@ class Desk:
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
                 return fn(*a, **kw)
         except DG.Stop as e:
-            raise DeskStop("Desktop has unsaved changes, or didn't say" if e.why else "Desktop has unsaved changes", close=True, say=e.said)
+            raise DeskStop(e.why if e.said == DG.SAVED else "Desktop has unsaved changes, or didn't say" if e.why else "Desktop has unsaved changes",
+                           close=True, say=e.said)
         except SystemExit as e:
             said = next((x for x in buf.getvalue().splitlines() if x.strip() and not x.startswith("[raw]")), "Desktop didn't answer")
             if e.code == D.DIRTY:
@@ -115,14 +116,17 @@ class Desk:
         self.fitted = False
         self._quiet(D.with_numbers, root, pbip, report)
 
-    def _reopen(self, root, report):
-        """The kit's safe close (it refuses any unsaved changes this step didn't make itself), then open again."""
+    def _reopen(self, root, report, between=None):
+        """The kit's safe close (it refuses any unsaved changes this step didn't make itself), then open again. `between`: a
+        change to the files that has to wait until the window is safely closed."""
         from . import desktop as D
         pid = D.own_pid(root)
         why = self._quiet(D.close, root, report)
         if why:
             raise DeskStop("Desktop has unsaved changes" if DG.is_stop(why) else why, close=True, say=why if DG.is_stop(why) else D.OTHER)
         self._quiet(D.gone, pid)
+        if between:
+            between()
         self._open(root, report)
 
     fitted = False                                       # the window shows the page fitted, for a canvas picture
@@ -183,15 +187,20 @@ class Desk:
             view = pathlib.Path(root) / VIEW
             from .synth import write_json
             write_json(view, {"page": rel(root, page["file"]), "was": before.decode("utf-8")})
-            try:
+            changed = []
+
+            def fit():
                 self._quiet(page["file"].write_text, json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
+                changed.append(1)
                 D.mark_built(root, report)
-                self._reopen(root, report)
+            try:
+                self._reopen(root, report, fit)
                 self.fitted = True
                 self._quiet(D.capture, page["name"], out, None)
             finally:
-                self._quiet(page["file"].write_bytes, before)      # stopped here: `recover` puts it back
-                D.mark_built(root, report)
+                if changed:
+                    self._quiet(page["file"].write_bytes, before)  # stopped here: `recover` puts it back
+                    D.mark_built(root, report)
                 view.unlink(missing_ok=True)
         return how
 
@@ -240,8 +249,11 @@ class Desk:
         if self.reopens:
             code, _ = self._quiet(D.open_report, root, pathlib.Path(report).with_suffix(".pbip"))
             if code == 0:
-                return self._quiet(D.settle, root, report)[1]
-        return "Desktop is closed, so nothing is left unsaved there. Say \"open my report\" to look at it."
+                how, said = self._quiet(D.settle, root, report)
+                if how == "edited":
+                    raise DeskStop("Desktop has unsaved changes" if DG.is_stop(said) else said, close=True, say=said)
+                return said
+        return "Desktop is closed. Say \"open my report\" to look at it."
 
     def wait(self, seconds):
         time.sleep(seconds)
@@ -574,13 +586,16 @@ class Tries:
         self.lf.write_text(text, encoding="utf-8")
         self.rebuild()
 
-    def park(self):
-        """The gate stopped the report from being built again: the layout is as it was before the fix on trial, and the
-        record stays, so the next build, review or run builds the report from it first."""
+    def park(self, put_back=False):
+        """The gate stopped the report from being built again: the layout is as it was before the fix on trial. `put_back`:
+        so is the report (the fix never got in). Else the record stays, so the next build, review or run builds the report
+        from the layout first."""
         if self.trying:
             self.undone, self.trying = self.undone + self.trying, None
         self.lf.write_text(self.good, encoding="utf-8")
-        self.unbuilt = True
+        self.unbuilt = not put_back
+        if put_back:
+            self.settled()
 
     def settled(self):
         for f in (TRIAL, TRIAL_COPY):
@@ -697,6 +712,7 @@ def run(root, report, layout_path, rebuild, desk=None, slicers=None, also=(), pr
             st.ran("fix", f"{len(flat)} change(s) kept; {len(undone)} taken back" + (" (the last ones because the check stopped before it could tell whether they helped)"
                                                                                     if undone else ""))
         lines = ["What this build did:"] + st.lines() + [f"  Fixed: {x}" for x in flat] + [f"  Taken back: {x}" for x in undone] + more
+        lines += [DG.reminder()] if DG.reminder() else []
         lines.append(f"The report is built, but not fully checked: {why}.")
         return {"steps": st.state, "rounds": 0, "fidelity": None, "pictures": why, "polish": 0, "differences": [], "fixes": flat, "undone": undone,
                 "stop": None, "layout": rel(root, layout_path), "errors": 0, "failed": why, "lines": lines}
@@ -811,7 +827,7 @@ def _run(st, tries, root, report, desk, slicers, problems, rounds, out, warned=F
         try:
             tries.start(done, layout)
         except DG.Stop as e:
-            tries.park()
+            tries.park(e.put_back)
             layout, stop = json.loads(tries.good), e.said
             break
         except (Exception, SystemExit):                  # a fix the build refuses is taken back like a worse one
@@ -823,9 +839,6 @@ def _run(st, tries, root, report, desk, slicers, problems, rounds, out, warned=F
         if off:
             res = was
     tries.end()
-    end = desk.finish(root, report) if spec else None
-    if marked:
-        end = "About the open report window: " + DK.MARKS_ITSELF
     flat, undone = tries.flat(), tries.undone
     if flat:
         st.ran("fix", f"{len(flat)} change(s) in {len(tries.kept)} round(s)"
@@ -844,8 +857,19 @@ def _run(st, tries, root, report, desk, slicers, problems, rounds, out, warned=F
     if tries.unbuilt:
         r["lines"].insert(len(r["lines"]) - bool(stop), "The plan is back as it was before the last fix, but the report still has that fix in it: "
                           "the next build takes it out.")
-    if end:
-        r["lines"].insert(len(r["lines"]) - bool(stop), end)
+    try:
+        end = desk.finish(root, report) if spec else None       # the very last thing, so what it says about Desktop is still so
+    except DeskStop as e:                                # someone edited there meanwhile: said, never "no unsaved changes"
+        end = None
+        if not stop:
+            r["stop"] = stop = e.say or DG.NO_ANSWER + " " + CLOSE
+            r["lines"].append(stop)
+            waiting(root, report, lf, None, stop)
+    if marked:
+        end = "About the open report window: " + DK.MARKS_ITSELF
+    for x in (DG.reminder(), end):
+        if x:
+            r["lines"].insert(len(r["lines"]) - bool(stop), x)
     return r
 
 

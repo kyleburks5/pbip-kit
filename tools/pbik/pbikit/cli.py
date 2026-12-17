@@ -1,5 +1,5 @@
 """pbik command line. `pbik <command> --help` for each command's options."""
-import argparse, json, pathlib, sys
+import argparse, contextlib, json, pathlib, sys
 
 from . import __version__, deskgate as DG
 
@@ -186,7 +186,8 @@ def gated(argv, args, go):
         if over:
             print(over)
         mine += [rep] if D.built_file(rep.parent).is_file() else []
-    code = go()
+    with DG.whole(*at) if at else contextlib.nullcontext():   # every write asks again; a stop in the middle puts all back
+        code = go()
     for rep in mine:                                      # this command's own change isn't a person's save
         D.note_files(rep.parent, rep)
     return code
@@ -978,13 +979,12 @@ def _do(argv, args, c):
         over_ = D0_.saved_over(at0_.parent, at0_)
         if over_:
             print(over_)
-        for x in RL0_.recover(at0_.parent):             # a fix left by a build that was stopped from outside
-            print(x)
         from . import synthgen as SG_, synth as S_
-        try:                                            # the made-up model first, made or updated from this plan (v1.12)
-            said_ = []
-            name_ = pathlib.Path(args.report).name
-            name_ = name_[:-len(".Report")] if name_.endswith(".Report") else name_
+        name_ = pathlib.Path(args.report).name
+        name_ = name_[:-len(".Report")] if name_.endswith(".Report") else name_
+
+        def model_():
+            said_ = []                                  # the made-up model first, made or updated from this plan (v1.12)
             how_ = SG_.ensure(".", name_, args.layout, notes=said_, announce=print)   # v1.13.9: said before
             if how_ in ("made", "updated"):
                 print(f"{'made' if how_ == 'made' else 'updated'} the made-up model {name_}.SemanticModel from the plan")
@@ -993,9 +993,6 @@ def _do(argv, args, c):
             elif how_ == "stale":                       # v1.12: never a silent skip
                 for x in said_:
                     print(f"note: {x}")
-        except S_.ContractError as e:
-            print(f"pbik: the made-up model: {e}", file=sys.stderr)
-            return 2
         lock_ = pathlib.Path(".pbik") / "building"      # v1.13: never update the kit during a build
         made_lock_ = (pathlib.Path("design").is_dir() and not lock_.exists())
         if made_lock_:
@@ -1007,8 +1004,20 @@ def _do(argv, args, c):
                          project=args.project, strict=args.strict, quiet=quiet)
         from . import reviewloop as RL_
         try:
-            once(prune=args.prune, reset=args.reset,
-                 reset_ids={x.strip() for x in (args.reset_ids or '').split(',') if x.strip()})
+            with DG.whole(at0_):                        # v1.13.23: the model and the report change together, or not at all
+                for x in RL_.recover(at0_.parent):      # a fix left by a build that was stopped from outside
+                    print(x)
+                model_()
+                once(prune=args.prune, reset=args.reset,
+                     reset_ids={x.strip() for x in (args.reset_ids or '').split(',') if x.strip()})
+        except S_.ContractError as e:
+            print(f"pbik: the made-up model: {e}", file=sys.stderr)
+            return 2
+        except DG.Stop as e:
+            for x in RL_.stopped("Desktop has unsaved changes; " + ("the report's files are as they were" if e.put_back else
+                                                                    "not every file could be put back as it was")):
+                print(x)
+            raise
         except (Exception, SystemExit):                 # v1.13.23: no build ends without saying each step
             for x in RL_.stopped("the report couldn't be written (the reason is above)"):
                 print(x)
@@ -1034,7 +1043,8 @@ def _do(argv, args, c):
         def again():                                    # v1.13.23 (B1): the review and polish loop, in every build
             import contextlib as cl_, io as io_
             with cl_.redirect_stdout(io_.StringIO()):
-                once(quiet=True)
+                with DG.whole(rf_):
+                    once(quiet=True)
             for at_ in {pathlib.Path(".").resolve(), rf_.resolve().parent}:
                 D_.mark_built(at_, rf_)
         res_ = RL_.run(rf_.resolve().parent, rf_, args.layout, again, out=print)
@@ -1923,7 +1933,7 @@ def review_cmd(args):
 
     def again():
         import contextlib as cl, io
-        with cl.redirect_stdout(io.StringIO()):
+        with cl.redirect_stdout(io.StringIO()), DG.whole(rep):
             build(str(rep), str(root / lay), quiet=True, root=root)
         D.mark_built(root, rep)
     said = RL.wait_for_person(root, rep, root / lay, None)   # the gate, before anything is read, shown or written
@@ -1937,11 +1947,12 @@ def review_cmd(args):
     over = D.saved_over(root, rep)
     if over:
         print(over)
-    back = RL.recover(root)                              # a fix left by a build that was stopped from outside
-    for x in back:
-        print(x)
-    if back:
-        again()
+    with DG.whole(rep):
+        back = RL.recover(root)                          # a fix left by a build that was stopped from outside
+        for x in back:
+            print(x)
+        if back:
+            again()
     r = RL.run(root, rep, root / lay, again, out=print)
     for x in r["lines"]:
         print(x)
